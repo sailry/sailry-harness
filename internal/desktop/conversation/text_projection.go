@@ -25,6 +25,7 @@ type transcriptResources interface {
 type textProjection struct {
 	presentation  textPresentation
 	usesResources bool
+	imageSources  []any
 	blocks        []projectedBlock
 	input         projectedAttachments
 	guidance      guidanceSnapshot
@@ -89,23 +90,23 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	}
 	presentation := m.presentation(i)
 	presentation.generation = generation
-	if generation == 0 {
-		// A provisional page has no resource lifetime guarantee. Only
-		// compare plain completed replies by value. The resource-free
-		// checks below reject links, custom fences and attachments.
-		if len(t.Segments) != 0 || !reflect.ValueOf(m.actions).Comparable() {
-			return nil
-		}
-		presentation.target, presentation.invalidation = m.actions, 0
-	} else if docked {
+	var sources []any
+	if docked {
 		// A delta in the tail advances the feed generation for every row.
 		// Compare this reply by its values, catalog and resource owner.
 		presentation.generation = 0
 		presentation.docked, presentation.catalog, presentation.resources = panel.identity, panel.catalog, panel.resource
-	} else if host, ok := m.actions.(transcriptResources); ok {
-		presentation.resources = host.TranscriptResourceRevision()
-		if presentation.resources != 0 {
-			if !reflect.ValueOf(m.actions).Comparable() {
+	} else {
+		if host, ok := m.actions.(transcriptResources); ok && generation != 0 {
+			presentation.resources = host.TranscriptResourceRevision()
+		}
+		if presentation.resources == 0 || prev != nil && len(prev.imageSources) != 0 {
+			sources = m.provisionalImageSources(t)
+		}
+		if generation == 0 || presentation.resources != 0 || len(sources) != 0 {
+			// Provisional pages lack a general resource guarantee. Only
+			// retain plain replies and independently identified images.
+			if presentation.resources == 0 && len(t.Segments) != 0 || !reflect.ValueOf(m.actions).Comparable() {
 				return nil
 			}
 			// A notification can be unrelated to this row and a feed
@@ -116,16 +117,21 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		}
 	}
 	resources := presentation.resources != 0
-	if !resources && (len(t.Images) != 0 || len(t.Files) != 0 || len(r.Citations) != 0) {
+	if !resources && (len(t.Images) != 0 && len(sources) == 0 || len(t.Files) != 0 || len(r.Citations) != 0) {
 		return nil
 	}
 	if prev != nil {
 		comparison := presentation
-		if !prev.usesResources {
+		if !prev.usesResources || len(prev.imageSources) != 0 {
 			comparison.resources = 0
 		}
-		if prev.presentation == comparison && prev.sameBlocks(r.Blocks) &&
+		if prev.presentation == comparison && slices.Equal(prev.imageSources, sources) && prev.sameBlocks(r.Blocks) &&
 			slices.Equal(prev.citations, r.Citations) && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t) {
+			if resources && len(prev.imageSources) != 0 {
+				// The same resolver survived first publication. Subsequent
+				// changes must follow the normal resource revision again.
+				prev.presentation.resources, prev.imageSources = presentation.resources, nil
+			}
 			return prev
 		}
 	}
@@ -150,7 +156,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		case ImagesBlock, FilesBlock:
 			usesResources = true
 			items += len(b.Images) + len(b.Files)
-			if !resources {
+			if !resources && (len(sources) == 0 || b.Kind != ImagesBlock || len(b.Files) != 0) {
 				return nil
 			}
 		case TextBlock:
@@ -175,6 +181,9 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		presentation.resources = 0
 	}
 	next := &textProjection{presentation: presentation, usesResources: usesResources, blocks: make([]projectedBlock, len(r.Blocks)), citations: slices.Clone(r.Citations)}
+	if !resources {
+		next.imageSources = sources
+	}
 	if !next.input.capture(t.Images, t.Files) || !next.guidance.capture(m, t) {
 		return nil
 	}

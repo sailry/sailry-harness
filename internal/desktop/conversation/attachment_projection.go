@@ -80,3 +80,41 @@ func (a *projectedAttachments) matches(images []Image, files []File) bool {
 	}
 	return true
 }
+
+// A provisional feed may vouch for individual image resolvers before it
+// publishes a page. The key must cover the callback owner and the immutable
+// source. Never call ResolveImage here: it subscribes and can start a load.
+type transcriptImageSource interface {
+	TranscriptImageSource(id string) any
+}
+
+func (m *sessionMount) provisionalImageSources(t *Turn) []any {
+	host, ok := m.actions.(transcriptImageSource)
+	if !ok || m.session.ResolveImage == nil {
+		return nil
+	}
+	var sources []any
+	add := func(images []Image) bool {
+		if len(images) > maxProjectedItems-len(sources) {
+			return false
+		}
+		for _, im := range images {
+			key := host.TranscriptImageSource(im.ID)
+			if key == nil || !reflect.ValueOf(key).Comparable() {
+				return false
+			}
+			sources = append(sources, key)
+		}
+		return true
+	}
+	if !add(t.Images) {
+		return nil
+	}
+	for i := range t.Reply.Blocks {
+		b := &t.Reply.Blocks[i]
+		if b.Kind == ImagesBlock && !add(b.Images) {
+			return nil
+		}
+	}
+	return sources
+}
