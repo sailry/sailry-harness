@@ -415,7 +415,9 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context, sl
 	cv := &viewmodel.Conversation{ID: id.String(), Node: r.controller.Target().String(), Session: conversation.Session{Loading: true, ReadOnly: true}}
 	ui.OnCleanup(func() { cancel(); delete(r.conversationPresentations, cv) })
 	body.Children(func() {
-		var actions dockedHistoryActions
+		// The surface key owns this target. Refresh its callbacks in place so
+		// an observation cannot detach every mounted row and pressed action.
+		actions := &dockedHistoryActions{}
 		ready := ui.NewSignal(false)
 		version := ui.NewSignal(uint64(0))
 		update := func() {
@@ -441,7 +443,7 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context, sl
 					cv.Session.References = r.scopedConversationReferences(resourceSource, state.Snapshot.Page)
 				}
 			}
-			actions = dockedHistoryActions{
+			*actions = dockedHistoryActions{
 				live: &conversationActions{r: r, c: c, cv: cv, resourceSource: resourceSource},
 				current: func() bool {
 					return ctx.Err() == nil && mounted.readOnlyHistory && mounted.selectedSession() == id
