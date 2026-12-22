@@ -98,6 +98,35 @@ func TestConversationImagesTrackVisibleSources(t *testing.T) {
 	checkReaders(0)
 }
 
+func TestInputThumbnailsFollowReplacementResolver(t *testing.T) {
+	s := New()
+	turns := []Turn{{ID: "input", InputOnly: true, User: "Attachment", Images: []Image{{ID: "image", Name: "First"}}}}
+	resolve := func(missing bool) *Session {
+		return &Session{ResolveImage: func(_ string, im Image) Image {
+			im.Missing = missing
+			return im
+		}}
+	}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "chat", turns, resolve(false), still{})
+	}, 800, 800, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	for _, missing := range []bool{true, false} {
+		checkRowRefresh(t, tt, false, func() { s.UpdateSession("chat", turns, resolve(missing), still{}) })
+		if tt.HasText(i18n.In("en", "chat_image_missing")) != missing {
+			t.Fatal("the tile retained a previous resolver")
+		}
+	}
+	turns[0].Images[0].Name = "Second"
+	checkRowRefresh(t, tt, true, func() { s.UpdateSession("chat", turns, resolve(false), still{}) })
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Second"); !ok {
+		t.Fatal("new descriptor did not reach the tile")
+	}
+}
+
 func TestImageMembershipUpdatesWithoutRemountingMessage(t *testing.T) {
 	for _, direct := range []bool{false, true} {
 		name := "transcript"

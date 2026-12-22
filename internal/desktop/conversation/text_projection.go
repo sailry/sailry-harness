@@ -372,6 +372,7 @@ type publishedRow struct {
 	fences       []string
 	outgoing     bool
 	noticeOnly   bool
+	directInput  bool
 	compaction   *Compaction
 	extras       inputExtras
 	history      bool
@@ -397,6 +398,12 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	key.target = m.actions
 	var imageSources []any
 	var direct bool
+	// An unversioned host can show an input without a reply. Keep its
+	// descriptors and let visible tiles consult the current resolver.
+	directInput := !ok && m.slot == m.id && t.InputOnly && !t.Arriving && t.Delivery == NoDelivery &&
+		(len(t.Images) == 0 || s.ResolveImage != nil) &&
+		t.Compaction == nil && t.Editing == nil && t.Marker == nil && t.Origin == nil && t.ExternalSender == nil &&
+		len(t.Segments)+len(t.Files) == 0 && len(t.Images) <= maxProjectedItems && len(m.state.turnReferences(m.id, s, t.ID)) == 0
 	if m.slot != m.id && t.InputOnly && t.Delivery != NoDelivery {
 		// A draft can precede its first published feed. A plain outgoing
 		// message only needs the action owner, text and live delivery label.
@@ -464,7 +471,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 				key.invalidation = 0
 			}
 		}
-	} else if !m.dataReply(t) {
+	} else if !directInput && !m.dataReply(t) {
 		if !m.directHistory(t, prev) {
 			return nil
 		}
@@ -497,23 +504,23 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		return slices.Equal(prev.imageSources, imageSources) && prev.extras.matches(m, t.ID, t.ExternalSender, t.Origin, t.Marker) &&
 			prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t)
 	}
-	// Both a pending send and a published external notice display just
-	// the input. Only the former has a live delivery label. A segmented
-	// notice can also display reply blocks, so keep it on the full path.
+	// Input-only rows can share the descriptor snapshot. Only pending
+	// sends have a live delivery label. Segmented notices also display
+	// reply blocks and stay on the full path.
 	outgoing := t.InputOnly && t.Delivery != NoDelivery
 	noticeOnly := t.InputOnly && t.Delivery == NoDelivery && !t.Arriving && len(t.Segments) == 0 &&
 		t.Reply.Notice && t.ExternalSender != nil && key.resources != 0
-	if outgoing || noticeOnly {
+	if outgoing || noticeOnly || directInput {
 		key.generation, key.catalog, key.elapsed = 0, 0, 0
-		if noticeOnly {
+		if noticeOnly || directInput {
 			// Recheck the sender, references and attachments on an in-place
 			// notification. Their resource owner is part of the key.
 			key.invalidation = 0
 		}
-		if prev != nil && prev.outgoing == outgoing && prev.noticeOnly == noticeOnly && prev.key == key && sameInput() {
+		if prev != nil && prev.outgoing == outgoing && prev.noticeOnly == noticeOnly && prev.directInput == directInput && prev.key == key && sameInput() {
 			return prev
 		}
-		next := &publishedRow{outgoing: outgoing, noticeOnly: noticeOnly, key: key, revision: revision, imageSources: imageSources}
+		next := &publishedRow{outgoing: outgoing, noticeOnly: noticeOnly, directInput: directInput, key: key, revision: revision, imageSources: imageSources}
 		if !next.input.capture(t.Images, t.Files) || !next.guidance.capture(m, t) {
 			return nil
 		}
@@ -523,7 +530,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if t.Arriving || t.InputOnly || t.Delivery != NoDelivery {
 		return nil
 	}
-	if prev != nil && (prev.outgoing || prev.noticeOnly) {
+	if prev != nil && (prev.outgoing || prev.noticeOnly || prev.directInput) {
 		prev = nil
 	}
 	// A published row can keep its input snapshot across streamed deltas

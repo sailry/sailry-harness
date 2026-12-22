@@ -163,6 +163,18 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 			resolve = l.frame.session.ResolveImage
 		}
 	}
+	// Unversioned input rows keep their tiles across notifications, but
+	// their resolver can change independently of the image descriptors.
+	if end && s.cache != nil && s.cache.directInput {
+		m := s.cache.mount
+		resolve = func(id string, im Image) Image {
+			m.revision.Get()
+			if m.session != nil && m.session.ResolveImage != nil {
+				return m.session.ResolveImage(id, im)
+			}
+			return im
+		}
+	}
 	// Only a missing picture changes the group. Bind dimensions on the tile
 	// itself so receiving pixels never recreates its InView subscription.
 	facts := make([]*ui.Memo[Image], len(list))

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"image"
 	"image/png"
+	"strings"
 	"testing"
 	"testing/synctest"
 
@@ -303,6 +304,7 @@ func TestLongTurnThumbnailLoadsAfterScrollingPastFullBudget(t *testing.T) {
 		t.Fatalf("did not start at the thumbnail budget: %d", pixels)
 	}
 	old, facts := cache.images[first].bitmap, cache.facts[first]
+	before := len(tt.Remakes())
 	requestPixels = true
 	notifyWorkspaceSession(r.App, id)
 	layout.ScrollToEnd()
@@ -323,6 +325,11 @@ func TestLongTurnThumbnailLoadsAfterScrollingPastFullBudget(t *testing.T) {
 	}
 	if w, h := old.Size(); w != 0 || h != 0 || cache.images[first] != nil || cache.facts[first] != facts {
 		t.Fatalf("old tile kept pixels or lost facts: %dx%d, %+v", w, h, cache.facts[first])
+	}
+	for _, rec := range tt.Remakes()[before:] {
+		if rec.Remade() && strings.Contains(rec.At, "transcript_list.go:") {
+			t.Fatalf("thumbnail update replaced the entire input: %d made, %d retired", rec.Made, rec.Retired)
+		}
 	}
 }
 
