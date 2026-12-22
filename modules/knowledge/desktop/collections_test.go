@@ -217,3 +217,44 @@ func clickButton(t *testing.T, tt *ui.Tester, name string) {
 	tt.ClickAt(ui.Point{X: button.Bounds.X + button.Bounds.W/2, Y: button.Bounds.Y + button.Bounds.H/2})
 	tt.Frame()
 }
+
+func TestCollectionActionsSurviveRefresh(t *testing.T) {
+	s := settings.NewLive()
+	s.RefreshCollections = func() { t.Error("outdated refresh callback") }
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		i18n.Bind(c, testCatalog)
+		collections(c, s)
+	}, 900, 700)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Frame()
+	point := findButton(t, tt, testCatalog.In("en", "refresh")).Bounds.Center()
+	tt.Press(point, 0)
+	refreshed := false
+	s.RefreshCollections = func() { refreshed = true }
+	for range 6 {
+		s.Refresh()
+		tt.Frame()
+	}
+	tt.Release(point)
+	tt.Frame()
+	if !refreshed {
+		t.Fatal("lost refresh press")
+	}
+	s.Collections = []viewmodel.KnowledgeCollection{{ID: "first", Name: "First"}, {ID: "second", Name: "Second"}}
+	var paused string
+	s.ModelActions = &settings.ModelActions{CollectionPause: func(id string, _ bool) { paused = id }}
+	s.Refresh()
+	tt.Frame()
+	point = findButton(t, tt, testCatalog.In("en", "knowledge_pause")).Bounds.Center()
+	tt.Press(point, 0)
+	s.Collections[1].Name = "Renamed"
+	s.Refresh()
+	tt.Frame()
+	tt.Release(point)
+	tt.Frame()
+	if paused != "first" || !tt.HasText("Renamed") {
+		t.Fatalf("unrelated collection update interrupted action: %q, %v", paused, tt.Texts())
+	}
+}
