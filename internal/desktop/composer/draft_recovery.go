@@ -130,10 +130,23 @@ func (s *State) applyDraft(d *savedDraft) {
 
 func (s *State) draftRecovery(c *ui.Context, ctx *Context) {
 	r := &s.recovery
-	if r.pending != nil && !r.pending() {
-		r.outgoing, r.pending = nil, nil
-	}
-	if len(r.drafts) == 0 {
+	ui.Watch(func() uint64 { return s.observe(ActivityPart) }, func(_, _ uint64) {
+		if r.pending != nil && !r.pending() {
+			r.outgoing, r.pending = nil, nil
+		}
+	})
+	drafts := ui.NewMemoFunc(func() []*savedDraft {
+		s.observe(ActivityPart)
+		return slices.Clone(r.drafts)
+	}, slices.Equal[[]*savedDraft])
+	ui.Dynamic(func() {
+		s.draftList(c, ctx, drafts.Get())
+	})
+}
+
+func (s *State) draftList(c *ui.Context, ctx *Context, drafts []*savedDraft) {
+	r := &s.recovery
+	if len(drafts) == 0 {
 		r.open = false
 		return
 	}
@@ -146,25 +159,30 @@ func (s *State) draftRecovery(c *ui.Context, ctx *Context) {
 	kit.Popover(c, trigger, open, func(panel ui.Element) {
 		panel.Style(style.Width(344), style.Padding(12), style.Gap(8)).Children(func() {
 			ui.ScrollView().Style(style.MaxHeight(240), style.Gap(8)).Children(func() {
-				for _, d := range r.drafts {
+				for _, d := range drafts {
 					ui.Column().Style(style.Gap(4)).Children(func() {
 						ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							ui.Text(d.text).Style(style.FontSize(kit.RowFont), style.Grow(1), style.MinWidth(0), style.MaxLines(3)).Selectable()
 							blocked := func() bool {
 								return ctx.Readonly || s.attachmentsLocked() || s.Dictation.Phase != Idle || !s.draftEmpty() || !d.onHost(s.Host)
 							}
-							ui.Dynamic(func() {
+							reason := ui.NewMemo(func() string {
+								s.observe(ActivityPart)
 								s.observe(DraftPart)
 								s.observe(AttachmentsPart)
 								s.observe(RunPart)
 								s.observe(LocationPart)
-								hint := ""
 								if !s.draftEmpty() {
-									hint = i18n.T(c, "queue_draft_present")
-								} else if blocked() {
-									hint = i18n.T(c, "chat_restore_unavailable")
+									return i18n.T(c, "queue_draft_present")
 								}
-								kit.IconButtonHint(c, icons.Restore, label, hint, 28, false).Disabled(blocked()).OnClick(func() {
+								if blocked() {
+									return i18n.T(c, "chat_restore_unavailable")
+								}
+								return ""
+							})
+							ui.Dynamic(func() {
+								hint := reason.Get()
+								kit.IconButtonHint(c, icons.Restore, label, hint, 28, false).Disabled(hint != "").OnClick(func() {
 									if i := slices.Index(r.drafts, d); i >= 0 && !blocked() {
 										s.applyDraft(d)
 										r.drafts = slices.Delete(r.drafts, i, i+1)

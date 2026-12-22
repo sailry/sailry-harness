@@ -169,7 +169,7 @@ func (s *State) activity(c *ui.Context, ctx *Context, actions Actions) {
 			s.commandActivity(c, ctx, actions)
 			s.subagents(c, ctx, actions)
 		})
-		ui.Dynamic(func() { s.observe(ActivityPart); s.draftRecovery(c, ctx) })
+		s.draftRecovery(c, ctx)
 		s.interactions(c, ctx, actions)
 	})
 }
@@ -467,17 +467,28 @@ func (s *State) commandActivity(c *ui.Context, ctx *Context, actions Actions) {
 		trigger := working(c, icons.Terminal, label, chip.running, s.act.commands)
 		open := activityToggle(trigger, &s.act.commands)
 		activityPanel(c, trigger, open, 400, 8, func() {
-			ui.Dynamic(func() {
-				a := current.Get()
-				if a.unavailable {
-					ui.Text(i18n.T(c, "background_unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
-				}
-				ui.ScrollView().Style(style.MaxHeight(320), style.Gap(4)).Children(func() {
-					expanded := ui.NewSignal(s.act.command)
-					for _, cmd := range a.running {
-						ui.Dynamic(func() { expanded.Get(); s.commandRow(c, cmd, a.connected, actions, expanded) })
+			ui.Show(func() bool { return current.Get().unavailable }, func() {
+				ui.Text(i18n.T(c, "background_unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+			})
+			ui.ScrollView().Style(style.MaxHeight(320), style.Gap(4)).Children(func() {
+				expanded := ui.NewSignal(s.act.command)
+				// The chip owns the number of rows. Each row owns its press
+				// and clock while the output below it streams independently.
+				for i := range chip.count {
+					item := func() Command {
+						if a := current.Get(); i < len(a.running) {
+							return a.running[i]
+						}
+						return Command{}
 					}
-				})
+					head := ui.NewMemo(func() commandHeader {
+						cmd := item()
+						return commandHeader{cmd.ID, cmd.Command, cmd.Started, cmd.Status}
+					})
+					ui.Dynamic(func() {
+						s.commandRow(c, head.Get(), chip.running, actions, expanded, func() string { return item().Output })
+					})
+				}
 			})
 		})
 	})
@@ -593,11 +604,17 @@ func (s *State) serviceButton(c *ui.Context, item service, connected bool, actio
 	})
 }
 
+type commandHeader struct {
+	ID, Command string
+	Started     time.Time
+	Status      CommandStatus
+}
+
 // commandRow is the status icon, the command (a click shows its output), the
 // time it has run and Stop, a chevron until the row is hovered.
-func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions Actions, expanded *ui.Signal[string]) {
+func (s *State) commandRow(c *ui.Context, cmd commandHeader, connected bool, actions Actions, expanded *ui.Signal[string], output func() string) {
 	p := theme.Of(c)
-	open := s.act.command == cmd.ID
+	open := func() bool { return expanded.Get() == cmd.ID }
 	status := i18n.T(c, "chat_running")
 	if cmd.Status == CommandStopping {
 		status = i18n.T(c, "chat_stopping")
@@ -612,7 +629,7 @@ func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions A
 			ui.ButtonBase().Label(text).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(24), style.Justify(style.Start), style.Cursor(style.CursorPointer)).Children(func() {
 				ui.Text(text).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
 			}).OnClick(func() {
-				if open {
+				if expanded.Peek() == cmd.ID {
 					s.act.command = ""
 				} else {
 					s.act.command = cmd.ID
@@ -624,7 +641,11 @@ func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions A
 			// Keep the pointer target alive when entering the row changes its glyph.
 			label := i18n.T(c, "background_end")
 			stop := kit.Ghost(c, label, false).Style(style.Size(24)).
-				Disabled(!connected || cmd.Status == CommandStopping || s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandBusy != nil && s.ActivityCallbacks.CommandBusy(cmd.ID)).OnClick(func() { actions.StopCommand(cmd.ID) })
+				Disabled(func() bool {
+					s.observe(ActivityPart)
+					cb := s.ActivityCallbacks
+					return !connected || cmd.Status == CommandStopping || cb != nil && cb.CommandBusy != nil && cb.CommandBusy(cmd.ID)
+				}).OnClick(func() { actions.StopCommand(cmd.ID) })
 			kit.Tooltip(c, stop, label)
 			stop.Children(func() {
 				ui.Dynamic(func() {
@@ -632,21 +653,29 @@ func (s *State) commandRow(c *ui.Context, cmd Command, connected bool, actions A
 					switch {
 					case hovered.Get():
 						icon = icons.Square
-					case open:
+					case open():
 						icon = icons.ChevronDown
 					}
 					ui.Icon(icon).Style(style.FontSize(kit.IconFont))
 				})
 			})
 		})
-		if open && s.ActivityCallbacks != nil && s.ActivityCallbacks.CommandError != nil && s.ActivityCallbacks.CommandError(cmd.ID) {
-			ui.Text(i18n.T(c, "background_unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
-		} else if open && cmd.Output != "" {
-			ui.ScrollView().Style(style.MaxHeight(160), style.Margin(6, 0, 4, 0), style.Padding(8, 12), style.Radius(p.Radius), style.Background(p.Background)).Children(func() {
-				ui.Text(cmd.Output).Style(style.Font("monospace"), style.FontSize(kit.CaptionFont), style.LineHeight(18.0/12), style.TextColor(p.MutedForeground)).Selectable()
-
+		ui.Show(open, func() {
+			failed := func() bool {
+				s.observe(ActivityPart)
+				cb := s.ActivityCallbacks
+				return cb != nil && cb.CommandError != nil && cb.CommandError(cmd.ID)
+			}
+			ui.Show(failed, func() {
+				ui.Text(i18n.T(c, "background_unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+			}, func() {
+				ui.Show(func() bool { return output() != "" }, func() {
+					ui.ScrollView().Style(style.MaxHeight(160), style.Margin(6, 0, 4, 0), style.Padding(8, 12), style.Radius(p.Radius), style.Background(p.Background)).Children(func() {
+						ui.Text(output).Style(style.Font("monospace"), style.FontSize(kit.CaptionFont), style.LineHeight(18.0/12), style.TextColor(p.MutedForeground)).Selectable()
+					})
+				})
 			})
-		}
+		})
 	})
 }
 
@@ -675,33 +704,53 @@ func (s *State) subagents(c *ui.Context, ctx *Context, actions Actions) {
 		trigger := working(c, icons.Bot, label, chip.running, s.act.children)
 		open := activityToggle(trigger, &s.act.children)
 		activityPanel(c, trigger, open, 360, 8, func() {
-			ui.Dynamic(func() {
-				s.observe(ActivityPart)
-				s.subagentRows(c, ctx.Activity, actions, open)
-			})
+			s.subagentRows(c, ctx, chip.count, actions, open)
 		})
 	})
 }
 
-func (s *State) subagentRows(c *ui.Context, a Activity, actions Actions, open *ui.Signal[bool]) {
-	live := a.Connected && !a.Unsynced
+func (s *State) subagentRows(c *ui.Context, ctx *Context, count int, actions Actions, open *ui.Signal[bool]) {
+	type item struct {
+		child      conversation.Child
+		live, stop bool
+	}
 	ui.ScrollView().Style(style.MaxHeight(6*28), style.Gap(2)).Children(func() {
-		for _, k := range a.Children {
-			name := k.Title
-			if name == "" {
-				name = i18n.T(c, "chat_child")
-			}
-			stop := s.ActivityCallbacks != nil && s.ActivityCallbacks.StopChild != nil && (k.Status == conversation.ChildRunning || k.Status == conversation.ChildStopping)
-			if stop {
+		for i := range count {
+			current := ui.NewMemo(func() item {
+				s.observe(ActivityPart)
+				a := ctx.Activity
+				if i >= len(a.Children) {
+					return item{}
+				}
+				k := a.Children[i]
+				stop := s.ActivityCallbacks != nil && s.ActivityCallbacks.StopChild != nil && (k.Status == conversation.ChildRunning || k.Status == conversation.ChildStopping)
+				return item{k, a.Connected && !a.Unsynced, stop}
+			})
+			ui.Dynamic(func() {
+				v := current.Get()
+				k := v.child
+				name := k.Title
+				if name == "" {
+					name = i18n.T(c, "chat_child")
+				}
+				if !v.stop {
+					s.subagentRow(c, k, name, v.live, actions, open).Style(style.Width(style.Fill))
+					return
+				}
 				ui.Row().Style(style.Gap(2), style.Align(style.Center)).Children(func() {
-					s.subagentRow(c, k, name, live, actions, open).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
-					busy := k.Status == conversation.ChildStopping || s.ActivityCallbacks.ChildBusy != nil && s.ActivityCallbacks.ChildBusy(k.ID)
+					s.subagentRow(c, k, name, v.live, actions, open).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0))
 					kit.IconButton(c, icons.Square, i18n.T(c, "subagent_stop"), 24, false).
-						Disabled(!a.Connected || busy).OnClick(func() { s.ActivityCallbacks.StopChild(k.ID) })
+						Disabled(func() bool {
+							s.observe(ActivityPart)
+							cb := s.ActivityCallbacks
+							return !ctx.Activity.Connected || k.Status == conversation.ChildStopping || cb == nil || cb.StopChild == nil || cb.ChildBusy != nil && cb.ChildBusy(k.ID)
+						}).OnClick(func() {
+						if cb := s.ActivityCallbacks; cb != nil && cb.StopChild != nil {
+							cb.StopChild(k.ID)
+						}
+					})
 				})
-				continue
-			}
-			s.subagentRow(c, k, name, live, actions, open).Style(style.Width(style.Fill))
+			})
 		}
 	})
 }
@@ -714,13 +763,22 @@ func (s *State) subagentRow(c *ui.Context, k conversation.Child, name string, li
 			kit.ChildAvatarState(c, k.ID, k.Avatar, 16, live && !k.Unsynced && k.Status.Active())
 			muted := func() style.Color { return theme.Of(c).MutedForeground }
 			ui.Text(name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(muted))
-			if live && !k.Unsynced && s.ActivityCallbacks != nil && s.ActivityCallbacks.ChildElapsed != nil {
+			ui.Show(func() bool {
+				s.observe(ActivityPart)
+				return live && !k.Unsynced && s.ActivityCallbacks != nil && s.ActivityCallbacks.ChildElapsed != nil
+			}, func() {
 				clock := activityClock(c)
-				elapsed := ui.NewMemo(func() string { return s.ActivityCallbacks.ChildElapsed(k.ID, clock.Get()) })
+				elapsed := ui.NewMemo(func() string {
+					s.observe(ActivityPart)
+					if cb := s.ActivityCallbacks; cb != nil && cb.ChildElapsed != nil {
+						return cb.ChildElapsed(k.ID, clock.Get())
+					}
+					return ""
+				})
 				ui.Show(func() bool { return elapsed.Get() != "" }, func() {
 					ui.Text(elapsed).Style(style.FontSize(kit.CaptionFont), style.NoShrink(true), style.TextColor(muted))
 				})
-			}
+			})
 		}).OnClick(func() {
 		open.Set(false)
 		actions.OpenChild(k.ID)
