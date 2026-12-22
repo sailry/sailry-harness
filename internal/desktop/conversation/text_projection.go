@@ -48,7 +48,7 @@ type textPresentation struct {
 	reading, compact, notice, userExpanded       bool
 	hideMenus, hideChanges                       bool
 	editing                                      bool
-	edit                                         Editing
+	edit                                         string
 }
 
 func (m *sessionMount) completedText(i int, prev *textProjection) *textProjection {
@@ -344,10 +344,10 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	} else if !m.dataReply(t) {
 		return nil
 	}
-	// Each delivery may allocate a fresh editor description. The field owns
-	// its draft until the host changes the edit or its submission state.
+	// A fresh description of the same edit leaves the field mounted.
+	// The editor follows its submission state separately.
 	if t.Editing != nil {
-		key.editing, key.edit = true, *t.Editing
+		key.editing, key.edit = true, t.Editing.Text
 	}
 	// The outer row owns the input, selection and session chrome. The
 	// individual blocks below subscribe to the live reply separately.

@@ -513,6 +513,7 @@ func (l *transcriptList) key(i int) any {
 // Keep parsing, streaming and open detail state only for the lifetime of
 // this slot's keyed virtual row.
 type turnCache struct {
+	index        func() int
 	local        *ui.Signal[uint64]
 	marks        func() searchMarks
 	query        func() string
@@ -682,7 +683,7 @@ func (l *transcriptList) view() ui.Element {
 		})
 		// Appending a run changes the previous row's bottom inset and
 		// action availability, not its message body.
-		cache.id = id
+		cache.id, cache.index = id, index.Get
 		cache.last = ui.NewMemo(func() bool {
 			m.revision.Get()
 			return len(m.turns) != 0 && m.turns[len(m.turns)-1].ID == id

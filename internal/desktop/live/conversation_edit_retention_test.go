@@ -62,10 +62,23 @@ func TestInlineEditRetainsReplyAcrossQueuePublications(t *testing.T) {
 		}
 	}
 	for _, pending := range []bool{true, false} {
+		before := len(tt.Remakes())
 		edit := r.conversationEdits[cv.ID]
 		edit.pending = pending
 		r.conversationEdits[cv.ID] = edit
 		refresh()
+		for _, rec := range tt.Remakes()[before:] {
+			if rec.Remade() && strings.Contains(rec.At, "transcript_list.go:") {
+				t.Fatalf("submission state replaced the edited row: %+v", rec)
+			}
+		}
+		if pending {
+			tt.Type("unexpected")
+			tt.Frame()
+		}
+		if field, ok := tt.AccessByRole(ui.RoleTextField, i18n.In("en", "message_edit")); !ok || !field.Focused || field.Value != "Updated request" {
+			t.Fatalf("submission changed the draft or focus: %+v", field)
+		}
 		if save, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "queue_save")); !ok || save.Disabled != pending {
 			t.Fatalf("save control did not follow pending=%t", pending)
 		}

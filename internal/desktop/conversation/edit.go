@@ -32,17 +32,28 @@ func (s *State) editor(c *ui.Context, session string, t *Turn, actions Actions) 
 		e = &edit{turn: t.ID, text: t.Editing.Text}
 		s.edits[session] = e
 	}
-	pending := t.Editing.Pending
+	pending := func() bool { return t.Editing.Pending }
+	if row := s.cache; row != nil && row.index != nil {
+		m := row.mount
+		pending = ui.NewMemo(func() bool {
+			m.revision.Get()
+			i := row.index()
+			if i < 0 || i >= len(m.turns) || m.turns[i].ID != t.ID || m.turns[i].Editing == nil {
+				return true
+			}
+			return m.turns[i].Editing.Pending
+		}).Get
+	}
 	draft := ui.NewSignal(e.text)
 	ui.Watch(draft.Get, func(v, _ string) { e.text = v })
 	empty := func() bool { return strings.TrimSpace(draft.Get()) == "" && len(t.Images) == 0 && len(t.Files) == 0 }
 	save := func() {
-		if !pending && !empty() {
+		if !ui.Untrack(pending) && !empty() {
 			actions.SaveEdit(t.ID, draft.Peek())
 		}
 	}
 	cancel := func() {
-		if !pending {
+		if !ui.Untrack(pending) {
 			delete(s.edits, session)
 			actions.CancelEdit(t.ID)
 		}
@@ -67,12 +78,10 @@ func (s *State) editor(c *ui.Context, session string, t *Turn, actions Actions) 
 			// Pressing an action keeps the field's focus, so only leaving the
 			// editor cancels.
 			ui.Row().Key("message-actions").Style(st.Width(st.Fill), st.Gap(8), st.Justify(st.End), st.Align(st.Center)).KeepFocus().Children(func() {
-				if pending {
-					kit.Loader(c, 14)
-				}
+				ui.Show(pending, func() { kit.Loader(c, 14) })
 				kit.Ghost(c, i18n.T(c, "settings_cancel"), false).Style(st.Height(28), st.PaddingX(12), st.Radius(14), st.BorderWidth(1), st.BorderColor(p.Border)).
 					Disabled(pending).Children(func() { ui.Text(i18n.T(c, "settings_cancel")).Style(st.FontSize(kit.RowFont)) }).OnClick(cancel)
-				kit.Primary(c, i18n.T(c, "queue_save"), pending).Disabled(func() bool { return pending || empty() }).Style(st.Height(28), st.Radius(14)).
+				kit.Primary(c, i18n.T(c, "queue_save"), false).Disabled(func() bool { return pending() || empty() }).Style(st.Height(28), st.Radius(14)).
 					Children(func() { ui.Text(i18n.T(c, "queue_save")).Style(st.FontSize(kit.RowFont)) }).OnClick(save)
 			})
 
