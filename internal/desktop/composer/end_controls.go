@@ -53,15 +53,35 @@ func (s *State) controlContext(ctx *Context, actions Actions) ControlContext {
 }
 
 func (s *State) endControls(c *ui.Context, ctx *Context, actions Actions) {
-	if len(ctx.EndControls) == 0 {
-		return
+	// The shell publishes the ordered renderers copy-on-write, including
+	// replacements under the same ID. Audio samples have their own binding.
+	type panel struct {
+		first *EndControl
+		count int
+		ControlContext
 	}
-	controls := s.controlContext(ctx, actions)
-	for _, item := range ctx.EndControls {
-		if item.Render != nil {
-			item.Render(c, controls)
+	current := ui.NewMemoFunc(func() panel {
+		s.observe(ToolbarPart)
+		s.observe(RunPart)
+		s.observe(NoticePart)
+		if len(ctx.EndControls) == 0 {
+			return panel{}
 		}
-	}
+		return panel{&ctx.EndControls[0], len(ctx.EndControls), s.controlContext(ctx, actions)}
+	}, func(a, b panel) bool {
+		return a.first == b.first && a.count == b.count &&
+			a.Readonly == b.Readonly && a.Running == b.Running && a.Compact == b.Compact &&
+			a.CanChat == b.CanChat && a.ChatActive == b.ChatActive && a.Phase == b.Phase &&
+			a.Preparation == b.Preparation && a.ChatStatus == b.ChatStatus && a.ChatCaption == b.ChatCaption
+	})
+	ui.Dynamic(func() {
+		controls := current.Get().ControlContext
+		for _, item := range ctx.EndControls {
+			if item.Render != nil {
+				item.Render(c, controls)
+			}
+		}
+	})
 }
 
 const (

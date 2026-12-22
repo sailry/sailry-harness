@@ -1090,10 +1090,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 					s.mountProfileMenu(c, ctx)
 				}
 				s.mountMeter(c, true, true, func() bool { return ctx.Docked && ctx.HideModelPicker })
-				ui.Dynamic(func() {
-					observe()
-					s.endControls(c, ctx, actions)
-				})
+				s.endControls(c, ctx, actions)
 				s.sendButton(c, ctx, submit, func() { actions.Stop() })
 			})
 		})

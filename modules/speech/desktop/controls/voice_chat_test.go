@@ -113,10 +113,13 @@ func TestVoiceChatControls(t *testing.T) {
 					t.Fatalf("audio samples rebuilt controls: %+v", r)
 				}
 			}
+			// A queued feed update can arrive between the pointer events, too.
+			state.Refresh(composer.RunPart, composer.ToolbarPart, composer.NoticePart)
+			tt.Frame()
 			tt.Release(at)
 			tt.Frame()
 			if actions.last != composer.FinishDictation {
-				t.Fatal("lost finish press during level changes")
+				t.Fatal("lost finish press during level or toolbar changes")
 			}
 			click("dictation_transcribing", composer.CancelDictation)
 			state.Dictation = composer.Dictation{Phase: composer.Recording}
@@ -128,6 +131,15 @@ func TestVoiceChatControls(t *testing.T) {
 			state.Refresh(composer.RunPart, composer.ToolbarPart)
 			button("dictation_start", true)
 			button("voice_chat_start", false)
+			ctx.EndControls = []composer.EndControl{{
+				ID:     composer.DictationID,
+				Render: func(*ui.Context, composer.ControlContext) { ui.Text("Replacement") },
+			}}
+			state.Refresh(composer.ToolbarPart)
+			button("dictation_start", false)
+			if !tt.HasText("Replacement") {
+				t.Fatal("same-ID control replacement did not render")
+			}
 			ctx.EndControls = []composer.EndControl{VoiceChatControl()}
 			state.Refresh(composer.ToolbarPart)
 			button("dictation_start", false)
