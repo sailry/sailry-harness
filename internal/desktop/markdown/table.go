@@ -6,11 +6,9 @@ import "github.com/egoist/mygo/ui"
 // table is being written, so that its columns do not jump as its cells
 // fill.
 type tableState struct {
-	widths  []float32
-	innerW  float32
-	laidOut bool
-	seen    bool
-	serial  uint64
+	widths []float32
+	seen   bool
+	serial uint64
 }
 
 // Each measured cell receives a new serial after its paragraph changes. The

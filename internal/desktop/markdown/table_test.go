@@ -53,3 +53,17 @@ func TestTableFillsWidthAndScrollsInternally(t *testing.T) {
 		}
 	})
 }
+
+func TestTableFitsOnFirstFrame(t *testing.T) {
+	const src = "| Part | Requirements |\n| --- | --- |\n| Body | The shoulder and jacket measurements must match the original example. |\n| Fit | Keep the existing pattern and colours exactly as they are. |\n"
+	tt, _ := tableWindow(t, src, &Options{Theme: &Theme{FontSize: 14}}, 800)
+	for _, width := range []float32{800, 620, 760} {
+		tt.Resize(width, 240)
+		first, ok := tt.AccessByRole(ui.RoleTable, "")
+		tt.Frame()
+		next, _ := tt.AccessByRole(ui.RoleTable, "")
+		if !ok || first.Bounds.W < width-3 || first.Bounds != next.Bounds {
+			t.Errorf("width %.0f: first frame %v, next frame %v", width, first.Bounds, next.Bounds)
+		}
+	}
+}

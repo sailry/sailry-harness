@@ -26,12 +26,21 @@ func (st *viewState) table(c *ui.Context, i int, base spanStyle) {
 	st.tableGrid(c, st.doc.Block(i).Align, func() []float32 { return widths }, ui.NewSignalFunc(items, slices.Equal))
 }
 
+// Publish the available width during layout. Element.Size reports it after
+// paint, so a fresh table would wrap at its intrinsic width for one frame
+// and move every preceding message in a bottom-anchored transcript.
+type tableViewport struct{ width *ui.Signal[float32] }
+
+func (tableViewport) ContentSize() (float32, float32) { return 0, 0 }
+func (v tableViewport) Place(w, _ float32)            { v.width.Set(w) }
+
 func (st *viewState) tableGrid(c *ui.Context, align []parser.Align, widths func() []float32, rows *ui.Signal[[]tableRow]) {
 	th := &st.th
 	frame := ui.Column().Style(s.MinWidth(0), s.BorderWidth(1), s.BorderColor(th.TableBorder), s.Radius(th.TableRadius), s.Overflow(s.Clip))
-	size := frame.Size()
-	display := ui.NewMemoFunc(func() []float32 { return displayColumns(widths(), size.Get().Width-2) }, slices.Equal)
+	width := ui.NewSignal(float32(0))
+	display := ui.NewMemoFunc(func() []float32 { return displayColumns(widths(), width.Get()) }, slices.Equal)
 	frame.Children(func() {
+		ui.Box().Style(s.Height(0)).Placer(tableViewport{width})
 		ui.Column().Style(s.MinWidth(0), s.Overflow(s.ScrollX), s.Align(s.Start)).Children(func() {
 			ui.Column().Style(s.NoShrink(true)).Role(ui.RoleTable).Children(func() {
 				ui.For(rows, func(row tableRow) int { return row.index }, func(row tableRow) {

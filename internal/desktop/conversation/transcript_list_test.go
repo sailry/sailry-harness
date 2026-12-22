@@ -862,3 +862,34 @@ func TestTranscriptBindingsBoundedAcrossSessions(t *testing.T) {
 		}
 	}
 }
+
+func TestReplacedTableKeepsBottomAnchoredHistoryStable(t *testing.T) {
+	const body = "Before the table\n\n| Part | Requirements |\n| --- | --- |\n| Body | The shoulder and jacket measurements must match the original example. |\n| Fit | Keep the existing pattern and colours exactly as they are. |\n\nAfter the table"
+	turns := transcriptHistory(24)
+	turns[23] = reviewTurn()
+	turns[23].Reply.Blocks[2].Text = body
+	state, session := New(), &Session{}
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Dark)
+		View(c, state, "chat", turns, session, still{})
+	}, 1120, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tt.Close()
+	tt.Frame()
+	tt.Frame()
+	table, ok := tt.AccessByRole(ui.RoleTable, "")
+	before, found := tt.Find("Before the table")
+	if !ok || !found || table.Bounds.W < 600 {
+		t.Fatalf("missing full-width table: %v, %v", table.Bounds, tt.Texts())
+	}
+	for range 4 {
+		state.NotifySession("chat")
+		tt.Frame()
+		now, ok := tt.AccessByRole(ui.RoleTable, "")
+		line, found := tt.Find("Before the table")
+		if !found || !ok || now.Bounds != table.Bounds || line != before {
+			t.Fatalf("first frame after remount: table %v -> %v, preceding text %v -> %v", table.Bounds, now.Bounds, before, line)
+		}
+		tt.Frame()
+	}
+}
