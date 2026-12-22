@@ -21,10 +21,13 @@ func renderOutputReceipt(c *ui.Context, source shell.ArtifactContext) {
 		return
 	}
 	box := ui.Column().Key("canvas-receipt").Style(st.Width(st.Fill), st.Shrink(0))
-	updates := ui.NewSignal(0)
-	p := &destinationPicker{OutputContext: scope, paths: slices.Clone(source.Paths), notify: func() { updates.Set(updates.Peek() + 1) }}
+	p := &destinationPicker{OutputContext: scope, paths: slices.Clone(source.Paths)}
 	ui.OnCleanup(func() { *p = destinationPicker{generation: p.generation + 1} })
+	// The first render already sees a synchronous result. Only callbacks
+	// arriving after this point and user retries need to notify the view.
 	p.request(model.Request{Action: "get_destination"})
+	updates := ui.NewSignal(struct{}{})
+	p.notify = updates.Notify
 	box.Children(func() {
 		ui.Dynamic(func() {
 			updates.Get()

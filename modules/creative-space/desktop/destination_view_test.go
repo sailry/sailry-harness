@@ -71,6 +71,7 @@ func TestCreativeAutomaticDestinationAndReceipt(t *testing.T) {
 		ui.Column().Style(st.Size(st.Fill)).Children(func() { ui.Box().Key("spacer").Style(st.Height(420)); render(c, scope) })
 	}, 620, 500, 1, "zh-CN", ui.TesterOptions{})
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	tt.Frame()
 	click := func(label string) {
 		t.Helper()
