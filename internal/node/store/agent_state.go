@@ -30,9 +30,9 @@ type AgentState struct {
 	// HistoryBytes measures stored event bodies without re-encoding them.
 	HistoryBytes uint64
 	spare        *agentStateSpare
-	// Only runtime replay snapshots may omit superseded reasoning signatures.
-	replayPrefix       int
-	releasedSignatures uint64
+	// Only runtime snapshots can omit content covered by a readable handoff.
+	replayPrefix, filePrefix int
+	releasedBytes            uint64
 }
 
 // A state can have several readers and independent extensions. Only one
@@ -86,9 +86,9 @@ func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 }
 
 // ExtendAgentReplayState keeps the runtime's history, including receipts, tool
-// pairs and usage, but not opaque reasoning signatures already replaced by a
-// readable handoff. A native-only checkpoint may still need the original
-// messages to build a handoff on a model switch.
+// pairs and usage, but omits opaque reasoning signatures and old file excerpts
+// already replaced by a readable handoff. A native-only checkpoint may still
+// need the original messages to build a handoff on a model switch.
 func ExtendAgentReplayState(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous AgentState) (AgentState, error) {
 	state, _, err := extendAgentState(ctx, db, session, previous, true)
 	return state, err
@@ -97,13 +97,29 @@ func ExtendAgentReplayState(ctx context.Context, db *sql.Conn, session protocol.
 // ReplayBytes counts only encoded history retained in the idle snapshot.
 // Keep HistoryBytes intact for accounting and cold/full load comparisons.
 func (s *AgentState) ReplayBytes() uint64 {
-	return s.HistoryBytes - min(s.releasedSignatures, s.HistoryBytes)
+	return s.HistoryBytes - min(s.releasedBytes, s.HistoryBytes)
+}
+
+// A private append may still share message pointers with another snapshot.
+// Detach only the modified message and its content, once per extension.
+func (s *AgentState) editReplayMessage(shared []canonical.Record, i int, m *canonical.Message) *canonical.Message {
+	if i >= len(shared) || shared[i].Data != m {
+		return m
+	}
+	if &s.Records[0] == &shared[0] {
+		s.Records = slices.Clip(slices.Clone(s.Records))
+		s.spare = nil
+	}
+	clone := *m
+	clone.Content = slices.Clone(m.Content)
+	s.Records[i].Data = &clone
+	return &clone
 }
 
 // A checkpoint can follow records retained for replay. Stop at its boundary,
 // not at the checkpoint itself. A native window and its readable replacement
 // can share a boundary. A retreating boundary requires a full reload.
-func (s *AgentState) applyReplayCheckpoint(checkpoint *canonical.Compaction, shared int) bool {
+func (s *AgentState) applyReplayCheckpoint(checkpoint *canonical.Compaction, shared []canonical.Record) bool {
 	start := max(0, s.replayPrefix-1)
 	prefix := s.Records[start : len(s.Records)-1]
 	index := slices.IndexFunc(prefix, func(r canonical.Record) bool { return r.ID == checkpoint.Boundary })
@@ -114,36 +130,22 @@ func (s *AgentState) applyReplayCheckpoint(checkpoint *canonical.Compaction, sha
 		return true
 	}
 	end := start + index + 1
-	copied := false
 	for i := s.replayPrefix; i < end; i++ {
 		message, ok := s.Records[i].Data.(*canonical.Message)
 		if !ok || message.Role != canonical.Assistant {
 			continue
 		}
-		var detached bool
 		for j, block := range message.Content {
 			thinking, ok := block.Data.(*canonical.Thinking)
 			if !ok || thinking.Signature == nil {
 				continue
 			}
-			s.releasedSignatures += uint64(len(*thinking.Signature))
-			if i >= shared {
-				// This batch has not been published yet.
+			s.releasedBytes += uint64(len(*thinking.Signature))
+			if i >= len(shared) {
 				thinking.Signature = nil
 				continue
 			}
-			if !detached {
-				if !copied {
-					s.Records = slices.Clip(slices.Clone(s.Records))
-					s.spare = nil
-					copied = true
-				}
-				clone := *message
-				clone.Content = slices.Clone(message.Content)
-				message = &clone
-				s.Records[i].Data = message
-				detached = true
-			}
+			message = s.editReplayMessage(shared, i, message)
 			clone := *thinking
 			clone.Signature = nil
 			message.Content[j].Data = &clone
@@ -171,7 +173,8 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 	if previous.Session.ID == session && previous.history == value.history {
 		value.Records, value.sequence = slices.Clip(previous.Records), previous.sequence
 		value.HistoryBytes, value.spare = previous.HistoryBytes, previous.spare
-		value.replayPrefix, value.releasedSignatures = previous.replayPrefix, previous.releasedSignatures
+		value.replayPrefix, value.filePrefix = previous.replayPrefix, previous.filePrefix
+		value.releasedBytes = previous.releasedBytes
 		reused, captured = len(previous.Records), previous.Context.Captured
 	}
 	rows, err := db.QueryContext(ctx, "SELECT h.sequence,e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND h.sequence>?2 ORDER BY h.sequence", session.String(), value.sequence)
@@ -207,11 +210,14 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 			checkpoint := record.Checkpoint()
 			value.appendRecords(added)
 			added = nil
-			if checkpoint != nil && !value.applyReplayCheckpoint(checkpoint, reused) {
+			if checkpoint != nil && !value.applyReplayCheckpoint(checkpoint, previous.Records[:reused]) {
 				if err := rows.Close(); err != nil {
 					return AgentState{}, 0, err
 				}
 				return extendAgentState(ctx, db, session, AgentState{}, false)
+			}
+			if reused == 0 {
+				value.trimReplayFiles(nil)
 			}
 		}
 	}
@@ -222,6 +228,9 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 	value.Context.Captured = captured
 	if err == nil {
 		value.appendRecords(added)
+		if replay && len(value.Records) > reused {
+			value.trimReplayFiles(previous.Records[:reused])
+		}
 	}
 	return value, reused, err
 }
