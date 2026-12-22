@@ -65,18 +65,7 @@ func Page() shell.NativePage {
 					ui.OnCleanup(func() { mounted.CompareAndSwap(c, nil) })
 					ctrl.render(c, changes)
 				},
-				Slots: func() shell.WorkspaceSlots {
-					slots := ctrl.slots()
-					observe := func(render func(*ui.Context)) func(*ui.Context) {
-						if render == nil {
-							return nil
-						}
-						return func(c *ui.Context) { ui.Dynamic(func() { changes.Get(); render(c) }) }
-					}
-					slots.DetailsHeader = observe(slots.DetailsHeader)
-					slots.Details = observe(slots.Details)
-					return slots
-				},
+				Slots: func() shell.WorkspaceSlots { return ctrl.slots(changes) },
 				Sync:  ctrl.sync,
 				Close: func() { mounted.Store(nil); ctrl.close() },
 			}

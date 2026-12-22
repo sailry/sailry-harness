@@ -41,73 +41,118 @@ func (ctrl *controller) currentPanelItemLocked() (TaskItem, string, []protocol.S
 	return TaskItem{}, "", nil, false, false, false
 }
 
-func (ctrl *controller) renderDetailsHeader(c *ui.Context) {
+func (ctrl *controller) renderDetailsHeader(c *ui.Context, changes *ui.Signal[uint64]) {
 	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
-	ctrl.mu.Lock()
-	_, tab, _, _, _, ok := ctrl.currentPanelItemLocked()
-	ctrl.mu.Unlock()
-	if !ok {
-		return
-	}
+	selected := ui.NewMemo(func() string {
+		changes.Get()
+		ctrl.mu.Lock()
+		defer ctrl.mu.Unlock()
+		if ctrl.panel == nil {
+			return ""
+		}
+		return ctrl.panel.tab
+	})
+	ui.Dynamic(func() {
+		tab := selected.Get()
+		if tab == "" {
+			return
+		}
+		recordsLabel := t("scheduled_tasks_records")
+		tabs := []string{"details", "records"}
+		idx := max(slices.Index(tabs, tab), 0)
 
-	recordsLabel := t("scheduled_tasks_records")
-	tabs := []string{"details", "records"}
-	idx := max(slices.Index(tabs, tab), 0)
-
-	ui.Row().Key("task-panel-header").Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
-		kit.Segmented(c, "tabs", draftSignal(&idx, func() {
-			ctrl.setPanelTab(tabs[idx])
-		}), []string{t("scheduled_tasks_details"), recordsLabel}, kit.SegmentedProps{}).
-			Label(t("scheduled_tasks_details"))
+		ui.Row().Key("task-panel-header").Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
+			kit.Segmented(c, "tabs", draftSignal(&idx, func() {
+				ctrl.setPanelTab(tabs[idx])
+			}), []string{t("scheduled_tasks_details"), recordsLabel}, kit.SegmentedProps{}).
+				Label(t("scheduled_tasks_details"))
+		})
 	})
 }
 
-func (ctrl *controller) renderDetailsBody(c *ui.Context) {
+func (ctrl *controller) renderDetailsBody(c *ui.Context, changes *ui.Signal[uint64]) {
 	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
-	p := theme.Of(c)
-
-	ctrl.mu.Lock()
-	item, tab, runs, loaded, more, ok := ctrl.currentPanelItemLocked()
-	busy := ctrl.busy
-	hasPending := ctrl.pending != nil
-	loading := ctrl.loading
-	projName := ctrl.projectNameLocked(item.Task.Project, t)
-	wtPath := ctrl.worktreePathLocked(item.Task.Worktree, t)
-	execNode := ctrl.executionNodeOf(item.Task)
-	teamName := ctrl.teamNameLocked(execNode, item.Task.Team, t)
-	hostLabel := ctrl.nodeLabelLocked(execNode)
-	multiHost := len(ctrl.nodes) > 1
-	ctrl.mu.Unlock()
-	if !ok {
-		return
+	type detail struct {
+		item                               TaskItem
+		tab, project, worktree, team, host string
+		runs                               []protocol.ScheduledTaskHistoryEntry
+		loaded, more, multiHost            bool
+		day, next                          int64
+		weekday                            uint8
 	}
-
-	nowMs := ctrl.now().UnixMilli()
-
-	ui.ScrollView().Key("task-panel-scroll-"+item.Task.ID).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-		ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
-			// Panel summary header.
-			ui.Column().Key("summary").Style(style.Width(style.Fill), style.Gap(8), style.Padding(16, 16, 12, 16), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Border)).Children(func() {
-				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
-					ui.Text(item.Task.Name).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
-					renderTaskStatusBadge(c, item, t)
+	now := func() int64 { changes.Get(); return ctrl.now().UnixMilli() }
+	panel := ui.NewMemoFunc(func() detail {
+		ms := now()
+		ctrl.mu.Lock()
+		defer ctrl.mu.Unlock()
+		item, tab, runs, loaded, more, ok := ctrl.currentPanelItemLocked()
+		if !ok {
+			return detail{}
+		}
+		d := detail{item: item, tab: tab, runs: runs, project: ctrl.projectNameLocked(item.Task.Project, t), day: startOfDay(ms, ctrl.loc).UnixMilli()}
+		if tab == "records" {
+			d.loaded, d.more = loaded, more
+			return d
+		}
+		node := ctrl.executionNodeOf(item.Task)
+		d.multiHost = len(ctrl.nodes) > 1
+		if d.multiHost {
+			d.host = ctrl.nodeLabelLocked(node)
+		}
+		d.team = ctrl.teamNameLocked(node, item.Task.Team, t)
+		d.worktree = ctrl.worktreePathLocked(item.Task.Worktree, t)
+		if weekly, ok := timingWeekly(item.Task.Timing); ok {
+			d.weekday = WeeklyTodayWeekday(weekly, item.NextMs, ms, ctrl.loc)
+		} else if next := Upcoming(item, ms, 1); len(next) > 0 {
+			d.next = next[0]
+		}
+		return d
+	}, sameProjection[detail])
+	disabled := ui.NewMemo(func() bool {
+		changes.Get()
+		ctrl.mu.Lock()
+		defer ctrl.mu.Unlock()
+		return ctrl.busy || ctrl.pending != nil
+	})
+	loading := ui.NewMemo(func() bool {
+		changes.Get()
+		ctrl.mu.Lock()
+		defer ctrl.mu.Unlock()
+		return ctrl.loading
+	})
+	ui.Dynamic(func() {
+		d := panel.Get()
+		if d.tab == "" {
+			return
+		}
+		p := theme.Of(c)
+		item, tab, projName := d.item, d.tab, d.project
+		nowMs := ctrl.now().UnixMilli()
+		ui.ScrollView().Key("task-panel-scroll-"+item.Task.ID).Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
+			ui.Column().Style(style.Width(style.Fill), style.MinWidth(0)).Children(func() {
+				// Panel summary header.
+				ui.Column().Key("summary").Style(style.Width(style.Fill), style.Gap(8), style.Padding(16, 16, 12, 16), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Border)).Children(func() {
+					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(8)).Children(func() {
+						ui.Text(item.Task.Name).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
+						renderTaskStatusBadge(c, item, t)
+					})
+					ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(12)).Children(func() {
+						ui.Text(FormatScheduleSummary(item.Task.Timing, nowMs, ctrl.loc, t)).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.Shrink(0), style.TextColor(p.MutedForeground))
+						if ctrl.projectsEnabled || item.Task.Project != nil {
+							ui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0), style.Shrink(1)).Children(func() {
+								ui.Icon(icons.Folder).Style(style.FontSize(12), style.TextColor(p.MutedForeground), style.Shrink(0))
+								ui.Text(projName).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.TextColor(p.MutedForeground))
+							})
+						}
+					})
 				})
-				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Align(style.Center), style.Gap(12)).Children(func() {
-					ui.Text(FormatScheduleSummary(item.Task.Timing, nowMs, ctrl.loc, t)).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.Shrink(0), style.TextColor(p.MutedForeground))
-					if ctrl.projectsEnabled || item.Task.Project != nil {
-						ui.Row().Style(style.Align(style.Center), style.Gap(4), style.MinWidth(0), style.Shrink(1)).Children(func() {
-							ui.Icon(icons.Folder).Style(style.FontSize(12), style.TextColor(p.MutedForeground), style.Shrink(0))
-							ui.Text(projName).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.MinWidth(0), style.Shrink(1), style.TextColor(p.MutedForeground))
-						})
-					}
-				})
+
+				if tab == "records" {
+					ctrl.renderRecordsTab(c, item, d.runs, d.loaded, d.more, loading.Get, disabled.Get, nowMs, t)
+				} else {
+					ctrl.renderDetailsTab(c, item, d.runs, nowMs, projName, d.worktree, d.team, d.host, d.multiHost, t, now)
+				}
 			})
-
-			if tab == "records" {
-				ctrl.renderRecordsTab(c, item, runs, loaded, more, loading, busy || hasPending, nowMs, t)
-			} else {
-				ctrl.renderDetailsTab(c, item, runs, nowMs, projName, wtPath, teamName, hostLabel, multiHost, t)
-			}
 		})
 	})
 }
@@ -119,7 +164,7 @@ func (ctrl *controller) renderDetailsTab(
 	nowMs int64,
 	projName, wtPath, teamName, hostLabel string,
 	multiHost bool,
-	t Translate,
+	t Translate, now func() int64,
 ) {
 	p := theme.Of(c)
 	streak := FailureStreak(runs)
@@ -146,10 +191,10 @@ func (ctrl *controller) renderDetailsTab(
 		}
 
 		// Visual schedule card.
-		ctrl.renderScheduleCard(c, item, nowMs, t)
+		ctrl.renderScheduleCard(c, item, nowMs, t, now)
 
 		// Facts list.
-		ctrl.renderFacts(c, item, runs, nowMs, projName, wtPath, teamName, hostLabel, multiHost, t)
+		ctrl.renderFacts(c, item, runs, nowMs, projName, wtPath, teamName, hostLabel, multiHost, t, now)
 
 		// Prompt section with Copy button.
 		renderDetailSection(c, "prompt", t("scheduled_tasks_prompt"), func() {
@@ -210,7 +255,7 @@ func (ctrl *controller) renderDetailsTab(
 				for i, at := range upcomingTimes {
 					ui.Row().Key(i).Style(style.Width(style.Fill), style.Height(24), style.Align(style.Center), style.Justify(style.SpaceBetween), style.Gap(12)).Children(func() {
 						ui.Text(FormatWhen(at, nowMs, ctrl.loc, t)).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.TextColor(p.Foreground))
-						ui.Text(FormatRelative(at, nowMs, ctrl.loc, t)).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
+						ui.Text(func() string { return FormatRelative(at, now(), ctrl.loc, t) }).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 					})
 				}
 			})
@@ -218,7 +263,7 @@ func (ctrl *controller) renderDetailsTab(
 	})
 }
 
-func (ctrl *controller) renderScheduleCard(c *ui.Context, item TaskItem, nowMs int64, t Translate) {
+func (ctrl *controller) renderScheduleCard(c *ui.Context, item TaskItem, nowMs int64, t Translate, now func() int64) {
 	p := theme.Of(c)
 	nextList := Upcoming(item, nowMs, 1)
 	nextValue := "—"
@@ -297,16 +342,18 @@ func (ctrl *controller) renderScheduleCard(c *ui.Context, item TaskItem, nowMs i
 			})
 		} else if every, ok := timingEvery(item.Task.Timing); ok {
 			strip := ComputeRibbon(every, nowMs, ctrl.loc, 96)
+			start := startOfDay(nowMs, ctrl.loc).UnixMilli()
+			progress := ui.NewMemo(func() float64 { return min(1, max(0, float64(now()-start)/float64(DayMs))) })
 			ui.Column().Key("plan-ribbon").Style(style.Width(style.Fill), style.Gap(6), style.Padding(0, 12, 12, 12)).Children(func() {
 				ui.Box().Key("band").Style(style.Width(style.Fill), style.Height(30), style.Radius(6), style.Background(p.Background), style.Overflow(style.Clip)).Draw(func(painter *ui.Painter, bounds ui.Rect) {
 					if bounds.W <= 0 || bounds.H <= 0 {
 						return
 					}
-					nowX := bounds.X + float32(strip.Now)*bounds.W
+					nowX := bounds.X + float32(progress.Get())*bounds.W
 					painter.Fill(ui.Rect{X: bounds.X, Y: bounds.Y, W: max(nowX-bounds.X, 0), H: bounds.H}, p.Primary.Alpha(0.08), 0)
 					for _, frac := range strip.Ticks {
 						col := p.Primary
-						if frac <= strip.Now {
+						if frac <= progress.Get() {
 							col = p.Primary.Alpha(0.6)
 						}
 						tx := bounds.X + float32(frac)*bounds.W
@@ -360,17 +407,21 @@ func (ctrl *controller) renderFacts(
 	nowMs int64,
 	projName, wtPath, teamName, hostLabel string,
 	multiHost bool,
-	t Translate,
+	t Translate, now func() int64,
 ) {
 	p := theme.Of(c)
 	nextList := Upcoming(item, nowMs, 1)
 	nextVal := "—"
-	nextNote := ""
+	nextNote := ui.NewMemo(func() string {
+		if len(nextList) > 0 {
+			return FormatRelative(nextList[0], now(), ctrl.loc, t)
+		}
+		return ""
+	})
 	if !item.Task.Enabled {
 		nextVal = t("scheduled_tasks_paused")
 	} else if len(nextList) > 0 {
 		nextVal = FormatWhen(nextList[0], nowMs, ctrl.loc, t)
-		nextNote = FormatRelative(nextList[0], nowMs, ctrl.loc, t)
 	}
 
 	lastVal := t("scheduled_tasks_never_run")
@@ -388,7 +439,7 @@ func (ctrl *controller) renderFacts(
 	}
 
 	ui.Column().Key("facts").Style(style.Width(style.Fill), style.Gap(2), style.Padding(12, 0, 0, 0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Border)).Children(func() {
-		renderFactRow(c, "next", t("scheduled_tasks_next_run"), nextVal, nextNote, nil, nil)
+		ui.Dynamic(func() { renderFactRow(c, "next", t("scheduled_tasks_next_run"), nextVal, nextNote.Get(), nil, nil) })
 		renderFactRow(c, "last", t("scheduled_tasks_last_run"), lastVal, lastNote, lastDot, nil)
 		if ctrl.projectsEnabled || item.Task.Project != nil {
 			renderFactRow(c, "project", t("scheduled_tasks_project"), projName, "", nil, icons.Folder)
@@ -464,7 +515,7 @@ func (ctrl *controller) renderRecordsTab(
 	c *ui.Context,
 	item TaskItem,
 	runs []protocol.ScheduledTaskHistoryEntry,
-	loaded, more, loading, disabled bool,
+	loaded, more bool, loading, disabled func() bool,
 	nowMs int64,
 	t Translate,
 ) {
@@ -554,7 +605,9 @@ func (ctrl *controller) renderRecordsTab(
 		}
 		if more {
 			ui.Row().Key("load-more").Style(style.Width(style.Fill), style.Justify(style.Center), style.Padding(8, 0, 0, 0)).Children(func() {
-				kit.SecondaryBusy(c, t("scheduled_tasks_load_more"), loading).Key("btn").OnClick(ctrl.loadMoreHistory)
+				ui.Dynamic(func() {
+					kit.SecondaryBusy(c, t("scheduled_tasks_load_more"), loading()).Key("btn").OnClick(ctrl.loadMoreHistory)
+				})
 			})
 		}
 	})

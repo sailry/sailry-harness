@@ -1358,7 +1358,7 @@ func (ctrl *controller) flushToasts(c *ui.Context) {
 	}
 }
 
-func (ctrl *controller) slots() shell.WorkspaceSlots {
+func (ctrl *controller) slots(changes *ui.Signal[uint64]) shell.WorkspaceSlots {
 	ctrl.mu.Lock()
 	hasPanel := ctrl.panel != nil && slices.ContainsFunc(ctrl.items, func(it TaskItem) bool { return it.Task.ID == ctrl.panel.taskID })
 	ctrl.mu.Unlock()
@@ -1375,8 +1375,8 @@ func (ctrl *controller) slots() shell.WorkspaceSlots {
 		DefaultDetailsWidth: detailDefaultWidth,
 		MinDetailsWidth:     detailMinWidth,
 		DetailsLabel:        "scheduled_tasks_details",
-		DetailsHeader:       ctrl.renderDetailsHeader,
-		Details:             ctrl.renderDetailsBody,
+		DetailsHeader:       func(c *ui.Context) { ctrl.renderDetailsHeader(c, changes) },
+		Details:             func(c *ui.Context) { ctrl.renderDetailsBody(c, changes) },
 	}
 }
 
