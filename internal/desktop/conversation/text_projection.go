@@ -50,7 +50,7 @@ type textPresentation struct {
 
 func (m *sessionMount) completedText(i int, prev *textProjection) *textProjection {
 	s := m.session
-	if i < 0 || s == nil || s.Loading || s.Diagnostic != nil || s.RenderTurnResult != nil || s.ReplyFooter != nil || m.state.SearchOpenIn(m.id) {
+	if i < 0 || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil || m.state.SearchOpenIn(m.id) {
 		return nil
 	}
 	t := &m.turns[i]
@@ -309,7 +309,7 @@ type publishedRow struct {
 func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *publishedRow) *publishedRow {
 	host, ok := m.actions.(publishedTranscript)
 	s := m.session
-	if !ok || i < 0 || m.slot != m.id || s == nil || s.Loading || s.Diagnostic != nil || s.RenderTurnResult != nil || s.ReplyFooter != nil ||
+	if !ok || i < 0 || m.slot != m.id || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil ||
 		s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff || !reflect.ValueOf(host).Comparable() {
 		return nil
 	}

@@ -478,4 +478,19 @@ func TestPublishedSessionStatusLeavesTranscriptMounted(t *testing.T) {
 			t.Fatalf("stale edit action on connection %v", status)
 		}
 	}
+	session.Diagnostic = &Diagnostic{Title: "Observation failed", Fields: [][2]string{{"code", "busy"}}}
+	checkRowRefresh(t, tt, false, refresh)
+	if !tt.HasText("busy") || !tt.HasText("Observation failed") {
+		t.Fatal("diagnostic did not mount")
+	}
+	session.Diagnostic.Fields[0][1] = "unavailable"
+	checkRowRefresh(t, tt, false, refresh)
+	if tt.HasText("busy") || !tt.HasText("unavailable") {
+		t.Fatal("stale diagnostic after in-place update")
+	}
+	session.Diagnostic = nil
+	checkRowRefresh(t, tt, false, refresh)
+	if tt.HasText("Observation failed") {
+		t.Fatal("diagnostic survived recovery")
+	}
 }

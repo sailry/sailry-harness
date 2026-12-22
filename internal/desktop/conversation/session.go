@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	st "github.com/egoist/mygo/style"
@@ -54,6 +55,50 @@ func (l *transcriptList) older(c *ui.Context, turn string, failed bool) {
 			ui.Text(i18n.T(c, "chat_history_failed")).Style(st.FontSize(kit.RowFont), st.TextColor(p.MutedForeground))
 		} else {
 			kit.Loader(c, 14)
+		}
+	})
+}
+
+// The last row hosts the session status. Compare the fields by value so a
+// repeated failure, a new observation or a reconnect leaves messages intact.
+func (s *State) turnStatus(c *ui.Context, cache *turnCache) {
+	type status struct {
+		connection Connection
+		diagnostic *Diagnostic
+	}
+	var previous *Diagnostic
+	m := cache.mount
+	ui.DynamicOn(func() status {
+		if !cache.last() {
+			previous = nil
+			return status{}
+		}
+		m.revision.Get()
+		if m.session == nil {
+			previous = nil
+			return status{}
+		}
+		d := m.session.Diagnostic
+		if d == nil {
+			previous = nil
+		} else if previous == nil || previous.Title != d.Title || previous.Detail != d.Detail ||
+			previous.RecoveryHint != d.RecoveryHint || !slices.Equal(previous.Fields, d.Fields) {
+			snapshot := *d
+			snapshot.Fields = slices.Clone(d.Fields)
+			previous = &snapshot
+		}
+		return status{m.session.Connection, previous}
+	}, func(current status) {
+		if current.diagnostic != nil {
+			// As with late reply blocks, selection finds these elements by
+			// their current bounds, outside the initial turn's text spans.
+			spans := s.spans
+			s.spans = nil
+			defer func() { s.spans = spans }()
+			s.diagnostic(c, current.diagnostic)
+		}
+		if current.connection != Connected {
+			banner(c, m.session)
 		}
 	})
 }

@@ -122,7 +122,7 @@ func (m *sessionMount) streamTail() (streamShape, string) {
 		return streamShape{}, ""
 	}
 	if s := m.session; s != nil {
-		if s.Diagnostic != nil || s.RenderTurnResult != nil && shape.generation != 0 || s.ReplyFooter != nil || s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff {
+		if s.Diagnostic != nil && shape.generation == 0 || s.RenderTurnResult != nil && shape.generation != 0 || s.ReplyFooter != nil || s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff {
 			return streamShape{}, ""
 		}
 		shape.hideMenus, shape.hideChanges = s.HideTurnMenus, s.HideTurnChanges
