@@ -241,3 +241,44 @@ func TestQuoteOverrideTracksSourceAndRestoresChildren(t *testing.T) {
 		t.Fatalf("stale quoted table: %v", tt.Texts())
 	}
 }
+
+func TestStreamEditDuringFadeRestartsAppendOffsets(t *testing.T) {
+	const initial = "First paragraph"
+	src, done := ui.NewSignal(initial), ui.NewSignal(false)
+	var v *ViewElement
+	tt := ui.NewTester(func() {
+		v = Stream(src, done, &Options{Reveal: &Reveal{Unit: ByCharacter, CatchUp: time.Millisecond, Fade: time.Second}})
+	}, 540, 240)
+	defer tt.Close()
+	tt.Frame()
+	src.Set(initial + " still growing")
+	tt.Frame()
+	tt.Advance(20 * time.Millisecond)
+	if len(v.st.reveal.marks) < 2 || v.st.doc.Source() != src.Peek() {
+		t.Fatal("the original text should have two overlapping fades")
+	}
+
+	// An edit is visible immediately, even if the old text was still fading.
+	const shortened = "First"
+	src.Set(shortened)
+	tt.Frame()
+	if !v.Revealed().Get() || !tt.HasExactText(shortened) || v.st.fade != nil {
+		t.Errorf("the edit inherited old fade marks: %v", v.st.reveal.marks)
+	}
+	target := v.st.targets[1]
+	src.Set(shortened + " again")
+	tt.Frame()
+	tt.Advance(20 * time.Millisecond)
+	if !tt.HasExactText(src.Peek()) || !target.Valid() || v.st.fade == nil || v.st.fade(0) != 1 || v.st.fade(len(shortened)) >= 1 {
+		t.Fatalf("only the appended text should fade: %v, marks=%v", tt.Texts(), v.st.reveal.marks)
+	}
+	done.Set(true)
+	tt.Frame()
+	if v.Revealed().Get() {
+		t.Fatal("finishing the stream skipped the appended text's fade")
+	}
+	tt.Advance(time.Second)
+	if !v.Revealed().Get() || !target.Valid() || v.st.fade != nil {
+		t.Fatal("the edited stream did not settle in place")
+	}
+}

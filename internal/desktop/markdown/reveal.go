@@ -79,6 +79,12 @@ func (rs *revealState) step(c *ui.Context, src string, streaming bool, r *Reveal
 	// Text a stream left to reveal still comes in once it is done; other
 	// text a finished view is given shows at once, as does an edit.
 	edited := rs.shown > len(src) || !strings.HasPrefix(src, rs.src[:rs.shown])
+	if edited {
+		// An edit replaces the visible text immediately. Its next append
+		// can start before the old marks, which fadeAt searches by offset.
+		rs.marks = rs.marks[:0]
+		rs.carry = 0
+	}
 	pending := rs.revealing && rs.shown < len(rs.src) && !edited
 	rs.src = src
 	if !streaming && !pending || r.Unit == AtOnce || edited {
