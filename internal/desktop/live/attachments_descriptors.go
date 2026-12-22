@@ -30,7 +30,7 @@ func (r *Runtime) registerConversationAttachment(session string, attachment prot
 	if r.attachments == nil || err != nil && (!strings.HasPrefix(session, "draft/") || attachment.Spec.Worktree != (protocol.WorktreeID{})) {
 		return
 	}
-	if current := r.attachments.files[attachmentKey(session, attachment.ID.String())]; current.image != nil && current.image.Attachment == attachment {
+	if current := r.attachments.files[attachmentKey(session, attachment.ID.String())]; current.attachment != nil && *current.attachment == attachment {
 		return
 	}
 	value := attachment
@@ -87,9 +87,9 @@ func inputAttachments(input *protocol.ConversationSentInput) []protocol.Attachme
 
 // An entry append changes the page and control facts, but the client shares
 // existing immutable parts. Keep lazy Markdown registrations for that prefix.
-// A replacement, page eviction, new image reference or worktree change still
-// invalidates them. Do not use this weaker check to cache page contents.
-func retainsTranscriptSources(a, b protocol.ConversationPage, parts []attachmentPart) bool {
+// A replacement, page eviction or worktree change still invalidates them.
+// Do not use this weaker check to cache page contents.
+func retainsTranscriptSources(a, b protocol.ConversationPage) bool {
 	if sameTranscriptSources(a, b) {
 		return true
 	}
@@ -117,8 +117,47 @@ func retainsTranscriptSources(a, b protocol.ConversationPage, parts []attachment
 			return false
 		}
 	}
-	for _, part := range parts {
-		if part.entry >= len(a.Entries) {
+	return true
+}
+
+// An appended image can satisfy a pending Markdown reference, but cannot
+// change the source of an existing tile unless it reuses its attachment ID.
+func (feed *conversationFeed) retainsAppendedSources(page protocol.ConversationPage, parts []attachmentPart) bool {
+	old := feed.boundPage
+	if !retainsTranscriptSources(old, page) {
+		return false
+	}
+	fresh := func(id protocol.AttachmentID) bool {
+		_, exists := feed.sources[attachmentKey(page.Session.String(), id.String())]
+		return id != (protocol.AttachmentID{}) && !exists
+	}
+	for _, source := range parts {
+		if source.entry < len(old.Entries) {
+			continue
+		}
+		part := page.Entries[source.entry].Parts[source.part]
+		switch part.Kind {
+		case "attachment":
+			v, ok := detail[protocol.Attachment](part.Data)
+			if !ok || !fresh(v.ID) {
+				return false
+			}
+		case "image":
+			v, ok := detail[protocol.ConversationImage](part.Data)
+			if !ok || !fresh(v.Attachment.ID) {
+				return false
+			}
+		case "tool_result":
+			v, ok := detail[protocol.ConversationPartToolResultPayload](part.Data)
+			if !ok {
+				return false
+			}
+			for _, image := range v.Images {
+				if !fresh(image.Attachment.ID) {
+					return false
+				}
+			}
+		default:
 			return false
 		}
 	}
@@ -137,7 +176,7 @@ func (feed *conversationFeed) retainsHistorySources(page protocol.ConversationPa
 	}
 	tail := page
 	tail.Runs, tail.Entries = page.Runs[runs:], page.Entries[entries:]
-	if !retainsTranscriptSources(old, tail, nil) {
+	if !retainsTranscriptSources(old, tail) {
 		return false
 	}
 	known := map[protocol.WorktreeID]bool{}
@@ -171,7 +210,7 @@ func (r *Runtime) bindTranscriptPage(id protocol.SessionID, p *preparedConversat
 			return
 		}
 		page := p.state.Snapshot.Page
-		if feed.bound == nil || !retainsTranscriptSources(feed.boundPage, page, p.attachments) && !feed.retainsHistorySources(page, p.attachments) {
+		if feed.bound == nil || !feed.retainsAppendedSources(page, p.attachments) && !feed.retainsHistorySources(page, p.attachments) {
 			r.replaceTranscriptAttachmentSources(id)
 			feed.resourceRevision++
 			feed.roots = nil
@@ -197,11 +236,12 @@ func (r *Runtime) bindTranscriptPage(id protocol.SessionID, p *preparedConversat
 func (r *Runtime) replaceTranscriptAttachmentSources(session protocol.SessionID) {
 	if feed := r.conversationFeeds[session]; feed != nil {
 		for key, source := range feed.sources {
-			if r.attachments.files[key] == source {
+			if r.attachments != nil && r.attachments.files[key] == source {
 				delete(r.attachments.files, key)
 			}
 		}
 		feed.sources, feed.bound, feed.boundPage = nil, nil, protocol.ConversationPage{}
+		feed.waitingImages = nil
 	}
 }
 
@@ -237,10 +277,20 @@ func (r *Runtime) bindAttachmentSources(session string, page protocol.Conversati
 		r.registerConversationAttachment(session, attachment)
 		r.trackTranscriptAttachment(owner, attachmentKey(session, attachment.ID.String()))
 	}
-	registerImage := func(value protocol.ConversationImage) {
+	feed := r.conversationFeeds[owner]
+	registerImage := func(value protocol.ConversationImage, call *string) {
 		attachment := value.Attachment
 		key := attachmentKey(session, attachment.ID.String())
-		r.attachments.files[key] = attachmentDescriptor{session: owner, worktree: attachment.Spec.Worktree, name: attachment.Spec.Name, mime: attachment.Spec.MediaType, attachment: &attachment, image: &value}
+		if current := r.attachments.files[key].image; current == nil || *current != value {
+			r.attachments.files[key] = attachmentDescriptor{session: owner, worktree: attachment.Spec.Worktree, name: attachment.Spec.Name, mime: attachment.Spec.MediaType, attachment: &attachment, image: &value}
+			if feed != nil && len(feed.waitingImages) != 0 && call != nil {
+				ref := toolImageReference(*call, value.Index)
+				if pending := feed.waitingImages[ref]; pending != nil {
+					delete(feed.waitingImages, ref)
+					pending.ready.Set(true)
+				}
+			}
+		}
 		r.trackTranscriptAttachment(owner, key)
 	}
 	for _, source := range parts {
@@ -252,12 +302,12 @@ func (r *Runtime) bindAttachmentSources(session string, page protocol.Conversati
 			}
 		case "image":
 			if value, ok := detail[protocol.ConversationImage](part.Data); ok {
-				registerImage(value)
+				registerImage(value, nil)
 			}
 		case "tool_result":
 			if value, ok := detail[protocol.ConversationPartToolResultPayload](part.Data); ok {
 				for _, image := range value.Images {
-					registerImage(image)
+					registerImage(image, value.ID)
 				}
 			}
 		}

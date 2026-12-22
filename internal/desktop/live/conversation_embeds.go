@@ -41,6 +41,36 @@ func imageReference(dest string) (string, bool) {
 	return call + "/" + number, true
 }
 
+func toolImageReference(call string, index uint64) string {
+	return call + "/" + strconv.FormatUint(index, 10)
+}
+
+type pendingToolImage struct {
+	readers int
+	ready   *ui.Signal[bool]
+}
+
+// A reply can arrive before its tool image. Only notify placements waiting
+// for that exact call and index, and retire them with the Markdown block.
+func (feed *conversationFeed) waitForToolImage(ref string) {
+	if feed.waitingImages == nil {
+		feed.waitingImages = map[string]*pendingToolImage{}
+	}
+	pending := feed.waitingImages[ref]
+	if pending == nil {
+		pending = &pendingToolImage{ready: ui.NewSignal(false)}
+		feed.waitingImages[ref] = pending
+	}
+	pending.ready.Get()
+	pending.readers++
+	ui.OnCleanup(func() {
+		pending.readers--
+		if pending.readers == 0 && feed.waitingImages[ref] == pending {
+			delete(feed.waitingImages, ref)
+		}
+	})
+}
+
 // chatEmbed resolves image markup, a tool's image reference, a public HTTPS
 // picture, a workspace picture or its file fallback, and a standalone link to
 // a deliverable or a picture. A link to source code remains navigation.
@@ -65,6 +95,11 @@ func (r *Runtime) chatEmbed(cv *viewmodel.Conversation, sourceTurn, dest, label 
 						}
 					}
 				}
+			}
+		}
+		if id, err := protocol.ParseSessionID(session); err == nil {
+			if feed := r.conversationFeeds[id]; feed != nil {
+				feed.waitForToolImage(reference)
 			}
 		}
 		return conversation.Embed{Missing: true}, true

@@ -20,7 +20,9 @@ func TestConversationFeedRetainsMountedResources(t *testing.T) {
 	snapshot.Node, snapshot.Sequence = protocol.NodeID{1}, 10
 	snapshot.Page = cacheTestPage(id, 1, "History")
 	const url = "https://example.test/fixture.png"
-	snapshot.Page.Entries[1].Parts[0].Data = "Previous answer\n\n```go\nvar chartReady = true\n```\n\n![Plot](" + url + ")\n\n| Check | State |\n| --- | --- |\n| Chart | Visible |"
+	const late = "sailry-image:picture-3/0"
+	const absent = "sailry-image:picture-3/1"
+	snapshot.Page.Entries[1].Parts[0].Data = "Previous answer\n\n```go\nvar chartReady = true\n```\n\n![Plot](" + url + ")\n\n![Pending](" + late + ")\n\n![Second](" + absent + ")\n\n| Check | State |\n| --- | --- |\n| Chart | Visible |"
 	next := cacheTestPage(id, 2, "New question")
 	run := next.Runs[0]
 	run.Status, run.FinishedMs = protocol.ConversationStatusRunning, nil
@@ -32,7 +34,8 @@ func TestConversationFeedRetainsMountedResources(t *testing.T) {
 	r.initAttachments()
 	defer r.closeAttachments()
 	var actions *conversationActions
-	var embeds int
+	var embeds, lateReads, otherReads int
+	var resolved string
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		actions = &conversationActions{r: r, c: c, cv: cv, comp: r.App.Composer(cv.ID)}
@@ -44,8 +47,19 @@ func TestConversationFeedRetainsMountedResources(t *testing.T) {
 			r.projectWatchedConversation(c, cv, id, state)
 			r.projectControls(c, cv, actions.comp)
 			cv.Session.Embed = func(_, turn, dest, label string, image bool) (conversation.Embed, bool) {
-				embeds++
-				return r.chatEmbed(cv, turn, dest, label, image)
+				embed, ok := r.chatEmbed(cv, turn, dest, label, image)
+				switch dest {
+				case late:
+					lateReads++
+					if embed.Image != nil {
+						resolved = embed.Image.ID
+					}
+				case absent:
+					otherReads++
+				default:
+					embeds++
+				}
+				return embed, ok
 			}
 			// Resolve metadata only; this fixture must never start a remote download.
 			r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, actions)
@@ -53,6 +67,7 @@ func TestConversationFeedRetainsMountedResources(t *testing.T) {
 		conversation.View(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, actions)
 	}, 900, 1050, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
 	tt.Frame()
 	tt.Frame()
 	revision, page, n := actions.TranscriptResourceRevision(), actions.TranscriptPageRevision(), embeds
@@ -110,6 +125,50 @@ func TestConversationFeedRetainsMountedResources(t *testing.T) {
 	tt.Frame()
 	if actions.TranscriptResourceRevision() != revision || embeds != n || !tt.HasText("Accepted reply") {
 		t.Fatalf("appending another turn disturbed history or dropped text: revision=%d embeds=%d %q", actions.TranscriptResourceRevision(), embeds, tt.Texts())
+	}
+	if lateReads == 0 || otherReads == 0 || resolved != "" {
+		t.Fatalf("missing references were not observed: %d %d %q", lateReads, otherReads, resolved)
+	}
+	initialLate, initialOther := lateReads, otherReads
+	for i := 1; i <= 4; i++ {
+		name := fmt.Sprintf("picture-%d", i)
+		before := len(tt.Remakes())
+		entry.Sequence++
+		entry.ID, entry.Author = "call-"+name, "assistant"
+		entry.Parts = []protocol.ConversationPart{transcriptTool(name, "read_file")}
+		publish("entry", entry)
+		r.App.NotifySession(cv.ID)
+		tt.Frame()
+		entry.Sequence++
+		entry.ID, entry.Author = "result-"+name, "tool"
+		result := transcriptResult(name, "read_file").Data.(protocol.ConversationPartToolResultPayload)
+		attachment := protocol.Attachment{ID: protocol.AttachmentID{byte(i)}, Spec: protocol.AttachmentSpec{Name: "a.png", MediaType: "image/png", Size: 64}}
+		result.Images = []protocol.ConversationImage{{Entry: entry.ID, Attachment: attachment}}
+		entry.Parts = []protocol.ConversationPart{{Kind: "tool_result", Data: result}}
+		publish("entry", entry)
+		r.App.NotifySession(cv.ID)
+		tt.Frame()
+		if i == 3 {
+			initialLate++
+		}
+		if lateReads != initialLate || otherReads != initialOther || i >= 3 && resolved != (protocol.AttachmentID{3}).String() {
+			t.Fatalf("tool image %d notified the wrong Markdown placement: late=%d/%d other=%d/%d image=%q", i, lateReads, initialLate, otherReads, initialOther, resolved)
+		}
+		if actions.TranscriptResourceRevision() != revision || embeds != n {
+			t.Fatalf("tool image %d rebuilt unrelated resources: revision=%d, embeds=%d", i, actions.TranscriptResourceRevision(), embeds)
+		}
+		if d, ok := r.attachmentDescriptor(cv.ID, "remote/"+url); !ok || d.remoteURL != url {
+			t.Fatal("appending a tool image removed the previous source")
+		}
+		image, ok := r.chatEmbed(cv, run.Turn.String(), "sailry-image:"+name+"/0", "", true)
+		if !ok || image.Image == nil || image.Image.ID != attachment.ID.String() {
+			t.Fatal("new tool image did not resolve")
+		}
+		for _, rec := range tt.Remakes()[before:] {
+			if rec.Remade() && strings.Contains(rec.At, "transcript_list.go:") {
+				t.Fatalf("tool image rebuilt retained row: %v", rec)
+			}
+		}
 	}
 	key := attachmentKey(cv.ID, "remote/"+url)
 	cache.failed[key] = true
@@ -170,33 +229,43 @@ func TestTranscriptAppendRetainsOnlyUnchangedSources(t *testing.T) {
 	next.Runs = append([]protocol.ConversationRun(nil), page.Runs...)
 	next.Runs[0].Revision++
 	next.Entries = append(append([]protocol.ConversationEntry(nil), page.Entries...), protocol.ConversationEntry{ID: "tool", Parts: []protocol.ConversationPart{{Kind: "tool_call"}}})
-	if !retainsTranscriptSources(page, next, nil) || samePageMetadata(page, next) {
+	if !retainsTranscriptSources(page, next) || samePageMetadata(page, next) {
 		t.Fatal("tool append should only invalidate page metadata")
 	}
-	if retainsTranscriptSources(page, next, []attachmentPart{{entry: len(page.Entries)}}) {
+	feed := &conversationFeed{boundPage: page}
+	if feed.retainsAppendedSources(next, []attachmentPart{{entry: len(page.Entries)}}) {
 		t.Fatal("new resource ignored")
 	}
+	attachment := protocol.Attachment{ID: protocol.AttachmentID{9}}
+	next.Entries[len(page.Entries)].Parts = []protocol.ConversationPart{{Kind: "image", Data: protocol.ConversationImage{Attachment: attachment}}}
+	if !feed.retainsAppendedSources(next, attachmentParts(next)) {
+		t.Fatal("a fresh image invalidated unrelated sources")
+	}
+	feed.sources = map[string]attachmentDescriptor{attachmentKey(page.Session.String(), attachment.ID.String()): {attachment: &attachment}}
+	if feed.retainsAppendedSources(next, attachmentParts(next)) {
+		t.Fatal("an existing attachment changed identity without invalidation")
+	}
 	next.Runs = append(next.Runs, protocol.ConversationRun{Turn: protocol.TurnID{2}, Worktree: page.Runs[0].Worktree})
-	if !retainsTranscriptSources(page, next, nil) {
+	if !retainsTranscriptSources(page, next) {
 		t.Fatal("new run invalidated the previous turn")
 	}
 	next.Runs[1].Input = &protocol.ConversationSentInput{Attachments: []protocol.Attachment{{ID: protocol.AttachmentID{2}}}}
-	if retainsTranscriptSources(page, next, nil) {
+	if retainsTranscriptSources(page, next) {
 		t.Fatal("new input attachment ignored")
 	}
 	next.Runs[1].Input = nil
 	next.Runs[1].Worktree[0]++
-	if retainsTranscriptSources(page, next, nil) {
+	if retainsTranscriptSources(page, next) {
 		t.Fatal("new root ignored")
 	}
 	next.Runs = next.Runs[:1]
 	next.Runs[0].Worktree[0]++
-	if retainsTranscriptSources(page, next, nil) {
+	if retainsTranscriptSources(page, next) {
 		t.Fatal("worktree change ignored")
 	}
 	next.Runs[0] = page.Runs[0]
 	next.Entries[0].Parts = []protocol.ConversationPart{{Kind: "text", Data: "Correction"}}
-	if retainsTranscriptSources(page, next, nil) {
+	if retainsTranscriptSources(page, next) {
 		t.Fatal("replacement ignored")
 	}
 }

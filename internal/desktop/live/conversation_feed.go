@@ -21,13 +21,14 @@ import (
 // never touches mounted rows; taking a prepared transcript transfers them to
 // one presentation on the UI thread.
 type conversationFeed struct {
-	changed  chan struct{}
-	taken    chan struct{}
-	language atomic.Pointer[string]
-	latest   atomic.Pointer[preparedConversation]
-	request  atomic.Uint64
-	reveal   *conversationReveal // UI thread only
-	sources  map[string]attachmentDescriptor
+	changed       chan struct{}
+	taken         chan struct{}
+	language      atomic.Pointer[string]
+	latest        atomic.Pointer[preparedConversation]
+	request       atomic.Uint64
+	reveal        *conversationReveal // UI thread only
+	sources       map[string]attachmentDescriptor
+	waitingImages map[string]*pendingToolImage
 	// The worker shares immutable page facts across draft deltas. The UI
 	// owns all source registrations, including lazily resolved Markdown.
 	bound                                   *conversationControlFacts

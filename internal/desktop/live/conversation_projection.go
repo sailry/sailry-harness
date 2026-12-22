@@ -1317,7 +1317,7 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 					}
 					picture := conversation.Image{ID: image.Attachment.ID.String(), Name: image.Attachment.Spec.Name}
 					if result.ID != nil {
-						picture.Reference = *result.ID + "/" + strconv.FormatUint(image.Index, 10)
+						picture.Reference = toolImageReference(*result.ID, image.Index)
 					}
 					call.Output.Images = append(call.Output.Images, picture)
 				}
