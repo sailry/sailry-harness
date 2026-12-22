@@ -1082,6 +1082,7 @@ const (
 	doomLoopAbortAt            = 5
 	exploreEditWarnAt          = 4
 	exploreEditWarnConstrained = 3
+	exploreEditLookupWarnAt    = 8
 	exploreEditRepeatEvery     = 2
 	exploreReadOnlyWarnAt      = 8
 	exploreReadOnlyRepeatEvery = 4
@@ -1136,7 +1137,10 @@ func isExplorationCall(tools []Tool, call canonical.ToolRequest) (exploration bo
 		if toolHasOperation(tool, protocol.ToolOperationReadFile, protocol.ToolOperationReadFileLines) {
 			return true, true
 		}
-		if toolHasOperation(tool, protocol.ToolOperationListDirectory, protocol.ToolOperationFindFiles, protocol.ToolOperationSearchFiles) {
+		if toolHasOperation(tool, protocol.ToolOperationListDirectory, protocol.ToolOperationFindFiles, protocol.ToolOperationSearchFiles,
+			protocol.ToolOperationCodeDefinition, protocol.ToolOperationCodeReferences, protocol.ToolOperationCodeSymbols, protocol.ToolOperationCodeHover,
+			protocol.ToolOperationInspectGit, protocol.ToolOperationReadGitDiff, protocol.ToolOperationReadGitLog, protocol.ToolOperationReadGitShow,
+			protocol.ToolOperationReadGitBlame, protocol.ToolOperationListGitChanges, protocol.ToolOperationReadGitChange) {
 			return true, false
 		}
 	}
@@ -1165,36 +1169,42 @@ func isMetaMaintenanceCall(name string) bool {
 	return name == manageContextToolName || name == operations.UpdatePlanTool
 }
 
-// trackExploreStreak counts consecutive purely read-only exploration batches so
-// inference can nudge long read/search streaks into editing or synthesizing.
+func (x *execution) resetExploration() {
+	x.exploreStreak, x.exploreReads = 0, 0
+	x.exploreLookups, x.exploreLastNudge = 0, 0
+}
+
+// Count both model steps and individual lookups. A parallel request can
+// gather enough evidence in one step. Always let the entire batch finish.
 func trackExploreStreak(x *execution, calls []canonical.ToolRequest) {
 	if len(calls) == 0 {
 		return
 	}
-	reads := 0
-	hasNonMeta := false
+	reads, lookups := 0, 0
 	for _, call := range calls {
 		if isMetaMaintenanceCall(call.Name) {
 			continue
 		}
-		hasNonMeta = true
 		exploration, isRead := isExplorationCall(x.tools, call)
 		if !exploration {
-			x.exploreStreak = 0
-			x.exploreReads = 0
+			x.resetExploration()
 			return
 		}
+		lookups++
 		if isRead {
 			reads++
 		}
 	}
-	if !hasNonMeta {
+	if lookups == 0 {
 		return
 	}
 	x.exploreStreak++
 	x.exploreReads += reads
+	x.exploreLookups += lookups
 }
 
+// Remind once per decision point. Plan updates and retries can revisit the
+// same evidence without another exploration batch.
 func exploreNudge(x *execution, mode protocol.WorkMode, discussion bool) string {
 	if x.exploreStreak == 0 {
 		return ""
@@ -1216,11 +1226,16 @@ func exploreNudge(x *execution, mode protocol.WorkMode, discussion bool) string 
 	if canEdit {
 		warnAt, repeatEvery = exploreEditWarnAtFor(x), exploreEditRepeatEvery
 	}
-	if x.exploreStreak < warnAt || (x.exploreStreak-warnAt)%repeatEvery != 0 {
+	if x.exploreLastNudge > 0 {
+		if x.exploreStreak-x.exploreLastNudge < repeatEvery {
+			return ""
+		}
+	} else if x.exploreStreak < warnAt && (!canEdit || x.exploreLookups < exploreEditLookupWarnAt) {
 		return ""
 	}
+	x.exploreLastNudge = x.exploreStreak
 	if canEdit {
-		return fmt.Sprintf("<runtime-guidance>Exploration check: you have spent %d consecutive steps reading or searching (%d reads). If you already have enough evidence, start implementing on this step (or answer concisely if this is a read-only task) instead of broadening exploration.</runtime-guidance>", x.exploreStreak, x.exploreReads)
+		return fmt.Sprintf("<runtime-guidance>Exploration check: %d lookups so far. If the next change is authorized and clear, start implementing now and verify it. For a question or review, answer when ready. Otherwise check only the missing fact that could change your decision.</runtime-guidance>", x.exploreLookups)
 	}
 	return fmt.Sprintf("<runtime-guidance>Exploration check: you have spent %d consecutive steps reading or searching (%d reads). If you already have enough evidence, synthesize your findings and answer concisely now instead of broadening exploration.</runtime-guidance>", x.exploreStreak, x.exploreReads)
 }

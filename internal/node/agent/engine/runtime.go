@@ -238,6 +238,8 @@ type execution struct {
 	doomStreak            int
 	exploreStreak         int
 	exploreReads          int
+	exploreLookups        int
+	exploreLastNudge      int
 	startedAt             time.Time
 	compactRequested      bool
 	compactFocus          string

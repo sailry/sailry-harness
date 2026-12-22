@@ -984,6 +984,9 @@ func (r *Runtime) guidance(x *execution) (bool, error) {
 		r.mu.Unlock()
 	}
 	if err == nil && len(entries) > 0 {
+		// A new question may need different evidence. Both foreground
+		// waits and ordinary tool boundaries admit guidance here.
+		x.resetExploration()
 		r.publish()
 		for _, entry := range entries {
 			r.feed.Publish(x.inv.Session.ID, protocol.ConversationChange{Kind: "entry", Data: entry})

@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/hooks"
 	"github.com/sailry/sailry-harness/internal/node/store"
@@ -95,8 +96,103 @@ func TestMainTurnDoomLoopGuard(t *testing.T) {
 	}
 }
 
+func TestExplorationCountsLookupsAcrossBatches(t *testing.T) {
+	for _, size := range []int{8, 4} {
+		x := &execution{tools: []Tool{objectTool("edit_file", false, false, nil)}}
+		batch := make([]canonical.ToolRequest, size)
+		for i := range batch {
+			batch[i].Name = []string{"read_file", "search_files", "find_files", "list_directory"}[i%4]
+		}
+		for count := 0; count < 8; count += size {
+			if msg := exploreNudge(x, protocol.WorkModeCode, false); msg != "" {
+				t.Fatalf("early prompt at %d lookups: %s", count, msg)
+			}
+			trackExploreStreak(x, batch)
+		}
+		if msg := exploreNudge(x, protocol.WorkModePlan, false); msg != "" {
+			t.Fatalf("an edit reminder reached a planning turn: %s", msg)
+		}
+		if msg := exploreNudge(x, protocol.WorkModeCode, true); msg != "" {
+			t.Fatalf("an edit reminder reached a discussion: %s", msg)
+		}
+		if msg := exploreNudge(x, protocol.WorkModeCode, false); !strings.Contains(msg, "8 lookups") || !strings.Contains(msg, "authorized") {
+			t.Errorf("batch size %d missed the decision after 8 lookups: %q", size, msg)
+		}
+		trackExploreStreak(x, []canonical.ToolRequest{{Name: manageContextToolName}})
+		if msg := exploreNudge(x, protocol.WorkModeCode, false); msg != "" {
+			t.Errorf("repeated reminder without new evidence: %s", msg)
+		}
+		trackExploreStreak(x, batch)
+		if msg := exploreNudge(x, protocol.WorkModeCode, false); msg != "" {
+			t.Errorf("did not leave room for a targeted follow-up: %s", msg)
+		}
+		trackExploreStreak(x, batch)
+		if msg := exploreNudge(x, protocol.WorkModeCode, false); msg == "" {
+			t.Error("unbounded exploration after the first reminder")
+		}
+		trackExploreStreak(x, []canonical.ToolRequest{{Name: "edit_file"}, {Name: "read_file"}})
+		trackExploreStreak(x, []canonical.ToolRequest{{Name: "read_file"}})
+		if msg := exploreNudge(x, protocol.WorkModeCode, false); msg != "" {
+			t.Errorf("a verification read inherited the old budget: %s", msg)
+		}
+	}
+}
+
+func TestExplorationCountsCodeAndGitLookups(t *testing.T) {
+	for _, op := range []protocol.ToolOperation{protocol.ToolOperationCodeDefinition, protocol.ToolOperationCodeReferences, protocol.ToolOperationReadGitDiff, protocol.ToolOperationInspectGit} {
+		tool := objectTool("lookup", true, true, nil)
+		tool.Binding = &store.ApprovalBinding{Operation: &op}
+		x := &execution{tools: []Tool{tool, objectTool("edit_file", false, false, nil)}}
+		for _, name := range []string{"read_file", "lookup", "search_files", "read_file"} {
+			trackExploreStreak(x, []canonical.ToolRequest{{Name: name}})
+		}
+		if msg := exploreNudge(x, protocol.WorkModeCode, false); msg == "" {
+			t.Errorf("%s cleared the read streak", op)
+		}
+	}
+}
+
 func TestMainTurnExploreStreakNudgeAndReset(t *testing.T) {
 	t.Parallel()
+	t.Run("a large batch prompts a decision without blocking further reads", func(t *testing.T) {
+		var completed atomic.Int32
+		read := objectTool("read_file", true, true, func(context.Context, canonical.ToolRequest) ToolResult {
+			completed.Add(1)
+			return ToolResult{Value: map[string]any{"ok": true}}
+		})
+		edit := objectTool("edit_file", false, false, func(context.Context, canonical.ToolRequest) ToolResult {
+			return ToolResult{Value: map[string]any{"edited": true}}
+		})
+		batch := func(files ...string) script {
+			var calls []fantasy.StreamPart
+			for _, file := range files {
+				calls = append(calls, call(file, "read_file", `{"path":"`+file+`.go"}`))
+			}
+			return response(append(calls, finish())...)
+		}
+		model := &scriptedModel{scripts: []script{
+			batch("a", "b", "c", "d"),
+			batch("e", "f", "g", "h"),
+			batch("last"),
+			response(call("edit", "edit_file", "{}"), finish()),
+			response(text("Done"), finish()),
+		}}
+		f := newFixture(t, model, read, edit)
+		f.start()
+		f.waitRun(f.submit("Check the callers and fix the bug"), protocol.ConversationStatusCompleted)
+		if len(model.calls) != 5 || completed.Load() != 9 {
+			t.Fatalf("got %d requests, %d completed reads", len(model.calls), completed.Load())
+		}
+		for i, request := range model.calls {
+			want := 0
+			if i >= 2 {
+				want = 1
+			}
+			if got := strings.Count(promptText(request), "Exploration check:"); got != want {
+				t.Errorf("request %d contained %d reminders, want %d", i, got, want)
+			}
+		}
+	})
 	t.Run("nudges editing turn at step 5 and resets after edit", func(t *testing.T) {
 		read := objectTool("read_file", true, true, func(_ context.Context, _ canonical.ToolRequest) ToolResult {
 			return ToolResult{Value: map[string]any{"ok": true}}
@@ -128,10 +224,10 @@ func TestMainTurnExploreStreakNudgeAndReset(t *testing.T) {
 				t.Fatalf("unexpected exploration nudge on step %d", i+1)
 			}
 		}
-		if got := promptText(model.calls[exploreEditWarnAt]); !strings.Contains(got, "If you already have enough evidence, start implementing on this step (or answer concisely if this is a read-only task) instead of broadening exploration.") {
-			t.Fatalf("expected dual-mode exploration nudge after 5 read-only steps, prompt:\n%s", got)
+		if got := promptText(model.calls[exploreEditWarnAt]); !strings.Contains(got, "authorized and clear, start implementing") || !strings.Contains(got, "only the missing fact") {
+			t.Fatalf("missing decision after %d read-only steps, prompt:\n%s", exploreEditWarnAt, got)
 		}
-		// After edit_file on step 6, step 8 (after 1 more read_file) must not receive a second nudge.
+		// The first verification read after an edit starts a fresh streak.
 		if strings.Count(promptText(model.calls[len(model.calls)-1]), "Exploration check:") != 1 {
 			t.Fatalf("expected exploration streak to reset after edit_file, count=%d", strings.Count(promptText(model.calls[len(model.calls)-1]), "Exploration check:"))
 		}
@@ -232,7 +328,7 @@ func TestMainTurnStepLimitResetsOnGuidanceAndCanDisable(t *testing.T) {
 		t.Parallel()
 		step2Started := make(chan struct{})
 		releaseStep2 := make(chan struct{})
-		step := objectTool("tick", true, true, func(_ context.Context, call canonical.ToolRequest) ToolResult {
+		step := objectTool("read_file", true, true, func(_ context.Context, call canonical.ToolRequest) ToolResult {
 			if call.ID == "t1" {
 				close(step2Started)
 				<-releaseStep2
@@ -240,14 +336,14 @@ func TestMainTurnStepLimitResetsOnGuidanceAndCanDisable(t *testing.T) {
 			return ToolResult{Value: map[string]any{"ok": true}}
 		})
 		model := &scriptedModel{scripts: []script{
-			response(call("t0", "tick", `{}`), finish()),
-			response(call("t1", "tick", `{}`), finish()),
+			response(call("t0", "read_file", `{}`), finish()),
+			response(call("t1", "read_file", `{}`), finish()),
 			// Guidance joins here and resets x.modelSteps to 0.
-			response(call("t2", "tick", `{}`), finish()),
-			response(call("t3", "tick", `{}`), finish()),
+			response(call("t2", "read_file", `{}`), finish()),
+			response(call("t3", "read_file", `{}`), finish()),
 			response(text("Completed after guidance"), finish()),
 		}}
-		fixture := newFixture(t, model, step)
+		fixture := newFixture(t, model, step, objectTool("edit_file", false, false, nil))
 		fixture.r.maxModelSteps = 3
 		fixture.start()
 		turn := fixture.submit("Start long work")
@@ -266,6 +362,9 @@ func TestMainTurnStepLimitResetsOnGuidanceAndCanDisable(t *testing.T) {
 		}
 		if len(model.calls) != 5 {
 			t.Fatalf("expected 5 model calls after guidance reset, got %d", len(model.calls))
+		}
+		if strings.Contains(promptText(model.calls[4]), "Exploration check:") {
+			t.Fatal("new user guidance inherited the previous exploration count")
 		}
 		for _, record := range fixture.state().Records {
 			if record.Metadata.Runtime != nil && record.Metadata.Runtime.Notes != nil && record.Metadata.Runtime.Notes.TurnLimit {
