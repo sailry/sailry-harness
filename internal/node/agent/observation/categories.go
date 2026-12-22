@@ -256,8 +256,7 @@ func (measured *measurement) measure(kind protocol.ConversationObservationCatego
 		}
 	case map[string]any:
 		for key, value := range value {
-			switch key {
-			case "data", "image_url", "file_data", "signature", "thoughtSignature", "encrypted_content":
+			if opaqueField(key) {
 				measured.opaque(kind, value)
 				continue
 			}
@@ -266,13 +265,25 @@ func (measured *measurement) measure(kind protocol.ConversationObservationCatego
 	}
 }
 
+func opaqueField(key string) bool {
+	switch key {
+	case "data", "image_url", "file_data", "signature", "thoughtSignature", "encrypted_content":
+		return true
+	}
+	return false
+}
+
+type opaqueBytes uint64
+
 // Opaque content contributes its decoded string byte size, never a token estimate
 // or retained payload. The complete serialized body size is measured separately.
 func (measured *measurement) opaque(kind protocol.ConversationObservationCategoryKind, value any) {
 	switch value := value.(type) {
 	case string:
+		measured.opaque(kind, opaqueBytes(len(value)))
+	case opaqueBytes:
 		count := measured.counts[kind]
-		count.opaqueBytes += uint64(len(value))
+		count.opaqueBytes += uint64(value)
 		measured.counts[kind] = count
 	case []any:
 		for _, value := range value {

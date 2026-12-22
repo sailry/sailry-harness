@@ -309,3 +309,36 @@ func contextBodies(quotation, context string, persisted bool) []string {
 		`{"systemInstruction":{"parts":[{"text":"Base Policy fragment"}]},"contents":[{"role":"user","parts":[{"text":` + string(quote) + `},{"text":` + string(text) + `}]}` + suffix + `]}`,
 	}
 }
+
+func BenchmarkPreparedMedia(b *testing.B) {
+	media := strings.Repeat("ABCD", 1<<18)
+	body := []byte(`{"model":"fixture","input":[{"type":"function_call_output","call_id":"id","output":[{"type":"input_text","text":"image"},{"type":"input_image","image_url":"data:image/png;base64,` + media + `"}]}]}`)
+	b.SetBytes(int64(len(body)))
+	b.ReportAllocs()
+	for b.Loop() {
+		if !Prepared(body, nil).Complete {
+			b.Fatal("media observation incomplete")
+		}
+	}
+}
+
+func TestLargeMediaAttribution(t *testing.T) {
+	t.Parallel()
+	data := strings.Repeat("ABCD", 64<<10)
+	trace := &ResponsesTrace{}
+	for _, value := range []string{data, data + `\u4e2d\n`, data + "\xff", data + `\/`} {
+		raw := []byte(`{"input":[{"type":"function_call_output","output":[{"type":"input_text","text":"abc"},{"type":"input_image","image_url":"data:image/png;base64,` + value + `"}]}],"instructions":"test","model":"fixture"}`)
+		var original map[string]any
+		if err := json.Unmarshal(raw, &original); err != nil {
+			t.Fatal(err)
+		}
+		got, shape := trace.Prepare(raw, &Inventory{System: "test"})
+		if !got.Complete || !reflect.DeepEqual(got.Categories, estimate(original, nil, true, nil)) || !reflect.DeepEqual(shape, trace.shape(raw, original)) {
+			t.Fatal("opaque media changed attribution or replay shape")
+		}
+		item := observationBody(raw).(map[string]any)["input"].([]any)[0].(map[string]any)
+		if _, ok := item["output"].([]any)[1].(map[string]any)["image_url"].(opaqueBytes); !ok && utf8.Valid(raw) {
+			t.Fatal("retained image string instead of decoded size")
+		}
+	}
+}

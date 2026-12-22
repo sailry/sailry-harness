@@ -2,8 +2,12 @@
 package observation
 
 import (
+	"bytes"
 	"cmp"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
+	"errors"
 	"slices"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -39,11 +43,53 @@ func Prepared(raw []byte, inventory *Inventory) Result {
 	return result
 }
 
-func prepare(raw []byte, inventory *Inventory, trace *ResponsesTrace) (Result, *ResponsesShape) {
+// Keep only the decoded size of large opaque fields. The adapter's exact
+// wire bytes still drive shape comparisons, including media changes.
+const largeOpaque = 32 << 10
+
+var measureOpaque = jsonv2.UnmarshalFromFunc(func(d *jsontext.Decoder, dst *any) error {
+	if d.PeekKind() != '"' || len(d.UnreadBuffer()) < largeOpaque {
+		return errors.ErrUnsupported
+	}
+	// Avoid building a JSON pointer for each short label in a long request.
+	buffer := bytes.TrimLeft(d.UnreadBuffer(), ",: \t\r\n")
+	if len(buffer) < largeOpaque || buffer[0] != '"' || bytes.IndexByte(buffer[1:largeOpaque], '"') >= 0 || !opaqueField(d.StackPointer().LastToken()) {
+		return errors.ErrUnsupported
+	}
+	raw, err := d.ReadValue()
+	if err != nil {
+		return err
+	}
+	data := raw[1 : len(raw)-1]
+	if bytes.IndexByte(data, '\\') < 0 {
+		*dst = opaqueBytes(len(data))
+		return nil
+	}
+	var original string
+	if err := json.Unmarshal(raw, &original); err != nil {
+		return err
+	}
+	*dst = opaqueBytes(len(original))
+	return nil
+})
+
+func observationBody(raw []byte) any {
 	var body any
-	if err := json.Unmarshal(raw, &body); err != nil {
+	if len(raw) >= largeOpaque {
+		if err := jsonv2.Unmarshal(raw, &body, jsonv2.WithUnmarshalers(measureOpaque)); err == nil {
+			return body
+		}
+		// Preserve legacy handling of duplicate names and invalid UTF-8.
 		body = nil
 	}
+	if json.Unmarshal(raw, &body) != nil {
+		return nil
+	}
+	return body
+}
+
+func prepare(raw []byte, inventory *Inventory, trace *ResponsesTrace) (Result, *ResponsesShape) {
+	body := observationBody(raw)
 	var sources []Source
 	var contexts []Context
 	known := inventory != nil && retainsSystem(body, blake3.Sum256([]byte(inventory.System)))
