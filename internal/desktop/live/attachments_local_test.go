@@ -120,7 +120,7 @@ func TestAttachmentLocalIO(t *testing.T) {
 			}
 			err = target.publish(ctx)
 			if mode == "changed" || mode == "appeared" {
-				if faultCode(err) != protocol.ErrorCodeRevisionConflict {
+				if faultCode(err) != protocol.ErrorCodeRevisionConflict || downloadConflictKey(err) != "files_download_conflict" {
 					t.Fatalf("destination conflict was lost: %v", err)
 				}
 			} else if mode == "cancelled" {

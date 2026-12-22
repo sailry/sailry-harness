@@ -1539,6 +1539,7 @@ files_upload_source: Не удалось прочитать выбранный �
 files_upload_directory: Choose an ordinary file; folders cannot be attached
 files_upload_special_source: Only ordinary files can be attached
 files_download_failed: Загрузка не удалась
+files_use_current_version: Файл изменился. Использовать текущую версию?
 files_download_changed: Источник изменился; загрузить снова
 files_download_destination: Не удалось сохранить загрузочный файл
 files_download_conflict: Место назначения изменилось; снова выберите место сохранения

@@ -21,7 +21,7 @@ import (
 )
 
 func (r *Runtime) downloadOutcome(c *ui.Context, err error) {
-	r.reportKeys(c, err, "files_download_failed", "files_download_conflict", "workspace_action_unknown")
+	r.reportKeys(c, err, "files_download_failed", downloadConflictKey(err), "workspace_action_unknown")
 }
 func (r *Runtime) downloadFileCard(x *conversationActions, file conversation.File, external bool) {
 	descriptor, ok := r.attachmentDescriptor(x.cv.ID, file.ID)
@@ -80,13 +80,13 @@ func (r *Runtime) chooseAttachmentDestination(descriptor attachmentDescriptor) {
 		if path == "" {
 			return
 		}
-		r.enqueue(func(*ui.Context) { r.beginAttachmentDownload(descriptor, path, nil) })
+		r.enqueue(func(*ui.Context) { r.beginAttachmentDownload(descriptor, path, nil, r.chooseAttachmentDestination) })
 	})
 }
 
 // A Save As ends with a toast. An external open receives the staged file
 // instead. Both transfers belong to the runtime that supplied the attachment.
-func (r *Runtime) beginAttachmentDownload(descriptor attachmentDescriptor, path string, finished func(string, error)) {
+func (r *Runtime) beginAttachmentDownload(descriptor attachmentDescriptor, path string, finished func(string, error), retry func(attachmentDescriptor)) {
 	state := r.attachments
 	if state == nil {
 		return
@@ -105,7 +105,13 @@ func (r *Runtime) beginAttachmentDownload(descriptor attachmentDescriptor, path 
 				if errors.Is(err, context.Canceled) || faultCode(err) == protocol.ErrorCodeCancelled {
 					kit.Notify(c, "", i18n.T(c, "files_download_cancelled"))
 				} else {
-					r.downloadOutcome(c, err)
+					action := "files_download"
+					if finished != nil {
+						action = "files_open"
+					}
+					if !r.offerPublicationRetry(descriptor, err, action, retry) {
+						r.downloadOutcome(c, err)
+					}
 				}
 			} else if finished == nil {
 				kit.Toast(c, kit.Done, i18n.T(c, "files_download_done"))
@@ -205,7 +211,7 @@ func (r *Runtime) openExternalAttachment(descriptor attachmentDescriptor, reveal
 				} else {
 					native.OpenLocal(path)
 				}
-			})
+			}, func(updated attachmentDescriptor) { r.openExternalAttachment(updated, reveal) })
 		})
 	})
 }

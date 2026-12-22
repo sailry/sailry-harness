@@ -10,6 +10,20 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+type destinationChange struct{ error }
+
+func (e *destinationChange) Unwrap() error { return e.error }
+func destinationConflict(message string) error {
+	return &destinationChange{fileActionFault(protocol.ErrorCodeRevisionConflict, message)}
+}
+func downloadConflictKey(err error) string {
+	var changed *destinationChange
+	if errors.As(err, &changed) {
+		return "files_download_conflict"
+	}
+	return "files_download_changed"
+}
+
 type downloadDestination struct {
 	path, parentPath, originalParent, name, temporary string
 	root                                              *os.Root
@@ -69,20 +83,20 @@ func (target *downloadDestination) publish(ctx context.Context) error {
 	}
 	currentParent, err := filepath.EvalSymlinks(target.originalParent)
 	if err != nil || currentParent != target.parentPath {
-		return fileActionFault(protocol.ErrorCodeRevisionConflict, "download destination changed")
+		return destinationConflict("download destination changed")
 	}
 	parent, err := os.Stat(target.parentPath)
 	if err != nil || !os.SameFile(parent, target.parent) {
-		return fileActionFault(protocol.ErrorCodeRevisionConflict, "download destination parent changed")
+		return destinationConflict("download destination parent changed")
 	}
 	current, err := target.root.Lstat(target.name)
 	if target.expected == nil {
 		if !errors.Is(err, fs.ErrNotExist) {
-			return fileActionFault(protocol.ErrorCodeRevisionConflict, "download destination changed")
+			return destinationConflict("download destination changed")
 		}
 	} else {
 		if err != nil || !sameDownloadStamp(target.expected, current) {
-			return fileActionFault(protocol.ErrorCodeRevisionConflict, "download destination changed")
+			return destinationConflict("download destination changed")
 		}
 	}
 	if err = target.file.Close(); err != nil {
@@ -103,7 +117,7 @@ func (target *downloadDestination) publish(ctx context.Context) error {
 	}
 	if err != nil {
 		if errors.Is(err, fs.ErrExist) {
-			return fileActionFault(protocol.ErrorCodeRevisionConflict, "download destination changed")
+			return destinationConflict("download destination changed")
 		}
 		return err
 	}

@@ -223,7 +223,11 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 			}
 			if err != nil || loaded.State == conversation.PreviewLarge {
 				if err != nil {
-					r.downloadOutcome(c, err)
+					if !r.offerPublicationRetry(descriptor, err, "files_open", func(updated attachmentDescriptor) {
+						r.showCapturedPreview(file, updated, source)
+					}) {
+						r.downloadOutcome(c, err)
+					}
 				} else {
 					kit.Toast(c, kit.Failed, i18n.T(c, "artifact_preview_large"))
 				}

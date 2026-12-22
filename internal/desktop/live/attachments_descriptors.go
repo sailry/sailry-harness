@@ -336,9 +336,15 @@ func (r *Runtime) prepareAttachmentTransfer(ctx context.Context, descriptor atta
 			return invalid(value.Stream, protocol.ErrorCodeInvalidRequest, "download descriptor is invalid")
 		}
 		// A card records either the content revision or the source stamp.
-		if value.Worktree != descriptor.worktree || value.Path != descriptor.path || value.Size > math.MaxInt64 ||
-			descriptor.revision != nil && value.Revision != *descriptor.revision && value.Stamp != *descriptor.revision {
+		if value.Worktree != descriptor.worktree || value.Path != descriptor.path || value.Size > math.MaxInt64 {
 			return invalid(value.Stream, protocol.ErrorCodeRevisionConflict, "download source changed")
+		}
+		if descriptor.revision != nil && value.Revision != *descriptor.revision && value.Stamp != *descriptor.revision {
+			empty, conflict := invalid(value.Stream, protocol.ErrorCodeRevisionConflict, "download source changed")
+			if descriptor.publication != "" && thumbnailEdge == 0 && value.Thumbnail == nil && value.Stream != (protocol.StreamID{}) {
+				return empty, &publishedVersionChange{error: conflict, digest: value.Revision}
+			}
+			return empty, conflict
 		}
 		download.stream, download.size, download.originalRevision = value.Stream, value.Size, value.Revision
 		thumbnail = value.Thumbnail

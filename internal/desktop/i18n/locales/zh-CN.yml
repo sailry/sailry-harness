@@ -1539,6 +1539,7 @@ files_upload_source: 无法读取所选文件
 files_upload_directory: 请选择普通文件，文件夹不能作为附件
 files_upload_special_source: 仅支持将普通文件作为附件
 files_download_failed: 下载失败，请检查文件和连接后重试
+files_use_current_version: 文件版本已变化，使用当前版本？
 files_download_changed: 来源已变更，请重新下载
 files_download_destination: 无法保存下载，请检查目标路径和权限
 files_download_conflict: 目标文件已变更，请重新选择保存位置

@@ -1559,6 +1559,7 @@ files_upload_source
 files_upload_directory
 files_upload_special_source
 files_download_failed
+files_use_current_version
 files_download_changed
 files_download_destination
 files_download_conflict

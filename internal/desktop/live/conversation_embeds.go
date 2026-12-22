@@ -226,7 +226,7 @@ func (r *Runtime) exportDocument(x *conversationActions, file conversation.File,
 			}
 			r.enqueue(func(c *ui.Context) {
 				if err != nil {
-					r.reportKeys(c, err, "artifact_export_failed", "files_download_conflict", "workspace_action_unknown")
+					r.reportKeys(c, err, "artifact_export_failed", downloadConflictKey(err), "workspace_action_unknown")
 					return
 				}
 				kit.Toast(c, kit.Done, i18n.T(c, "files_download_done"))

@@ -153,6 +153,7 @@ func (r *Runtime) startConversationFeed(id protocol.SessionID, language string) 
 			feed.reveal.finish(nil, client.ConversationState{})
 		}
 		r.App.Messages.SetReferences(id.String(), nil)
+		r.dismissPublicationRetry(id)
 		r.replaceTranscriptAttachmentSources(id)
 		r.pruneAttachmentPublications(id, nil)
 		r.pruneConversationCards(id, nil)

@@ -16,5 +16,6 @@ func (r *Runtime) renderFilePreview(c *ui.Context) {
 		}
 		return
 	}
+	root.renderPublicationRetry(c)
 	mountFilePreview(c, root.App, current, func() { root.invalidateFilePreview(nil) })
 }

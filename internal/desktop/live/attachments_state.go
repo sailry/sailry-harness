@@ -45,6 +45,7 @@ type attachmentRecord struct {
 	composer          *composer.State
 }
 type attachmentDescriptor struct {
+	publication      string
 	session          protocol.SessionID
 	worktree         protocol.WorktreeID
 	path, name, mime string
@@ -104,6 +105,9 @@ type attachmentState struct {
 }
 
 func (r *Runtime) initAttachments() {
+	if r.parent == nil {
+		r.publicationRetry = ui.NewSignal[*publicationRetry](nil)
+	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	r.attachments = &attachmentState{ctx: ctx, cancel: cancel, items: map[*composer.Attachment]*attachmentRecord{}, files: map[string]attachmentDescriptor{}, publications: map[string]*attachmentPublication{}, previews: map[string]attachmentDescriptor{}, previewContent: map[string]protocol.ArtifactContent{}, previewRichDocs: map[string]richDocumentPayload{}, documents: map[string]*attachmentDocumentImage{}, slots: make(chan struct{}, 2), imageSessions: map[string]*attachmentImageState{}, imageSlots: make(chan struct{}, 2), temporary: map[string]func(){}}
 	if r.parent != nil && r.parent.attachments != nil {
@@ -121,6 +125,7 @@ func (r *Runtime) closeAttachments() {
 	if state == nil {
 		return
 	}
+	r.dismissPublicationRetry(protocol.SessionID{})
 	state.cancel()
 	for card, record := range state.items {
 		if record.retired {

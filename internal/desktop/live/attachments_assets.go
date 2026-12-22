@@ -279,7 +279,7 @@ func projectPublishedItems(ref protocol.ToolDetailReference, worktree protocol.W
 				continue
 			}
 			kind := attachmentFileKind(file.Path, file.Mime)
-			item := attachmentPublishedItem{file: conversation.File{ID: id, Path: file.Path, Mime: file.Mime, Kind: kind, Editable: kind == conversation.TextFile || kind == conversation.CodeFile || kind == conversation.MarkdownFile}, descriptor: attachmentDescriptor{session: ref.Session, worktree: worktree, path: file.Path, name: path.Base(file.Path), mime: file.Mime, revision: cloneAttachmentRevision(file.Revision)}, image: kind == conversation.ImageFile}
+			item := attachmentPublishedItem{file: conversation.File{ID: id, Path: file.Path, Mime: file.Mime, Kind: kind, Editable: kind == conversation.TextFile || kind == conversation.CodeFile || kind == conversation.MarkdownFile}, descriptor: attachmentDescriptor{publication: id, session: ref.Session, worktree: worktree, path: file.Path, name: path.Base(file.Path), mime: file.Mime, revision: cloneAttachmentRevision(file.Revision)}, image: kind == conversation.ImageFile}
 			if file.Size != nil && *file.Size <= math.MaxInt64 {
 				item.file.Size = int64(*file.Size)
 			}
