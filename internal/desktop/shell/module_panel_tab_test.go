@@ -234,10 +234,13 @@ func TestRenderOverviewLayoutSweepsOpenedLifecycleOnUnmount(t *testing.T) {
 	if !tt.HasText("Body") || !slices.Equal(events, []bool{true}) {
 		t.Fatalf("expected single Opened(true) when docked overview mounts, got %v", events)
 	}
+	before := a.requests.Peek()
 	mounted.Set(false)
-	a.Notify()
 	tt.Frame()
 	tt.Frame()
+	if a.requests.Peek() != before {
+		t.Fatal("releasing one publisher requested a full window delivery")
+	}
 	if tt.HasText("Body") || !tt.HasText(i18n.In("en", "unavailable")) {
 		t.Fatalf("a retained tab should report its missing source: %v", tt.Texts())
 	}

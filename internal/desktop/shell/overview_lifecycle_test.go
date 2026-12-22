@@ -13,6 +13,34 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
+func TestSidebarSwitchRetiresOverviewWithoutSecondWindowDelivery(t *testing.T) {
+	first := &viewmodel.Conversation{ID: "first", Title: "First chat", Turns: []conversation.Turn{{ID: "one", User: "One"}}}
+	second := &viewmodel.Conversation{ID: "second", Title: "Second chat", Turns: []conversation.Turn{{ID: "two", User: "Two"}}}
+	project := &viewmodel.Project{ID: "proj", Name: "Project", Conversations: []*viewmodel.Conversation{first, second}}
+	a := NewLive(&viewmodel.Data{Projects: []*viewmodel.Project{project}, Workspace: &viewmodel.Workspace{}})
+	a.Sidebar.Selected = first.ID
+	deliveries := 0
+	a.Hooks.BeforeFrame = func(*ui.Context) { deliveries++ }
+	tt := uitest.Fast(a.View, 1280, 820, "en")
+	defer tt.Close()
+	still(tt)
+	for _, next := range []*viewmodel.Conversation{second, first} {
+		previous := a.Sidebar.Selected
+		if entry := a.overviews[previous]; entry == nil || entry.inPanel {
+			t.Fatal("expected a published, unopened overview")
+		}
+		before := deliveries
+		tt.ClickAt(sidebarRow(t, tt, next.Title).Bounds.Center())
+		still(tt)
+		if a.SelectedConversation() != next || a.overviews[previous] != nil || a.overviews[next.ID] == nil {
+			t.Fatal("sidebar selection did not replace the overview owner")
+		}
+		if got := deliveries - before; got != 1 {
+			t.Fatalf("one click caused %d window deliveries", got)
+		}
+	}
+}
+
 type overviewLifecycleFixture struct {
 	app      *App
 	tester   *ui.Tester

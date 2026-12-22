@@ -359,6 +359,8 @@ type overviewPopover struct {
 	// A compact header and a transcript can both publish the same source.
 	mounts int
 	shown  bool
+	// Only a mounted panel needs to observe its publisher leaving.
+	removed *ui.Signal[bool]
 	// opened is the owner callback that admitted the visible inventory read.
 	opened   func(bool)
 	observed *composer.Overview
@@ -418,6 +420,9 @@ func (a *App) sweepOverviews() {
 		if entry.mounts == 0 && !entry.shown {
 			delete(a.overviews, id)
 			entry.close()
+			if entry.removed != nil {
+				entry.removed.Set(true)
+			}
 		}
 	}
 }

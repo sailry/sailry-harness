@@ -41,7 +41,6 @@ func (a *App) publishOverview(c *ui.Context, key string, o *composer.Overview) *
 		c.After(0, func() {
 			if a.overviews[key] == entry && entry.mounts == 0 {
 				a.sweepOverviews()
-				a.Notify()
 			}
 		})
 	})
@@ -115,6 +114,14 @@ func (a *App) openOverview(key string) bool {
 	resolve := func() *overviewPopover {
 		current := a.overviews[key]
 		if current == nil || current.host != host || !a.ShowsPanelHost(host) || !composer.OverviewCardShown(current.observed) {
+			return nil
+		}
+		// The publisher's delayed cleanup can run after the last window
+		// update. Refresh only this panel's body and header when it leaves.
+		if current.removed == nil {
+			current.removed = ui.NewSignal(false)
+		}
+		if current.removed.Get() {
 			return nil
 		}
 		return current
