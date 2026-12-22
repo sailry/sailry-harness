@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -16,6 +17,66 @@ type dockedResourceActions struct {
 
 func (a *dockedResourceActions) DockedResourceRevision() (uint64, string) {
 	return a.revision, a.scope
+}
+
+func TestDockedHistoryFenceDuringToolUpdates(t *testing.T) {
+	const id, slot = "session", "panel/session"
+	for _, fence := range []string{"card\n{}", "mermaid\ngraph TD\n A --> B"} {
+		t.Run(strings.Split(fence, "\n")[0], func(t *testing.T) {
+			s, a := New(), &dockedResourceActions{scope: "left", revision: 1}
+			a.generation, a.catalog = 1, 1
+			render := func(text string) map[string]func(*ui.Context, string, string) bool {
+				return map[string]func(*ui.Context, string, string) bool{"widget": func(*ui.Context, string, string) bool { ui.Text(text); return true }}
+			}
+			session := Session{MarkdownBlocks: render("First renderer")}
+			body := "| File | Status |\n| --- | --- |\n" + strings.Repeat("| [test](file.go) | Pass |\n", 20) + "\n```" + fence + "\n```\n\nPrevious report"
+			turns := []Turn{
+				{ID: "old", Reply: Reply{Status: Completed, Blocks: []Block{{Text: body}}}},
+				{ID: "active", Reply: Reply{Status: Running, Phase: AwaitingResponse, Blocks: []Block{{Text: "Streaming"}}}},
+			}
+			tt := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				DockedSlot(c, s, slot, id, turns, &session, a, nil)
+			}, 960, 900, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			tt.Frame()
+			if !tt.HasText("Previous report") {
+				t.Fatal("history not mounted")
+			}
+			update := func(remake bool) {
+				t.Helper()
+				next := session
+				a.generation++
+				checkRowRefresh(t, tt, remake, func() { s.UpdateSlot(slot, id, turns, &next, a) })
+			}
+			for i := range 12 {
+				turns[1].Reply.Phase = []Phase{ExecutingTool, AwaitingResponse, Generating}[i%3]
+				turns[1].Reply.Blocks[0].Text += " more"
+				update(false)
+			}
+			a.scope = "right"
+			update(true)
+			a.revision++
+			update(true)
+			update(false)
+			session.MarkdownBlocks = nil
+			turns[0].Reply.Blocks[0].Text = body + "\n\n```widget\nvalue\n```"
+			update(true)
+			update(false)
+			session.MarkdownBlocks = render("First renderer")
+			update(true)
+			if !tt.HasText("First renderer") {
+				t.Fatal("missing new custom fence")
+			}
+			session.MarkdownBlocks = render("Updated renderer")
+			update(true)
+			if !tt.HasText("Updated renderer") || tt.HasText("First renderer") {
+				t.Fatal("stale custom fence")
+			}
+		})
+	}
 }
 
 func TestDockedPendingAndStoppedRows(t *testing.T) {

@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"iter"
 	"maps"
 	"reflect"
 	"slices"
@@ -222,20 +223,31 @@ func snapshotChanges(ch *Changes) *Changes {
 
 // Check the parsed language, including fences nested in quotes or lists.
 // This runs on a projection miss only, not on each incoming token.
-func (m *sessionMount) customFence(text string) bool {
-	if !strings.Contains(text, "```") && !strings.Contains(text, "~~~") {
-		return false
-	}
-	d := parser.Parse(text)
-	for i := range d.Len() {
-		if b := d.Block(i); b.Kind == parser.CodeBlock {
-			lang := b.Language()
-			if lang == "card" || lang == "mermaid" || m.state.MarkdownBlocks[lang] != nil || m.session.MarkdownBlocks[lang] != nil {
-				return true
+func fenceLanguages(text string) iter.Seq[string] {
+	return func(yield func(string) bool) {
+		if !strings.Contains(text, "```") && !strings.Contains(text, "~~~") {
+			return
+		}
+		d := parser.Parse(text)
+		for i := range d.Len() {
+			if b := d.Block(i); b.Kind == parser.CodeBlock && !yield(b.Language()) {
+				return
 			}
 		}
 	}
+}
+
+func (m *sessionMount) customFence(text string) bool {
+	for lang := range fenceLanguages(text) {
+		if lang == "card" || lang == "mermaid" || m.registeredFence(lang) {
+			return true
+		}
+	}
 	return false
+}
+
+func (m *sessionMount) registeredFence(lang string) bool {
+	return m.state.MarkdownBlocks[lang] != nil || m.session.MarkdownBlocks[lang] != nil
 }
 
 func sameChanges(previous, ch *Changes) bool {
@@ -338,6 +350,7 @@ type publishedTranscript interface {
 
 type publishedRow struct {
 	imageSources []any
+	fences       []string
 	outgoing     bool
 	noticeOnly   bool
 	compaction   *Compaction
@@ -381,11 +394,15 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		if t.Compaction != nil || t.InputOnly || t.Arriving || t.Delivery != NoDelivery {
 			return nil
 		}
-		// Finished panel rows can share the history snapshot, provided
-		// they have no opaque renderer or live phase of their own.
+		// Finished panel rows can share the history snapshot. The built-in
+		// card and Mermaid views use the mounted resource owner. A callback
+		// registered by a host can change independently of that owner.
 		if !t.Reply.Status.Active() && (t.Reply.Phase != PhaseNone || t.Reply.LoginRecovery || t.Reply.Waiting != 0 ||
-			t.Reply.PhaseElapsed != 0 || m.dockedFence("", t.Reply.Blocks)) {
+			t.Reply.PhaseElapsed != 0) {
 			return nil
+		}
+		if prev != nil && slices.ContainsFunc(prev.fences, m.registeredFence) {
+			prev = nil
 		}
 		panel := m.dockedPublication()
 		if panel.generation == 0 || panel.resource == 0 {
@@ -536,6 +553,25 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		}
 	}
 	next := &publishedRow{key: key, status: r.Status, revision: revision}
+	if history && m.slot != m.id {
+		// Only classify on a snapshot miss. A changing sibling must not
+		// reparse an old table or diagram on every token.
+		for i := range r.Blocks {
+			b := &r.Blocks[i]
+			if b.Kind != TextBlock {
+				continue
+			}
+			for lang := range fenceLanguages(b.Text) {
+				if lang == "" || lang == "card" || lang == "mermaid" {
+					continue
+				}
+				if m.registeredFence(lang) {
+					return nil
+				}
+				next.fences = append(next.fences, lang)
+			}
+		}
+	}
 	if history && next.input.capture(t.Images, t.Files) && captureBlocks(&next.blocks, r.Blocks, key.resources) {
 		next.guidance.captureSegments(m, t)
 		next.history = true
