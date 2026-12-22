@@ -196,7 +196,7 @@ func CatalogEditor(c *ui.Context, open *ui.Signal[bool], title, name string, mar
 	Dialog(c, open, func(panel ui.Element) {
 		panel.Style(s.Width(width), s.MaxHeight(func() float32 { return size.Get().Height - 48 })).Label(title)
 		DialogHeaderRow(c, func() {
-			mark()
+			ui.Dynamic(mark)
 			heading := name
 			ui.Column().Style(s.MinWidth(0), s.Grow(1), s.Shrink(1), s.Gap(4)).Children(func() {
 				if name != "" {

@@ -833,6 +833,7 @@ func TestAccountSkeleton(t *testing.T) {
 		connectorDialog(c, m)
 	}, 900, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	tt.Frame()
 	busy := func() bool {
 		for _, x := range tt.AccessAll() {
