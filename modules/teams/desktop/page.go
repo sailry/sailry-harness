@@ -27,12 +27,16 @@ func Page() settings.NativePage {
 		Icon:       icons.Users,
 		Order:      140,
 		HeadingActions: func(c *ui.Context, s *settings.State) {
-			ui.Dynamic(func() {
+			counts := ui.NewMemo(func() [2]int {
 				settings.Title(c, s)
 				pageFor(s.Model).observe()
+				return [2]int{len(s.Roles), len(s.Teams)}
+			})
+			ui.Dynamic(func() {
+				n := counts.Get()
 				ui.Row().Style(style.Wrap(true), style.Gap(12), style.Align(style.Center)).Children(func() {
-					settings.HeadingCount(c, i18n.T(c, "teams_roles"), len(s.Roles))
-					settings.HeadingCount(c, i18n.T(c, "teams_groups"), len(s.Teams))
+					settings.HeadingCount(c, i18n.T(c, "teams_roles"), n[0])
+					settings.HeadingCount(c, i18n.T(c, "teams_groups"), n[1])
 				})
 			})
 		},
@@ -341,25 +345,25 @@ func (m *page) observe() {
 func (m *page) render(c *ui.Context, showDialogs bool) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	type toolbar struct {
-		tab                    int
-		botsEmpty, groupsEmpty bool
+		tab   int
+		empty bool
 	}
 	ui.Column().Key("teams").Style(style.Width(style.Fill), style.Gap(16)).Children(func() {
-		bar := ui.NewMemo(func() toolbar { m.observe(); return toolbar{m.tab, len(m.Roles) == 0, len(m.Teams) == 0} })
+		bar := ui.NewMemo(func() toolbar {
+			m.observe()
+			return toolbar{m.tab, m.tab == tabBots && len(m.Roles) == 0 || m.tab == tabGroups && len(m.Teams) == 0}
+		})
 		ui.Dynamic(func() {
 			state := bar.Get()
-			botsEmpty, groupsEmpty := state.botsEmpty, state.groupsEmpty
 			ui.Row().Key("bar").Style(style.Gap(10), style.Align(style.Center), style.Wrap(true)).Children(func() {
 				kit.Segmented(c, "tabs", draftSignal(&m.tab, m.changed), []string{t("teams_roles"), t("teams_groups")}, kit.SegmentedProps{}).Label(t("settings_teams"))
 				ui.Spacer()
-				if m.tab == tabBots && !botsEmpty || m.tab == tabGroups && !groupsEmpty {
-					ui.SearchField(draftSignal(&m.query[m.tab], m.changed)).Key(m.tab).Placeholder(t("settings_search")).Label(t("settings_search")).Style(style.Width(186))
-					kit.CatalogView(c, draftSignal(&m.grid[m.tab], m.changed))
+				if state.empty {
+					return
 				}
-				if m.tab == tabBots {
-					if botsEmpty {
-						return
-					}
+				ui.SearchField(draftSignal(&m.query[m.tab], m.changed)).Key(m.tab).Placeholder(t("settings_search")).Label(t("settings_search")).Style(style.Width(186))
+				kit.CatalogView(c, draftSignal(&m.grid[m.tab], m.changed))
+				if state.tab == tabBots {
 					ui.Row().Key("bot-actions").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						kit.Secondary(c, t("role_browse_market")).Key("market-bots").OnClick(func() {
 							if m.TeamActions != nil && m.TeamActions.OpenMarketBots != nil {
@@ -375,9 +379,6 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 					})
 					return
 				}
-				if groupsEmpty {
-					return
-				}
 				settings.IconButton(c, "new", icons.Plus, t("team_new"), true, false).OnClick(func() {
 					m.teamEdit = teamEditor{open: true, team: viewmodel.Team{DraftID: protocol.NewTeamID().String()}}
 					m.changed()
@@ -385,9 +386,9 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 			})
 		})
 		ui.Dynamic(func() {
-			m.observe()
-			if m.tab == tabBots {
-				if len(m.Roles) == 0 {
+			active := bar.Get()
+			if active.tab == tabBots {
+				if active.empty {
 					kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: t("teams_roles_empty"), Card: true, Extra: func() {
 						ui.Row().Key("empty-bot-actions").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 							kit.PrimaryBusy(c, t("role_browse_market"), false, false).Key("market-bots").OnClick(func() {
@@ -403,7 +404,7 @@ func (m *page) render(c *ui.Context, showDialogs bool) {
 				} else {
 					roleRows(c, m)
 				}
-			} else if len(m.Teams) == 0 {
+			} else if active.empty {
 				kit.Result(c, kit.ResultProps{Icon: icons.Users, Title: t("teams_groups_empty"), Card: true, Extra: func() {
 					kit.PrimaryBusy(c, t("team_new"), false, false).Key("new-group").OnClick(func() {
 						m.teamEdit = teamEditor{open: true, team: viewmodel.Team{DraftID: protocol.NewTeamID().String()}}
@@ -559,14 +560,52 @@ func (m *page) matches(fields ...string) bool {
 	return q == "" || strings.Contains(strings.ToLower(strings.Join(fields, " ")), q)
 }
 
-func (m *page) roster(c *ui.Context, rows func()) {
-	el := ui.Column().Key("roster").Style(style.Width(style.Fill))
-	el.Children(func() {
-		if m.grid[m.tab] {
-			ui.Dynamic(func() { kit.CatalogGrid(c, kit.CatalogWidth(c, el), rows) })
-		} else {
-			kit.Card(c, rows)
+// Keep editor revisions and non-visible drafts out of the card subscription.
+// Actions look up the live record by ID when the user activates them.
+type rosterDisplay struct {
+	id, name, description, avatar   string
+	channel, model, effort, summary string
+	skills                          int
+	busy, readOnly                  bool
+}
+
+type rosterCard struct {
+	rosterDisplay
+	faces []string
+}
+
+type rosterList struct {
+	order []string
+	cards map[string]rosterCard
+}
+
+func (m *page) roster(c *ui.Context, icon *ui.SVG, list func() rosterList, draw func(rosterCard)) {
+	items := ui.NewMemoFunc(func() rosterList { m.observe(); return list() }, nil)
+	order := ui.NewMemoFunc(func() []string { return items.Get().order }, slices.Equal[[]string])
+	type layout struct{ empty, grid bool }
+	view := ui.NewMemo(func() layout { m.observe(); return layout{len(order.Get()) == 0, m.grid[m.tab]} })
+	ui.Dynamic(func() {
+		v := view.Get()
+		if v.empty {
+			kit.Result(c, kit.ResultProps{Icon: icon, Title: i18n.T(c, "directory_no_matches")})
+			return
 		}
+		rows := func() {
+			ui.For(order.Get, func(id string) string { return id }, func(id string) {
+				card := ui.NewMemoFunc(func() rosterCard { return items.Get().cards[id] }, func(a, b rosterCard) bool {
+					return a.rosterDisplay == b.rosterDisplay && slices.Equal(a.faces, b.faces)
+				})
+				ui.Dynamic(func() { draw(card.Get()) })
+			})
+		}
+		el := ui.Column().Key("roster").Style(style.Width(style.Fill))
+		el.Children(func() {
+			if v.grid {
+				kit.ResponsiveCatalogGrid(c, el, rows)
+			} else {
+				kit.Card(c, rows)
+			}
+		})
 	})
 }
 
@@ -606,90 +645,97 @@ func (m *page) rosterItem(c *ui.Context, id, name, desc string, tags []string, a
 // teamRows lists saved groups with member portraits and a unified vertical menu.
 func teamRows(c *ui.Context, m *page) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	var shown []int
-	for i, tm := range m.Teams {
-		if m.matches(tm.Name, tm.Description, tm.Key) {
-			shown = append(shown, i)
+	m.roster(c, icons.Users, func() rosterList {
+		list := rosterList{cards: make(map[string]rosterCard, len(m.Teams))}
+		members := make(map[string]*viewmodel.Role, len(m.Roles))
+		for i := range m.Roles {
+			r := &m.Roles[i]
+			members[r.ID] = r
 		}
-	}
-	if len(shown) == 0 {
-		kit.Result(c, kit.ResultProps{Icon: icons.Users, Title: t("directory_no_matches")})
-		return
-	}
-	m.roster(c, func() {
-		for _, i := range shown {
-			tm := m.Teams[i]
-			busy := m.teamDeleting == tm.ID
-			var faces []string
+		for _, tm := range m.Teams {
+			if !m.matches(tm.Name, tm.Description, tm.Key) {
+				continue
+			}
+			d := rosterDisplay{id: tm.ID, name: tm.Name, description: tm.Description, busy: m.teamDeleting == tm.ID, readOnly: tm.ConfigurationReadOnly}
+			var faces, names []string
 			for _, id := range tm.Members {
-				if r := m.role(id); r != nil {
+				if r := members[id]; r != nil {
 					faces = append(faces, kit.MemberAvatar(r.ID, r.Avatar))
+					if tm.Description == "" {
+						names = append(names, r.Name)
+					}
 				}
 			}
-			desc := tm.Description
-			if desc == "" {
-				desc = roleCount(c, len(tm.Members))
+			if d.description == "" {
+				d.description = roleCount(c, len(tm.Members))
 			}
-			var tags []string
-			if tm.ConfigurationReadOnly {
-				tags = append(tags, t("configuration_follow_from_source"))
-			}
-			open := func() {
-				if tm.ConfigurationReadOnly || busy {
-					return
-				}
-				x := cloneTeamView(tm)
-				m.teamEdit = teamEditor{open: true, hadGroupLead: x.GroupLead != "", team: x}
-				m.changed()
-			}
-			var edit func()
-			if !tm.ConfigurationReadOnly && !busy {
-				edit = open
-			}
-			summary := desc
+			d.summary = d.description
 			if m.grid[m.tab] {
-				summary = roleCount(c, len(tm.Members))
+				d.summary = roleCount(c, len(tm.Members))
 				if tm.Description == "" {
-					var names []string
-					for _, id := range tm.Members {
-						if r := m.role(id); r != nil {
-							names = append(names, r.Name)
-						}
-					}
-					desc = strings.Join(names, ", ")
+					d.description = strings.Join(names, ", ")
 				}
 			}
-			m.rosterItem(c, tm.ID, tm.Name, desc, tags, func(size float32) { kit.SquadAvatar(c, tm.ID, faces, size) }, func() {
-				if m.grid[m.tab] {
-					ui.Icon(icons.Users).Style(style.FontSize(16), style.TextColor(theme.Of(c).MutedForeground))
-				}
-				ui.Text(summary).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
-			}, edit, func() {
-				if busy {
-					kit.BusyAction(c, tm.Name).Key("busy")
-					return
-				}
-				edit, duplicate, remove := t("settings_edit"), t("team_duplicate"), t("team_delete")
-				kit.MenuButton(c, "team-menu-"+tm.ID, func(b ui.Element) {
-					kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
-				}, func(menu *kit.Menu) {
-					if menu.Item(edit).Icon(icons.Pencil).Disabled(tm.ConfigurationReadOnly).Chosen() {
-						open()
-					}
-					if menu.Item(duplicate).Icon(icons.Copy).Disabled(tm.ConfigurationReadOnly).Chosen() {
-						x := cloneTeamView(tm)
-						x.ID, x.DraftID, x.Key, x.Name, x.Revision = "", protocol.NewTeamID().String(), "", t("team_copy_name", "name", x.Name), 0
-						m.teamEdit = teamEditor{open: true, team: x}
-						m.changed()
-					}
-					menu.Separator()
-					if menu.Item(remove).Icon(icons.Trash).Danger().Disabled(tm.ConfigurationReadOnly).Chosen() {
-						m.teamRemoving = tm.ID
-						m.changed()
-					}
-				}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd}).Key("menu")
-			})
+			list.order = append(list.order, tm.ID)
+			list.cards[tm.ID] = rosterCard{d, faces}
 		}
+		return list
+	}, func(tm rosterCard) {
+		busy := tm.busy
+		var tags []string
+		if tm.readOnly {
+			tags = append(tags, t("configuration_follow_from_source"))
+		}
+		open := func() {
+			if tm.readOnly || busy {
+				return
+			}
+			live := m.team(tm.id)
+			if live == nil {
+				return
+			}
+			x := cloneTeamView(*live)
+			m.teamEdit = teamEditor{open: true, hadGroupLead: x.GroupLead != "", team: x}
+			m.changed()
+		}
+		var edit func()
+		if !tm.readOnly && !busy {
+			edit = open
+		}
+		m.rosterItem(c, tm.id, tm.name, tm.description, tags, func(size float32) { kit.SquadAvatar(c, tm.id, tm.faces, size) }, func() {
+			if m.grid[m.tab] {
+				ui.Icon(icons.Users).Style(style.FontSize(16), style.TextColor(theme.Of(c).MutedForeground))
+			}
+			ui.Text(tm.summary).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
+		}, edit, func() {
+			if busy {
+				kit.BusyAction(c, tm.name).Key("busy")
+				return
+			}
+			edit, duplicate, remove := t("settings_edit"), t("team_duplicate"), t("team_delete")
+			kit.MenuButton(c, "team-menu-"+tm.id, func(b ui.Element) {
+				kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
+			}, func(menu *kit.Menu) {
+				if menu.Item(edit).Icon(icons.Pencil).Disabled(tm.readOnly).Chosen() {
+					open()
+				}
+				if menu.Item(duplicate).Icon(icons.Copy).Disabled(tm.readOnly).Chosen() {
+					live := m.team(tm.id)
+					if live == nil {
+						return
+					}
+					x := cloneTeamView(*live)
+					x.ID, x.DraftID, x.Key, x.Name, x.Revision = "", protocol.NewTeamID().String(), "", t("team_copy_name", "name", x.Name), 0
+					m.teamEdit = teamEditor{open: true, team: x}
+					m.changed()
+				}
+				menu.Separator()
+				if menu.Item(remove).Icon(icons.Trash).Danger().Disabled(tm.readOnly).Chosen() {
+					m.teamRemoving = tm.id
+					m.changed()
+				}
+			}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd}).Key("menu")
+		})
 	})
 }
 
@@ -720,78 +766,81 @@ func (m *page) roleModelDetails(c *ui.Context, r viewmodel.Role) (channel, name,
 // roleRows lists each Bot with its model and a unified vertical menu.
 func roleRows(c *ui.Context, m *page) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	p := theme.Of(c)
-	var shown []int
-	for i, r := range m.Roles {
-		channel, model, _ := m.roleModelDetails(c, r)
-		if m.matches(r.Name, r.Description, r.Key, channel, model) {
-			shown = append(shown, i)
-		}
-	}
-	if len(shown) == 0 {
-		kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: t("directory_no_matches")})
-		return
-	}
-	m.roster(c, func() {
-		for _, i := range shown {
-			r := m.Roles[i]
-			busy := m.roleDeleting == r.ID
+	m.roster(c, icons.Bot, func() rosterList {
+		m.ObserveTeamCatalog()
+		list := rosterList{cards: make(map[string]rosterCard, len(m.Roles))}
+		for _, r := range m.Roles {
 			channel, model, effort := m.roleModelDetails(c, r)
-			tags := []string{channel}
-			if len(r.BotSkills) > 0 && !m.grid[m.tab] {
-				tags = append(tags, t("market_bot_skills_count", "count", len(r.BotSkills)))
-			}
-			if r.ConfigurationReadOnly {
-				tags = append(tags, t("configuration_follow_from_source"))
-			}
-			open := func() {
-				if r.ConfigurationReadOnly || busy {
-					return
-				}
-				m.roleEdit = roleEditor{open: true, role: r}
-				m.changed()
-			}
-			var edit func()
-			if !r.ConfigurationReadOnly && !busy {
-				edit = open
+			if !m.matches(r.Name, r.Description, r.Key, channel, model) {
+				continue
 			}
 			desc := r.Description
 			if desc == "" {
 				desc = r.Key
 			}
-			m.rosterItem(c, r.ID, r.Name, desc, tags, func(size float32) { kit.RoleAvatar(c, r.ID, r.Avatar, size) }, func() {
-				ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
-					if m.grid[m.tab] {
-						ui.Icon(icons.Cpu).Style(style.FontSize(16), style.TextColor(p.MutedForeground))
-					}
-					ui.Text(model).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
-					if effort != "" {
-						ui.Text(effort).Style(style.FontSize(kit.RowFont), style.TextColor(p.SecondaryInk()), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(32)))
-					}
-					if m.grid[m.tab] && len(r.BotSkills) > 0 {
-						kit.Badge(c, t("market_bot_skills_count", "count", len(r.BotSkills)), kit.Neutral)
-					}
-				})
-			}, edit, func() {
-				if busy {
-					kit.BusyAction(c, r.Name).Key("busy")
-					return
-				}
-				edit, remove := t("settings_edit"), t("settings_delete")
-				kit.MenuButton(c, "role-menu-"+r.ID, func(b ui.Element) {
-					kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
-				}, func(menu *kit.Menu) {
-					if menu.Item(edit).Icon(icons.Pencil).Disabled(r.ConfigurationReadOnly).Chosen() {
-						open()
-					}
-					menu.Separator()
-					if menu.Item(remove).Icon(icons.Trash).Danger().Disabled(r.ConfigurationReadOnly).Chosen() {
-						m.roleRemoving = r.ID
-						m.changed()
-					}
-				}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd}).Key("menu")
-			})
+			list.order = append(list.order, r.ID)
+			list.cards[r.ID] = rosterCard{rosterDisplay: rosterDisplay{id: r.ID, name: r.Name, description: desc, avatar: r.Avatar,
+				channel: channel, model: model, effort: effort, skills: len(r.BotSkills), busy: m.roleDeleting == r.ID, readOnly: r.ConfigurationReadOnly}}
 		}
+		return list
+	}, func(r rosterCard) {
+		p := theme.Of(c)
+		busy := r.busy
+		channel, model, effort := r.channel, r.model, r.effort
+		tags := []string{channel}
+		if r.skills > 0 && !m.grid[m.tab] {
+			tags = append(tags, t("market_bot_skills_count", "count", r.skills))
+		}
+		if r.readOnly {
+			tags = append(tags, t("configuration_follow_from_source"))
+		}
+		open := func() {
+			if r.readOnly || busy {
+				return
+			}
+			live := m.role(r.id)
+			if live == nil {
+				return
+			}
+			m.roleEdit = roleEditor{open: true, role: *live}
+			m.changed()
+		}
+		var edit func()
+		if !r.readOnly && !busy {
+			edit = open
+		}
+		m.rosterItem(c, r.id, r.name, r.description, tags, func(size float32) { kit.RoleAvatar(c, r.id, r.avatar, size) }, func() {
+			ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
+				if m.grid[m.tab] {
+					ui.Icon(icons.Cpu).Style(style.FontSize(16), style.TextColor(p.MutedForeground))
+				}
+				ui.Text(model).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+				if effort != "" {
+					ui.Text(effort).Style(style.FontSize(kit.RowFont), style.TextColor(p.SecondaryInk()), style.SingleLine(true), style.Ellipsis("…"), style.MaxWidth(style.Percent(32)))
+				}
+				if m.grid[m.tab] && r.skills > 0 {
+					kit.Badge(c, t("market_bot_skills_count", "count", r.skills), kit.Neutral)
+				}
+			})
+		}, edit, func() {
+			if busy {
+				kit.BusyAction(c, r.name).Key("busy")
+				return
+			}
+			edit, remove := t("settings_edit"), t("settings_delete")
+			kit.MenuButton(c, "role-menu-"+r.id, func(b ui.Element) {
+				kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
+			}, func(menu *kit.Menu) {
+				if menu.Item(edit).Icon(icons.Pencil).Disabled(r.readOnly).Chosen() {
+					open()
+				}
+				menu.Separator()
+				if menu.Item(remove).Icon(icons.Trash).Danger().Disabled(r.readOnly).Chosen() {
+					m.roleRemoving = r.id
+					m.changed()
+				}
+			}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd}).Key("menu")
+		})
 	})
 }
 
