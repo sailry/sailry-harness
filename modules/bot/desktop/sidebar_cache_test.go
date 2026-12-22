@@ -30,6 +30,25 @@ func TestSidebarRowCacheLiveChanges(t *testing.T) {
 	if !row.Selected || row.Collapsible || len(row.Children) != 0 || len(row.Menu) == 0 || &row.Menu[0] != &before.Menu[0] {
 		t.Fatalf("expected a cached flat contact: %+v", row)
 	}
+	if row.LeadingKey == "" || row.LeadingKey != before.LeadingKey {
+		t.Fatal("unchanged avatar lacks a stable key")
+	}
+	for _, update := range []func(*ContactView){
+		func(ct *ContactView) { ct.Icon = "new-icon" },
+		func(ct *ContactView) { ct.Unread = true },
+		func(ct *ContactView) { ct.Replying = true },
+		func(ct *ContactView) { ct.Kind, ct.MemberAvatars = "group", []string{"first", "second"} },
+		func(ct *ContactView) { ct.MemberAvatars = []string{"second", "first"} },
+	} {
+		key := row.LeadingKey
+		update(&p.contacts[0])
+		p.publish()
+		tt.Frame()
+		if key == row.LeadingKey {
+			t.Fatalf("avatar did not follow contact change: %+v", p.contacts[0])
+		}
+	}
+	p.contacts[0] = contact
 	p.contacts[0].Name = "Renamed"
 	p.selectedKey = ""
 	p.publish()

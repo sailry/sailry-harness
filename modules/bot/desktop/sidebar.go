@@ -2,6 +2,7 @@ package botdesktop
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -234,6 +235,8 @@ func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
 		// The avatar and contributed decorations may change every frame.
 		rows[i] = cache.row
 		avatar := ContactView{ID: ct.ID, Kind: ct.Kind, Icon: ct.Icon, MemberAvatars: ct.MemberAvatars}
+		// Preserve running animations across unrelated provider snapshots.
+		rows[i].LeadingKey = fmt.Sprintf("%q:%q:%q:%q:%d", avatar.ID, avatar.Kind, avatar.Icon, avatar.MemberAvatars, motion)
 		rows[i].Leading = func(c *ui.Context) { renderContactAvatar(c, avatar, 24, motion) }
 		rows[i].Trailing = trailing
 		rows[i].Description = description

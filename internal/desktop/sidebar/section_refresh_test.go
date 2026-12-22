@@ -8,6 +8,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -28,11 +30,12 @@ func TestNavigationRefreshRetainsSectionRows(t *testing.T) {
 			for i := range 12 {
 				name := fmt.Sprintf("Contact %d", i)
 				rows = append(rows, SectionRow{Key: name, Title: name, Selected: i == 0,
+					LeadingKey: name, Leading: func(*ui.Context) { ui.Text("A") },
 					Drag: &panes.Drag{Target: panes.Target{Kind: panes.Session, ID: name}},
 					Open: func() { opened = v }})
 			}
 			return []Section{
-				{Key: "shortcuts", Top: true, Rows: []SectionRow{{Key: "home", Title: "Home"}}},
+				{Key: "shortcuts", Top: true, Rows: []SectionRow{{Key: "home", Title: "Home", LeadingKey: "home", Leading: func(*ui.Context) { ui.Text("H") }}}},
 				{Key: "contacts", Title: "Contacts", Rows: rows},
 			}
 		}
@@ -73,6 +76,46 @@ func TestNavigationRefreshRetainsSectionRows(t *testing.T) {
 	if got := measure(true); got != baseline {
 		t.Fatalf("three refresh remake deltas with sections = %v, shell alone = %v", got, baseline)
 	}
+}
+
+func TestSectionLeadingKeyRetainsOnlyMatchingSnapshots(t *testing.T) {
+	s := New(&viewmodel.Data{}, "")
+	avatar := ui.NewSignal("idle")
+	draws := 0
+	s.Sections = func(*ui.Context) []Section {
+		key := avatar.Get()
+		return []Section{{Key: "bots", Title: "Bots", Rows: []SectionRow{{
+			Key: "bot", Title: "Assistant", LeadingKey: key,
+			Leading: func(c *ui.Context) {
+				draws++
+				ui.Text(fmt.Sprintf("%s:%t", key, theme.Of(c).Dark))
+			},
+		}}}}
+	}
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.System)
+		Navigation(c, s)
+	}, 360, 800, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	tt.SetDark(false)
+	tt.Frame()
+	before := draws
+	s.Refresh()
+	tt.Frame()
+	if draws != before || !tt.HasText("idle:false") {
+		t.Fatalf("unchanged avatar rebuilt or disappeared: draws=%d -> %d, texts=%v", before, draws, tt.Texts())
+	}
+	avatar.Set("running")
+	tt.Frame()
+	if !tt.HasText("running:false") || tt.HasText("idle:false") {
+		t.Fatalf("changed avatar key did not update: %v", tt.Texts())
+	}
+	tt.SetDark(true)
+	tt.Frame()
+	if !tt.HasText("running:true") || tt.HasText("running:false") {
+		t.Fatalf("retained avatar ignored the theme: %v", tt.Texts())
+	}
+	uitest.CheckSignals(t, tt)
 }
 
 func TestSectionRefreshUpdatesSlotsSelectionAndActions(t *testing.T) {
