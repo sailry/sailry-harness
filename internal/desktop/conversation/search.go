@@ -196,6 +196,7 @@ type search struct {
 	cancel, reveal      func()
 	generation          uint64
 	selected            int
+	relocated           uint64 // the selected entry changed its ordinal in a refreshed page
 	revision            uint64
 }
 
@@ -326,6 +327,7 @@ func (s *State) searchBar(c *ui.Context, m *sessionMount) {
 		open := ui.NewSignal(true)
 		query := ui.NewSignal(f.query)
 		index := ui.NewSignal(f.index)
+		relocated := f.relocated
 		size := c.Size()
 		bar := kit.Floating(c, ui.Box().Key("search-bar")).Style(st.Position(st.Absolute), st.Top(8), st.Right(16+m.aside), st.Width(func() float32 { return min(420, size.Get().Width-32) }))
 		bar.Children(func() { ui.FindBar(open, query, func() int { m.revision.Get(); return len(f.matches) }, index) })
@@ -347,6 +349,13 @@ func (s *State) searchBar(c *ui.Context, m *sessionMount) {
 				return
 			}
 			q, i := input.query, input.index
+			if relocated != f.relocated {
+				// A server refresh reordered the matches. Update each mounted
+				// FindBar before treating its previous position as a key press.
+				relocated = f.relocated
+				i = f.index
+				index.Set(i)
+			}
 			if q != f.query || i != f.index || f.query != f.shown {
 				changed := f.query != q || f.shown != q
 				f.query = q
@@ -434,38 +443,97 @@ func (s *State) searchPage(id string, replace bool) {
 		f.generation++
 		before = nil
 	}
-	generation, revision := f.generation, f.revision
 	f.loading, f.refreshing = true, replace
+	s.readSearchPage(id, f, before, nil)
+}
+
+func (s *State) readSearchPage(id string, f *search, before *uint64, restored []Match) {
+	generation, revision := f.generation, f.revision
 	f.cancel = s.Search(id, f.shown, before, func(page SearchPage) {
 		if f.generation != generation || !f.open {
 			return
 		}
-		f.loading, f.refreshing = false, false
 		if revision != f.revision && (before != nil || len(page.Matches) == 0 || page.Matches[0].Revision != f.revision) {
 			s.searchPage(id, true)
 			return
 		}
-		if replace {
+		if f.refreshing {
+			restored = append(restored, page.Matches...)
+			// Only restore up to the previously selected position. Each
+			// continuation must advance both the result count and cursor.
 			old, ok := f.current()
-			located := ok && f.selected == f.index && old.Turn >= 0 && old.Target != ""
-			f.matches = slices.Clone(page.Matches)
-			f.index = min(f.index, max(0, len(f.matches)-1))
-			f.selected = -1
-			// Keep an already revealed result only if it still points to
-			// the same mounted row and entry. A moved result needs a fresh
-			// reveal against the new page revision.
-			if next, exists := f.current(); located && exists && old.Target == next.Target && old.Entry == next.Entry {
-				if l := s.lists[id]; l != nil && old.Turn < len(l.frame.turns) && l.frame.turns[old.Turn].ID == old.Target {
-					f.matches[f.index].Turn = old.Turn
-					f.selected = f.index
+			next := page.NextBefore
+			if ok && len(page.Matches) > 0 && len(restored) <= f.index && old.Sequence > 0 &&
+				next != nil && *next > old.Sequence && (before == nil || *next < *before) {
+				if f.cancel != nil {
+					f.cancel()
 				}
+				s.readSearchPage(id, f, next, restored)
+				return
 			}
+			s.replaceMatches(id, f, restored)
 		} else {
 			f.matches = append(f.matches, page.Matches...)
 		}
+		f.loading, f.refreshing = false, false
 		f.before = page.NextBefore
 		s.notifySession(id, false)
 	})
+}
+
+// Search pages are newest first. A rewind can change an entry's place
+// in the results without removing it or moving its row in the transcript.
+func (s *State) replaceMatches(id string, f *search, matches []Match) {
+	old, ok := f.current()
+	located := ok && f.selected == f.index && old.Turn >= 0
+	f.matches = matches
+	f.selected = -1
+	index := -1
+	if ok && old.Target != "" {
+		index = slices.IndexFunc(matches, func(m Match) bool {
+			return old.Target == m.Target && old.Entry == m.Entry
+		})
+	}
+	if index < 0 {
+		index = min(f.index, max(0, len(matches)-1))
+	} else if l := s.lists[id]; located && l != nil {
+		// An already revealed input can have moved with an older page.
+		if row := old.row(l.frame.turns); row >= 0 {
+			f.matches[index].Turn = row
+			f.selected = index
+		}
+	}
+	if f.index != index {
+		f.index = index
+		f.relocated++
+	}
+}
+
+func (m Match) row(turns []Turn) int {
+	if m.Turn >= 0 && m.Turn < len(turns) && m.belongsTo(&turns[m.Turn]) {
+		return m.Turn
+	}
+	for i := range turns {
+		if m.belongsTo(&turns[i]) {
+			return i
+		}
+	}
+	return -1
+}
+
+// A joined input keeps its own target ID under its receiving turn.
+func (m Match) belongsTo(t *Turn) bool {
+	if t.ID == m.Target {
+		return true
+	}
+	for _, segment := range t.Segments {
+		for _, input := range segment.Inputs {
+			if input.ID == m.Target {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type searchMarks struct {
@@ -480,8 +548,34 @@ func (s *State) highlight(id string, i int) searchMarks {
 	}
 	m, _ := f.current()
 	h := searchMarks{query: f.shown, current: -1}
-	if m.Turn == i && m.User {
-		h.current = m.N
+	if !m.User || m.Turn < 0 || i < 0 {
+		return h
+	}
+	if m.Target == "" {
+		if m.Turn == i {
+			h.current = m.N
+		}
+		return h
+	}
+	l := s.lists[id]
+	if l == nil || i >= len(l.frame.turns) {
+		return h
+	}
+	t := &l.frame.turns[i]
+	if !m.belongsTo(t) {
+		return h
+	}
+	h.current = m.N
+	if t.ID != m.Target {
+		q := strings.ToLower(strings.TrimSpace(h.query))
+		for _, segment := range t.Segments {
+			for _, input := range segment.Inputs {
+				if input.ID == m.Target {
+					return h
+				}
+				h.current += strings.Count(strings.ToLower(input.User), q)
+			}
+		}
 	}
 	return h
 }
