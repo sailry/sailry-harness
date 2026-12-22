@@ -424,7 +424,10 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	history := key.resources != 0 && !r.Status.Active() && r.Phase == PhaseNone
 	if history && prev != nil && prev.history && prev.status == r.Status {
 		old := prev.key
-		old.generation, old.catalog = key.generation, key.catalog
+		// A notification requires checking the snapshot, even if the feed
+		// version is unchanged. Retire the row only on a visible change or
+		// a different action target or resource binding.
+		old.generation, old.catalog, old.invalidation = key.generation, key.catalog, key.invalidation
 		if old == key && sameInput() && slices.Equal(prev.citations, r.Citations) && compareBlocks(prev.blocks, r.Blocks, true) {
 			prev.key = key
 			return prev

@@ -11,6 +11,35 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
+func TestInPlaceNotificationKeepsUnchangedHistoryTable(t *testing.T) {
+	s, session := New(), &Session{}
+	feed := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+	table := "| Result | Value |\n| --- | --- |\n" + strings.Repeat("| Report | 42 |\n", 20)
+	turns := []Turn{
+		{ID: "prior", User: "Earlier", Reply: Reply{Status: Interrupted, Blocks: []Block{{Text: table}}}},
+		{ID: "active", Reply: Reply{Status: Running, Blocks: []Block{{Text: "Starting"}}}},
+	}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "chat", turns, session, feed)
+	}, 1000, 1800, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	for range 6 {
+		turns[1].Reply.Blocks[0].Text += " more"
+		checkRowRefresh(t, tt, false, func() { s.NotifySession("chat") })
+	}
+	if !tt.HasText("Report") || !tt.HasText(turns[1].Reply.Blocks[0].Text) {
+		t.Fatalf("missing table or streaming reply: %q", tt.Texts())
+	}
+	turns[0].Reply.Blocks[0].Text = "Replaced history"
+	checkRowRefresh(t, tt, true, func() { s.NotifySession("chat") })
+	if !tt.HasText("Replaced history") || tt.HasText("Report") {
+		t.Fatal("a notification with a real history edit was missed")
+	}
+}
+
 func TestDisclosureLeavesPublishedSiblingMounted(t *testing.T) {
 	s, session := New(), &Session{}
 	feed := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
