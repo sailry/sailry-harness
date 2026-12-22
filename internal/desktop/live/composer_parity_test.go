@@ -487,10 +487,12 @@ func childTray(t *testing.T) {
 	comp := r.App.Composer(cv.ID)
 	var shown *composer.Context
 	tester := uitest.New(func(c *ui.Context) {
+		// Match the window mount order. A local feed can publish its first
+		// queue while conversation is still building the initial context.
+		ui.OnCleanup(r.delivery.bind(c.Post, func(map[string]struct{}) { r.App.NotifySession(cv.ID) }))
 		r.drain(c)
 		ctx, actions := r.conversation(c, cv, comp)
 		shown = ctx
-		ui.OnCleanup(r.delivery.bind(c.Post, func(map[string]struct{}) { r.App.NotifySession(cv.ID) }))
 		r.App.OnSession(cv.ID, func() {
 			r.drain(c)
 			next, act := r.conversation(c, cv, comp)
