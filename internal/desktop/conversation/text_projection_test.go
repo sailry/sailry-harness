@@ -379,7 +379,7 @@ func TestPublishedComplexRowsIgnoreIdleDeliveries(t *testing.T) {
 	}
 	a.generation++
 	turns[0].Reply.Blocks[len(row.Reply.Blocks)-1].Text = "Updated answer"
-	checkRowRefresh(t, tt, true, update)
+	checkRowRefresh(t, tt, false, update)
 	tt.Advance(time.Second)
 	if !tt.HasText("Updated answer") {
 		t.Fatalf("lost update: %q", tt.Texts())

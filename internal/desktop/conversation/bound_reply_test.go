@@ -1,0 +1,112 @@
+package conversation
+
+import (
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+)
+
+func TestPublishedToolPhasesKeepTranscriptAndEarlierBlocks(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+	var blocks []Block
+	for i := range 12 {
+		blocks = append(blocks, Block{Text: fmt.Sprintf("Step %d", i)}, Block{Kind: ToolsBlock, Calls: []Call{{ID: fmt.Sprint(i), Label: "Read", Detail: fmt.Sprintf("file-%d", i)}}})
+	}
+	blocks = append(blocks, Block{Kind: ProgressBlock, Steps: []Step{{Text: "Check"}}})
+	turns := []Turn{{ID: "current", User: "Run", Reply: Reply{Status: Running, Phase: ExecutingTool, Blocks: blocks}}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 1050, 1900, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	if !tt.HasText("Step 0") {
+		t.Fatalf("missing initial content: %q", tt.Texts())
+	}
+	notify := func() { a.generation++; s.UpdateSession("chat", turns, session, a) }
+	r := &turns[0].Reply
+	for j := range 8 {
+		before := len(tt.Remakes())
+		r.Phase = AwaitingResponse
+		if j%2 == 0 {
+			r.Phase = ExecutingTool
+		}
+		call := &blocks[len(blocks)-2].Calls[0]
+		call.Running = j%2 == 0
+		call.AwaitingModel = !call.Running
+		call.Label = fmt.Sprintf("Action %d", j)
+		r.Elapsed += time.Second
+		checkRowRefresh(t, tt, false, notify)
+		for _, rec := range tt.Remakes()[before:] {
+			if rec.Remade() && rec.Made > 50 {
+				t.Fatalf("tool delivery rebuilt other blocks: %+v", rec)
+			}
+		}
+		if !tt.HasText(call.Label) || !tt.HasText("Step 0") || !tt.HasText(Elapsed(r.Elapsed)) {
+			t.Fatalf("lost update: %q", tt.Texts())
+		}
+	}
+	r.Phase = Generating
+	r.Blocks = append(r.Blocks, Block{Text: "Answer"})
+	checkRowRefresh(t, tt, false, notify)
+	r.Blocks[len(r.Blocks)-1].Text += " grows"
+	checkRowRefresh(t, tt, false, notify)
+	tt.Advance(time.Second)
+	if !tt.HasText("Answer grows") {
+		t.Fatalf("stale answer: %q", tt.Texts())
+	}
+}
+
+func TestPublishedHistoryIgnoresLiveSibling(t *testing.T) {
+	s, session := New(), &Session{}
+	s.setWork("chat", "work-review", true)
+	a := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+	turns := []Turn{reviewTurn(), {ID: "live", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: "Working"}}}}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 1000, 1400, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	update := func() { a.generation++; s.UpdateSession("chat", turns, session, a) }
+	for range 5 {
+		turns[0] = reviewTurn()
+		turns[1].Reply.Blocks[0].Text += "!"
+		checkRowRefresh(t, tt, false, update)
+	}
+	turns[0].Reply.Blocks[0].Calls[0].Label = "Changed operation"
+	checkRowRefresh(t, tt, true, update)
+	tt.Advance(time.Second)
+	if !tt.HasText("Changed operation") || !tt.HasText("Working!!!!!") {
+		t.Fatalf("stale history or tail: %q", tt.Texts())
+	}
+}
+
+func TestBoundGuidanceRetainsEarlierPartsAndFoldsOnCompletion(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+	turns := []Turn{{ID: "guided", Segments: []Segment{
+		{Inputs: []Input{{ID: "guided", User: "First"}}},
+		{From: 2, Inputs: []Input{{ID: "follow", User: "Continue"}}},
+	}, Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{
+		{Text: "Prior output"}, {Kind: ToolsBlock, Calls: []Call{{ID: "first", Label: "Read file"}}}, {Text: "New output"},
+	}}}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 1000, 1350, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	update := func() { a.generation++; s.UpdateSession("chat", turns, session, a) }
+	r := &turns[0].Reply
+	r.Blocks[2].Text += " continues"
+	checkRowRefresh(t, tt, false, update)
+	tt.Advance(time.Second)
+	if !tt.HasText("Prior output") || !tt.HasText("Continue") || !tt.HasText("New output continues") {
+		t.Fatalf("lost guided reply: %q", tt.Texts())
+	}
+	r.Status, r.Phase = Completed, PhaseNone
+	checkRowRefresh(t, tt, true, update)
+	if tt.HasText("Prior output") || !tt.HasText("New output continues") {
+		t.Fatalf("failed to fold work on completion: %q", tt.Texts())
+	}
+}

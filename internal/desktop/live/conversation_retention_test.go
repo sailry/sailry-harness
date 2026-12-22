@@ -1,11 +1,13 @@
 package live
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -182,5 +184,90 @@ func TestTranscriptAppendRetainsOnlyUnchangedSources(t *testing.T) {
 	next.Entries[0].Parts = []protocol.ConversationPart{{Kind: "text", Data: "Correction"}}
 	if retainsTranscriptSources(page, next, nil) {
 		t.Fatal("replacement ignored")
+	}
+}
+
+func TestToolPublicationsAndSendAnimationStayLocal(t *testing.T) {
+	id := protocol.SessionID{1}
+	snapshot := protocol.DefaultConversationSnapshot()
+	snapshot.Node, snapshot.Sequence = protocol.NodeID{1}, 10
+	page := cacheTestPage(id, 1, "Check files")
+	run := &page.Runs[0]
+	run.Status, run.FinishedMs = protocol.ConversationStatusRunning, nil
+	page.Entries = page.Entries[:1]
+	entry := func(author string, parts ...protocol.ConversationPart) protocol.ConversationEntry {
+		n := len(page.Entries) + 1
+		next := protocol.ConversationEntry{ID: fmt.Sprintf("event-%d", n), Turn: run.Turn, Sequence: uint64(n), Author: author, Parts: parts}
+		page.Entries = append(page.Entries, next)
+		return next
+	}
+	for i := range 10 {
+		call := fmt.Sprint(i)
+		entry("assistant", protocol.ConversationPart{Kind: "text", Data: "Inspect " + call}, transcriptTool(call, "read_fixture"))
+		entry("tool", transcriptResult(call, "read_fixture"))
+	}
+	snapshot.Page = page
+	r, cv, _, publish := watchCallbackTranscript(t, snapshot)
+	r.initAttachments()
+	defer r.closeAttachments()
+	var projections int
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		comp := r.App.Composer(cv.ID)
+		actions := &conversationActions{r: r, c: c, cv: cv, comp: comp}
+		ctx := &composer.Context{}
+		r.App.BindSession(cv.ID, func() {
+			projections++
+			r.beginConversationFrame()
+			defer r.finishConversationFrame()
+			r.conversationSeen[id] = true
+			state, _ := r.conversationState(id)
+			r.projectWatchedConversation(c, cv, id, state)
+			r.projectControls(c, cv, comp)
+			comp.Running, comp.Thinking = true, true
+			r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, actions)
+			comp.Refresh(composer.QueuePart, composer.InteractionPart, composer.ActivityPart)
+		})
+		conversation.Docked(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, actions, func() { composer.View(c, comp, ctx, actions) })
+	}, 1000, 1500, 1, "en", ui.TesterOptions{})
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	tt.Advance(time.Second)
+	if !tt.HasText("Inspect 0") {
+		t.Fatalf("missing history: %q", tt.Texts())
+	}
+	initial := projections
+	start := len(tt.Remakes())
+	for range 66 {
+		tt.Advance(100 * time.Millisecond)
+	}
+	if initial != projections {
+		t.Fatalf("animation projected session %d times", projections-initial)
+	}
+	for _, rec := range tt.Remakes()[start:] {
+		if rec.Remade() {
+			t.Fatalf("animation replaced mounted content: %+v", rec)
+		}
+	}
+	for i := range 4 {
+		call := fmt.Sprintf("follow-%d", i)
+		for _, next := range []protocol.ConversationEntry{
+			entry("assistant", protocol.ConversationPart{Kind: "text", Data: "More " + call}, transcriptTool(call, "read_fixture")),
+			entry("tool", transcriptResult(call, "read_fixture")),
+		} {
+			before := len(tt.Remakes())
+			publish("entry", next)
+			r.App.NotifySession(cv.ID)
+			tt.Frame()
+			for _, rec := range tt.Remakes()[before:] {
+				if rec.Remade() && (strings.Contains(rec.At, "transcript_list.go:") || rec.Made > 60) {
+					t.Fatalf("event %s rebuilt content: %+v", next.ID, rec)
+				}
+			}
+		}
+		if !tt.HasText("More " + call) {
+			t.Fatalf("lost publication: %q", tt.Texts())
+		}
 	}
 }

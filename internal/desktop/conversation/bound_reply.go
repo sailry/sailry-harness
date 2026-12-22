@@ -1,0 +1,268 @@
+package conversation
+
+import (
+	"strings"
+
+	st "github.com/egoist/mygo/style"
+	"github.com/egoist/mygo/ui"
+)
+
+// A publication may change several independent pieces of one mounted turn.
+// Keep the list cell, input, selection and disclosure owners alive. Only a
+// change to a section's length reaches For, and each child observes its own
+// visible values (including mutations to recycled slices).
+type replyBinding struct {
+	mount *sessionMount
+	index int
+	id    string
+	cache *turnCache
+}
+
+type phaseLine struct {
+	visible bool
+	phase   Phase
+	waiting int
+	login   bool
+}
+
+type replyView struct {
+	hasWork, shimmer          bool
+	before, trailing, compact phaseLine
+	work, answer, failures    []blockItem
+	phase                     Phase
+	resource                  uint64
+}
+
+func (b *replyBinding) project(key string, segment int, latest, open bool) *replyView {
+	m := b.mount
+	v := &replyView{}
+	if b.index >= len(m.turns) || m.turns[b.index].ID != b.id || m.session == nil {
+		return v
+	}
+	t := &m.turns[b.index]
+	r := &t.Reply
+	blocks := cited(r.Blocks, r.Citations)
+	if len(t.Segments) != 0 {
+		if segment >= len(t.Segments) {
+			return v
+		}
+		end := len(blocks)
+		if segment+1 < len(t.Segments) {
+			end = t.Segments[segment+1].From
+		}
+		if from := t.Segments[segment].From; from >= 0 && from <= end && end <= len(blocks) {
+			blocks = blocks[from:end]
+		} else {
+			return v
+		}
+	}
+	speaker, _ := replySpeaker(blocks)
+	workText, answerText := replyTextKeys(key, blocks, speaker)
+	if speaker != "" {
+		blocks = withoutSpeaker(blocks, speaker)
+	}
+	parts := partitionReply(blocks, open)
+	v.hasWork = parts.hasWork
+	video := m.session.ResolveVideo != nil
+	walkBlocks("work-"+key, parts.work, workText, video, func(item blockItem) { v.work = append(v.work, item) })
+	walkBlocks(key, parts.answer, answerText, video, func(item blockItem) { v.answer = append(v.answer, item) })
+	walkBlocks(key+"-errors", parts.failures, nil, video, func(item blockItem) { v.failures = append(v.failures, item) })
+	if latest {
+		v.phase = r.Phase
+		line := phaseLine{true, r.Phase, r.Waiting, r.LoginRecovery}
+		if showPhase(r, parts) {
+			if r.Phase == Compacting {
+				v.compact = line
+			} else {
+				v.before = line
+			}
+		}
+		if (r.Phase == PhaseNone || r.Phase == Thinking) && len(parts.answer) > 0 && !parts.runningToolVisible() {
+			v.trailing = line
+		}
+		v.shimmer = r.Phase == ExecutingTool && !parts.runningToolVisible()
+	}
+	if host, ok := m.actions.(transcriptResources); ok {
+		v.resource = host.TranscriptResourceRevision()
+	}
+	return v
+}
+
+func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool) {
+	m, s := b.mount, b.mount.state
+	status := m.turns[b.index].Reply.Status
+	if !latest {
+		status = Completed
+	}
+	workKey := "work-" + key
+	open, chosen := s.work[workKey]
+	if !chosen {
+		open = true
+	}
+	scope := s.contentScope()
+	type version struct {
+		generation, page, resource uint64
+		phase                      Phase
+		waiting                    int
+		login                      bool
+	}
+	source := ui.NewMemo(func() version {
+		m.revision.Get()
+		host, ok := m.actions.(publishedTranscript)
+		if !ok || b.index >= len(m.turns) || m.turns[b.index].ID != b.id {
+			return version{}
+		}
+		r := &m.turns[b.index].Reply
+		return version{host.TranscriptGeneration(), host.TranscriptPageRevision(), host.TranscriptResourceRevision(), r.Phase, r.Waiting, r.LoginRecovery}
+	})
+	view := ui.NewMemo(func() *replyView {
+		source.Get()
+		return b.project(key, segment, latest, open)
+	})
+	hasWork := ui.NewMemo(func() bool { return view.Get().hasWork })
+	shimmer := ui.NewMemo(func() bool { return view.Get().shimmer })
+	phase := func(read func() phaseLine) {
+		line := ui.NewMemo(read)
+		ui.Dynamic(func() {
+			p := line.Get()
+			if !p.visible {
+				return
+			}
+			r := Reply{Status: status, Phase: p.phase, Waiting: p.waiting, LoginRecovery: p.login}
+			if p.phase == Compacting && b.cache.phaseElapsed != nil {
+				r.PhaseElapsed = b.cache.phaseElapsed()
+			}
+			phaseRow(c, &r, b.id, m.actions)
+		})
+	}
+	section := func(name, turn string, items func(*replyView) []blockItem) {
+		count := ui.NewMemo(func() int { return len(items(view.Get())) })
+		ui.Show(func() bool { return count.Get() > 0 }, func() {
+			ui.Column().Key(name).Style(st.Gap(workGap)).Children(func() {
+				ui.For(func() []int {
+					keys := make([]int, count.Get())
+					for i := range keys {
+						keys[i] = i
+					}
+					return keys
+				}, func(i int) int { return i }, func(i int) {
+					b.block(c, scope, turn, func() (blockItem, Phase, bool, uint64) {
+						v := view.Get()
+						list := items(v)
+						if i >= len(list) {
+							return blockItem{}, PhaseNone, false, 0
+						}
+						active := latest && (name == "answer" || name == "work-body" && len(v.answer)+len(v.failures) == 0)
+						return list[i], v.phase, active, v.resource
+					})
+				})
+			})
+		})
+	}
+	ui.Column().Key("reply").Style(st.Dynamic(func() st.Attr {
+		if hasWork.Get() {
+			return st.Gap(workGap)
+		}
+		return st.Gap(8)
+	})).Children(func() {
+		ui.Column().Style(st.Gap(8)).Children(func() {
+			ui.Dynamic(func() {
+				scope(func() { s.replyHeader(c, status, "", workKey, latest, hasWork.Get(), open, 0, shimmer.Get) })
+			})
+			phase(func() phaseLine { return view.Get().before })
+			if open {
+				section("work-body", workKey, func(v *replyView) []blockItem { return v.work })
+			}
+		})
+		section("answer", key, func(v *replyView) []blockItem { return v.answer })
+		phase(func() phaseLine { return view.Get().trailing })
+		section("errors", key+"-errors", func(v *replyView) []blockItem { return v.failures })
+		phase(func() phaseLine { return view.Get().compact })
+	})
+}
+
+func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, read func() (blockItem, Phase, bool, uint64)) {
+	m, s := b.mount, b.mount.state
+	type shape struct {
+		key, motion, first string
+		resource           uint64
+		kind               BlockKind
+		active, videos     bool
+		phase              Phase
+	}
+	var snapshot []Block
+	var previous *Block
+	var previousResource uint64
+	text := ui.NewMemo(func() string { item, _, _, _ := read(); return item.b.Text })
+	content := ui.NewMemo(func() *Block {
+		item, _, _, resource := read()
+		block := item.b
+		if block.Kind == TextBlock {
+			block.Text = ""
+		}
+		blocks := []Block{block}
+		if previous != nil && (previousResource == resource || block.Kind != ToolsBlock) && matchesBlocks(snapshot, blocks) {
+			return previous
+		}
+		if captureBlocks(&snapshot, blocks, resource) {
+			previousResource = resource
+			previous = &snapshot[0]
+			return previous
+		}
+		previous = nil
+		return &block
+	})
+	layout := ui.NewMemo(func() shape {
+		item, phase, live, resource := read()
+		x := shape{key: item.key, motion: item.motionKey, kind: item.b.Kind, videos: item.videos}
+		switch item.b.Kind {
+		case TextBlock:
+			x.active = live && item.last && phase == Generating
+			if strings.ContainsAny(item.b.Text, "[<") || strings.Contains(item.b.Text, "://") {
+				x.resource = resource
+			}
+		case ReasoningBlock:
+			x.active = live && item.last && phase == Thinking
+		case RetryBlock:
+			x.active = live && item.last && phase == AwaitingResponse
+		case ProgressBlock:
+			x.active = live
+		case ToolsBlock:
+			if len(item.b.Calls) > 0 {
+				x.first = item.b.Calls[0].ID
+			}
+			x.resource = resource
+		case ImagesBlock, FilesBlock:
+			x.resource = resource
+		}
+		if x.active && x.kind != ProgressBlock {
+			x.phase = phase
+		}
+		return x
+	})
+	ui.Dynamic(func() {
+		x := layout.Get()
+		if x.key == "" {
+			return
+		}
+		scope(func() {
+			m.withSession(func() {
+				if x.kind == ToolsBlock && x.first != "" {
+					row := ui.Column().Key(x.key)
+					if b.cache.enterBlock(x.motion, x.kind) {
+						row.Style(blockEnter)
+					}
+					row.Children(func() { s.boundTools(c, x.first, func() []Call { return content.Get().Calls }, true) })
+					return
+				}
+				item := blockItem{key: x.key, motionKey: x.motion, b: *content.Get(), videos: x.videos, last: true}
+				// The turn already owns selection. Late mounts discover selected
+				// elements directly, without retaining detached paragraphs.
+				spans := s.spans
+				s.spans = nil
+				defer func() { s.spans = spans }()
+				s.drawBlock(c, turn, item, x.active, true, false, x.phase, m.actions, text.Get)
+			})
+		})
+	})
+}

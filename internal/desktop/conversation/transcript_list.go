@@ -487,6 +487,7 @@ func (l *transcriptList) key(i int) any {
 // Keep parsing, streaming and open detail state only for the lifetime of
 // this slot's keyed virtual row.
 type turnCache struct {
+	binding      *replyBinding
 	details      map[string]*toolRead
 	stream       *mountedStream
 	elapsed      func() string
@@ -551,6 +552,7 @@ func (l *transcriptList) view() ui.Element {
 			revision uint64
 			index    int
 			text     *textProjection
+			bound    bool
 		}
 		var previousText *textProjection
 		var published *publishedRow
@@ -582,7 +584,7 @@ func (l *transcriptList) view() ui.Element {
 					revision = published.revision
 				}
 			}
-			return projection{revision: revision, index: i}
+			return projection{revision: revision, index: i, bound: published != nil && published.bound}
 		})
 		// Follow row-local presentation (palette, language and message size)
 		// without remounting the list or subscribing it to streaming text.
@@ -601,8 +603,10 @@ func (l *transcriptList) view() ui.Element {
 				if pos.text != nil {
 					pos.text.bind(&t)
 				}
-				cache.stream = nil
-				if i == len(m.turns)-1 {
+				cache.stream, cache.binding = nil, nil
+				if pos.bound {
+					cache.binding = &replyBinding{mount: m, index: i, id: id, cache: &cache}
+				} else if i == len(m.turns)-1 {
 					if shape, src := m.streamTail(); shape.id != "" {
 						v := &mountedStream{row: i, revision: pos.revision, shape: shape, text: ui.NewSignal(src),
 							elapsed: ui.NewSignal(displayElapsed(t.Reply.Elapsed)), phaseElapsed: ui.NewSignal(t.Reply.PhaseElapsed.Truncate(time.Second))}

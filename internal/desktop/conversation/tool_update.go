@@ -104,9 +104,13 @@ func (v *mountedStream) refreshTools(prior, next streamShape, blocks []Block) bo
 // The clickable summary owns its press, focus and expansion. Only the label
 // and the expanded detail list subscribe to the latest calls.
 func (s *State) liveTools(c *ui.Context, run *liveToolRun, shimmer bool) {
+	s.boundTools(c, run.first, func() []Call { return *run.calls.Get() }, shimmer)
+}
+
+func (s *State) boundTools(c *ui.Context, first string, read func() []Call, shimmer bool) {
 	scope := s.contentScope()
 	singleGroup := func() bool {
-		calls := *run.calls.Get()
+		calls := read()
 		return !s.CompactDisplay && shimmer && len(calls) > 1 && len(detailedSegments(calls)) == 1
 	}
 	// Show builds outside a binding. Track the summary's own font preference
@@ -115,12 +119,12 @@ func (s *State) liveTools(c *ui.Context, run *liveToolRun, shimmer bool) {
 	ui.Dynamic(func() {
 		scope(func() {
 			if !grouped.Get() {
-				s.tools(c, *run.calls.Get(), shimmer)
+				s.tools(c, read(), shimmer)
 				return
 			}
-			s.wrapping(c, "tool-run-"+run.first, false, func(hovered, open bool, sw *kit.Sweep) {
-				summary(c, conciseSummary(c, *run.calls.Get()), hovered, true, open, sw)
-			}, 8, 8, func(rail ui.Element) { s.toolRunBody(c, rail, *run.calls.Get()) })
+			s.wrapping(c, "tool-run-"+first, false, func(hovered, open bool, sw *kit.Sweep) {
+				summary(c, conciseSummary(c, read()), hovered, true, open, sw)
+			}, 8, 8, func(rail ui.Element) { s.toolRunBody(c, rail, read()) })
 		})
 	})
 }

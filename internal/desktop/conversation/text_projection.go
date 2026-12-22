@@ -293,18 +293,28 @@ func inlineReply(text string) bool {
 // expanded tools and replies too large for the per-block snapshot. Compare
 // the local controls and Git checkpoint separately: both can change without
 // a new feed generation. Mutable and embedded hosts keep the ordinary path.
+type publishedTranscript interface {
+	TranscriptGeneration() uint64
+	TranscriptPageRevision() uint64
+	transcriptResources
+}
+
 type publishedRow struct {
+	history   bool
+	blocks    []Block
+	citations []Citation
+	bound     bool
+	status    RunStatus
+	input     projectedAttachments
+	guidance  guidanceSnapshot
+
 	key      textPresentation
 	changes  *Changes
 	revision uint64
 }
 
 func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *publishedRow) *publishedRow {
-	host, ok := m.actions.(interface {
-		TranscriptGeneration() uint64
-		TranscriptPageRevision() uint64
-		transcriptResources
-	})
+	host, ok := m.actions.(publishedTranscript)
 	s := m.session
 	if !ok || i < 0 || m.slot != m.id || s == nil || s.Loading || s.Diagnostic != nil || s.RenderTurnResult != nil || s.ReplyFooter != nil ||
 		s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff || !reflect.ValueOf(host).Comparable() {
@@ -321,14 +331,45 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if key.catalog == 0 {
 		return nil
 	}
+	// The outer row owns the input, selection and session chrome. The
+	// individual blocks below subscribe to the live reply separately.
+	plain := !m.state.SearchOpenIn(m.id) && t.ExternalSender == nil && t.Origin == nil && t.Marker == nil && len(m.state.turnReferences(m.id, s, t.ID)) == 0
+	if plain && (t.Reply.Status == Running || t.Reply.Status == Stopping) {
+		frame := key
+		frame.elapsed, frame.generation, frame.catalog, frame.resources = 0, 0, 0, 0
+		if prev != nil && prev.bound && prev.status == t.Reply.Status && prev.key == frame && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t) {
+			return prev
+		}
+		next := &publishedRow{bound: true, key: frame, status: t.Reply.Status, revision: revision}
+		if next.input.capture(t.Images, t.Files) && next.guidance.capture(m, t) {
+			return next
+		}
+	}
 	if t.Reply.Status.Active() {
 		key.elapsed = t.Reply.PhaseElapsed.Truncate(time.Second)
 	}
 	ch := t.Reply.Changes
-	if prev != nil && prev.key == key && sameChanges(prev.changes, ch) {
+	if prev != nil && !prev.bound && prev.status == t.Reply.Status && prev.key == key && sameChanges(prev.changes, ch) {
 		return prev
 	}
-	return &publishedRow{key: key, changes: snapshotChanges(ch), revision: revision}
+	// Expanded and long histories can outlive many publications from a
+	// sibling. Compare the visible payload before retiring their controls.
+	r := &t.Reply
+	history := plain && key.resources != 0 && !r.Status.Active() && r.Phase == PhaseNone
+	if history && prev != nil && prev.history && prev.status == r.Status {
+		old := prev.key
+		old.generation, old.catalog = key.generation, key.catalog
+		if old == key && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t) && sameChanges(prev.changes, ch) && slices.Equal(prev.citations, r.Citations) && matchesBlocks(prev.blocks, r.Blocks) {
+			prev.key = key
+			return prev
+		}
+	}
+	next := &publishedRow{key: key, status: r.Status, changes: snapshotChanges(ch), revision: revision}
+	if history && next.input.capture(t.Images, t.Files) && next.guidance.capture(m, t) && captureBlocks(&next.blocks, r.Blocks, key.resources) {
+		next.history = true
+		next.citations = slices.Clone(r.Citations)
+	}
+	return next
 }
 
 func (m *sessionMount) presentation(i int) textPresentation {

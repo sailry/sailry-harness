@@ -913,7 +913,7 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 		if len(t.Segments) == 0 {
 			s.user(c, session, sess, t, q, current, marked, actions)
 			if !t.InputOnly {
-				s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), mark, actions, true, t.ID, renderResult)
+				s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), mark, actions, 0, true, t.ID, renderResult)
 			}
 			return
 		}
@@ -947,7 +947,7 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 					end = t.Segments[index+1].From
 				}
 				if latest || end > segment.From {
-					s.replyPart(c, t, blocks[segment.From:end], mark, actions, latest, key, renderResult)
+					s.replyPart(c, t, blocks[segment.From:end], mark, actions, index, latest, key, renderResult)
 				}
 			})
 		}
@@ -1290,7 +1290,7 @@ func Elapsed(d time.Duration) string {
 // separator, the work region folded under it, the answer, and the footer once
 // the run ends.
 func (s *State) reply(c *ui.Context, t *Turn, mark string, actions Actions) {
-	s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), mark, actions, true, t.ID, nil)
+	s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), mark, actions, 0, true, t.ID, nil)
 }
 
 func (s *State) drawSpeakerAvatar(c *ui.Context, speaker, speakerRole string, size float32) bool {
@@ -1300,8 +1300,58 @@ func (s *State) drawSpeakerAvatar(c *ui.Context, speaker, speakerRole string, si
 	return s.SpeakerAvatar != nil && s.SpeakerAvatar(c, speaker, size)
 }
 
-func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, actions Actions, latest bool, key string, renderResult func(*ui.Context)) {
-	p := theme.Of(c)
+func (s *State) replyHeader(c *ui.Context, partStatus RunStatus, speaker, workKey string, latest, hasWork, workOpen bool, elapsed time.Duration, shimmer func() bool) {
+	p, size := theme.Of(c), textSize(c)
+	label := i18n.T(c, StatusKey(partStatus))
+	// A quiet line: the speaker name stays crisp and static, while
+	// the status and work disclosure sit beside it as a quiet pill.
+	statusText := func() {
+		row := ui.Row().Style(st.Gap(6), st.Shrink(1), st.MinWidth(0), st.Align(st.Center))
+		if latest && (partStatus == Failed || partStatus == Interrupted) {
+			row.Style(st.TextColor(p.Danger))
+		}
+		row.Children(func() {
+			ui.Show(shimmer, func() { kit.Shimmer(c, label, size, p.MutedForeground) }, func() { ui.Text(label).Style(st.FontSize(size), st.SingleLine(true)) })
+			if latest {
+				var clock func() string
+				if s.cache != nil {
+					clock = s.cache.elapsed
+				}
+				if clock != nil {
+					ui.Show(func() bool { return clock() != "" }, func() { ui.Text(clock).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true)) })
+				} else if elapsed > 0 {
+					ui.Text(Elapsed(elapsed)).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true))
+				}
+			}
+		})
+	}
+	ui.Row().Style(st.Height(rowHeight(size)), st.Gap(8), st.Align(st.Center)).Children(func() {
+		if speaker != "" {
+			ui.Text(speaker).Style(st.FontSize(size), st.SingleLine(true), st.Shrink(1), st.MinWidth(0)).Style(st.TextColor(p.Foreground))
+		}
+		if !hasWork {
+			ui.Row().Style(st.Align(st.Center), st.TextColor(p.SecondaryInk())).Children(statusText)
+		} else {
+			b := ui.ButtonBase().Key("work").Label(label).Style(st.Height(rowHeight(size)), st.MaxWidth(st.Percent(100))).Style(st.Gap(4), st.Justify(st.Start), st.Align(st.Center)).Expanded(workOpen).Style(st.Cursor(st.CursorPointer), st.TextColor(p.SecondaryInk()))
+			b.Style(st.Hover(st.TextColor(p.Foreground)), st.FocusVisible(st.TextColor(p.Foreground)))
+			session := s.renderSession
+			b.Children(func() {
+				statusText()
+				chevron := icons.ChevronRight
+				if workOpen {
+					chevron = icons.ChevronDown
+				}
+				ui.Icon(chevron).Style(st.FontSize(rowIcon(size)-2), st.Shrink(0))
+			}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
+		}
+	})
+}
+
+func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, actions Actions, segment int, latest bool, key string, renderResult func(*ui.Context)) {
+	if s.cache != nil && s.cache.binding != nil {
+		s.cache.binding.part(c, key, segment, latest)
+		return
+	}
 	size := textSize(c)
 	r := &t.Reply
 	partStatus := r.Status
@@ -1377,56 +1427,12 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 			// still reads as its own reply and its work can be folded.
 			{
 				ui.Column().Style(st.Gap(8)).Children(func() {
-					label := i18n.T(c, StatusKey(partStatus))
-					// A quiet line: the speaker name stays crisp and static, while
-					// the status and work disclosure sit beside it as a quiet pill.
-					statusText := func() {
-						row := ui.Row().Style(st.Gap(6), st.Shrink(1), st.MinWidth(0), st.Align(st.Center))
-						if latest && (r.Status == Failed || r.Status == Interrupted) {
-							row.Style(st.TextColor(p.Danger))
-						}
-						row.Children(func() {
-							if live && r.Phase == ExecutingTool && s.cache != nil && s.cache.stream != nil && s.cache.stream.tools != nil {
-								busy := s.cache.stream.tools.running
-								ui.Show(busy, func() { ui.Text(label).Style(st.FontSize(size), st.SingleLine(true)) }, func() { kit.Shimmer(c, label, size, p.MutedForeground) })
-							} else if live && r.Phase == ExecutingTool && !parts.runningToolVisible() {
-								kit.Shimmer(c, label, size, p.MutedForeground)
-							} else {
-								ui.Text(label).Style(st.FontSize(size), st.SingleLine(true))
-							}
-							if latest {
-								var clock func() string
-								if s.cache != nil {
-									clock = s.cache.elapsed
-								}
-								if clock != nil {
-									ui.Show(func() bool { return clock() != "" }, func() { ui.Text(clock).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true)) })
-								} else if r.Elapsed > 0 {
-									ui.Text(Elapsed(r.Elapsed)).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true))
-								}
-							}
-						})
+					shimmer := func() bool { return live && r.Phase == ExecutingTool && !parts.runningToolVisible() }
+					if live && r.Phase == ExecutingTool && s.cache != nil && s.cache.stream != nil && s.cache.stream.tools != nil {
+						busy := s.cache.stream.tools.running
+						shimmer = func() bool { return !busy.Get() }
 					}
-					ui.Row().Style(st.Height(rowHeight(size)), st.Gap(8), st.Align(st.Center)).Children(func() {
-						if speaker != "" {
-							ui.Text(speaker).Style(st.FontSize(size), st.SingleLine(true), st.Shrink(1), st.MinWidth(0)).Style(st.TextColor(p.Foreground))
-						}
-						if !parts.hasWork {
-							ui.Row().Style(st.Align(st.Center), st.TextColor(p.SecondaryInk())).Children(statusText)
-						} else {
-							b := ui.ButtonBase().Key("work").Label(label).Style(st.Height(rowHeight(size)), st.MaxWidth(st.Percent(100))).Style(st.Gap(4), st.Justify(st.Start), st.Align(st.Center)).Expanded(workOpen).Style(st.Cursor(st.CursorPointer), st.TextColor(p.SecondaryInk()))
-							b.Style(st.Hover(st.TextColor(p.Foreground)), st.FocusVisible(st.TextColor(p.Foreground)))
-							session := s.renderSession
-							b.Children(func() {
-								statusText()
-								chevron := icons.ChevronRight
-								if workOpen {
-									chevron = icons.ChevronDown
-								}
-								ui.Icon(chevron).Style(st.FontSize(rowIcon(size)-2), st.Shrink(0))
-							}).OnClick(func() { s.setWork(session, workKey, !workOpen) })
-						}
-					})
+					s.replyHeader(c, partStatus, speaker, workKey, latest, parts.hasWork, workOpen, r.Elapsed, shimmer)
 					if phaseVisible && r.Phase != Compacting {
 						phaseRow(c, r, t.ID, actions)
 					}
@@ -1536,11 +1542,15 @@ func (s *State) streamSource(c *ui.Context, key string, src string, streaming bo
 	if s.cache == nil {
 		return func() string { return src }
 	}
-	var live *ui.Signal[string]
+	var live func() string
 	if v := s.cache.stream; v != nil && !v.bound && v.text.Peek() == src {
 		v.bound = true
-		live = v.text
+		live = v.text.Get
 	}
+	return s.previewSource(c, key, src, streaming, live)
+}
+
+func (s *State) previewSource(c *ui.Context, key, src string, streaming bool, live func() string) func() string {
 	p := s.cache.previews[key]
 	if p == nil {
 		p = &streamPreview{}
@@ -1549,7 +1559,7 @@ func (s *State) streamSource(c *ui.Context, key string, src string, streaming bo
 	if !streaming {
 		p.shown, p.next = "", time.Time{}
 		if live != nil {
-			return live.Get
+			return live
 		}
 		return func() string { return src }
 	}
@@ -1578,7 +1588,7 @@ func (s *State) streamSource(c *ui.Context, key string, src string, streaming bo
 	} else {
 		output = ui.NewSignal(p.shown)
 		// Each append cancels the previous apply's timer before scheduling another.
-		ui.Watch(live.Get, func(next, _ string) { output.Set(preview(next)) })
+		ui.Watch(live, func(next, _ string) { output.Set(preview(next)) })
 	}
 	return output.Get
 }
@@ -1642,8 +1652,18 @@ func (s *State) speaker(c *ui.Context, name, role string, size float32) {
 // it still links to, and in concise display merges with, the calls beside
 // it. A run keeps its first block's key, so the blocks after it stay put.
 func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, shimmerTools, deliverLinks bool, phase Phase, actions Actions, textKeys ...string) {
-	p := theme.Of(c)
-	size := textSize(c)
+	walkBlocks(turn, blocks, textKeys, s.resolveVideo != nil, func(item blockItem) {
+		s.drawBlock(c, turn, item, continuing, shimmerTools, deliverLinks, phase, actions, nil)
+	})
+}
+
+type blockItem struct {
+	key, motionKey string
+	b              Block
+	videos, last   bool
+}
+
+func walkBlocks(turn string, blocks []Block, textKeys []string, allowVideo bool, visit func(blockItem)) {
 	for i := 0; i < len(blocks); i++ {
 		b := blocks[i]
 		key := fmt.Sprintf("%s-%d", turn, i)
@@ -1654,7 +1674,7 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 				b.Calls = append(b.Calls, blocks[i].Calls...)
 			}
 		}
-		videos := s.resolveVideo != nil && videoBlock(b)
+		videos := allowVideo && videoBlock(b)
 		if videos && i+1 < len(blocks) && videoBlock(blocks[i+1]) {
 			b.Files = slices.Clone(b.Files)
 			for i+1 < len(blocks) && videoBlock(blocks[i+1]) {
@@ -1667,90 +1687,99 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 		if b.Kind == TextBlock && len(textKeys) > 0 {
 			motionKey, textKeys = textKeys[0], textKeys[1:]
 		}
-		row := ui.Column().Key(key)
-		if s.cache == nil || s.cache.enterBlock(motionKey, b.Kind) {
-			row.Style(blockEnter)
-		}
-		row.Children(func() {
-			switch b.Kind {
-			case TextBlock:
-				if b.Label != "" {
-					s.speaker(c, b.Label, b.SpeakerRole, size)
+		visit(blockItem{key, motionKey, b, videos, last})
+	}
+}
+
+func (s *State) drawBlock(c *ui.Context, turn string, item blockItem, continuing, shimmerTools, deliverLinks bool, phase Phase, actions Actions, readText func() string) {
+	p, size := theme.Of(c), textSize(c)
+	key, motionKey, b, videos, last := item.key, item.motionKey, item.b, item.videos, item.last
+	row := ui.Column().Key(key)
+	if s.cache == nil || s.cache.enterBlock(motionKey, b.Kind) {
+		row.Style(blockEnter)
+	}
+	row.Children(func() {
+		switch b.Kind {
+		case TextBlock:
+			if b.Label != "" {
+				s.speaker(c, b.Label, b.SpeakerRole, size)
+			}
+			streaming := continuing && last && phase == Generating
+			var preview *streamPreview
+			text := func() string { return b.Text }
+			if readText != nil {
+				text = s.previewSource(c, motionKey, b.Text, streaming, readText)
+				preview = s.cache.previews[motionKey]
+			} else if continuing && last {
+				text = s.streamSource(c, motionKey, b.Text, streaming)
+				if s.cache != nil {
+					preview = s.cache.previews[motionKey]
 				}
-				streaming := continuing && last && phase == Generating
-				var preview *streamPreview
-				text := func() string { return b.Text }
-				if continuing && last {
-					text = s.streamSource(c, motionKey, b.Text, streaming)
-					if s.cache != nil {
-						preview = s.cache.previews[motionKey]
-					}
-				}
-				// A complete image may be the subject of a pending question, even
-				// after another tool moves this paragraph into the work section.
-				policy := imageEmbeds
-				if deliverLinks {
-					policy = allEmbeds
-				}
-				s.span(s.replyMarkdownStream(c, row, b.SourceTurn, text, func() bool { return streaming }, func() replyEmbeds { return policy }, preview), 0, 0, 0)
-			case ReasoningBlock:
-				if s.CompactDisplay {
+			}
+			// A complete image may be the subject of a pending question, even
+			// after another tool moves this paragraph into the work section.
+			policy := imageEmbeds
+			if deliverLinks {
+				policy = allEmbeds
+			}
+			s.span(s.replyMarkdownStream(c, row, b.SourceTurn, text, func() bool { return streaming }, func() replyEmbeds { return policy }, preview), 0, 0, 0)
+		case ReasoningBlock:
+			if s.CompactDisplay {
+				return
+			}
+			head := Call{Label: i18n.T(c, "turn_reasoning"), Icon: "bot", Running: continuing && last && phase == Thinking}
+			s.disclosure(c, "reasoning-"+key, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, true, open, sw) }, 4, 8, func() {
+				scrollBox := ui.ScrollView().Key("reasoning-scroll").Style(st.MaxHeight(160))
+				scroll := ui.NewScrollState()
+				scrollBox.TrackScroll(scroll)
+				ui.Effect(func() { kit.ScrollFadeMask(scrollBox, scroll.Y(), scroll.MaxY(), 120, 0.12) })
+				scrollBox.Children(func() {
+					ui.Text(b.Text).Style(st.FontSize(size), st.LineHeight(1.55), st.TextColor(p.MutedForeground))
+				})
+			})
+		case ToolsBlock:
+			if continuing && last && s.cache != nil && s.cache.stream != nil {
+				if run := s.cache.stream.tools; run != nil && len(b.Calls) > 0 && b.Calls[0].ID == run.first {
+					s.liveTools(c, run, shimmerTools)
 					return
 				}
-				head := Call{Label: i18n.T(c, "turn_reasoning"), Icon: "bot", Running: continuing && last && phase == Thinking}
-				s.disclosure(c, "reasoning-"+key, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, true, open, sw) }, 4, 8, func() {
-					scrollBox := ui.ScrollView().Key("reasoning-scroll").Style(st.MaxHeight(160))
-					scroll := ui.NewScrollState()
-					scrollBox.TrackScroll(scroll)
-					ui.Effect(func() { kit.ScrollFadeMask(scrollBox, scroll.Y(), scroll.MaxY(), 120, 0.12) })
-					scrollBox.Children(func() {
-						ui.Text(b.Text).Style(st.FontSize(size), st.LineHeight(1.55), st.TextColor(p.MutedForeground))
-					})
-				})
-			case ToolsBlock:
-				if continuing && last && s.cache != nil && s.cache.stream != nil {
-					if run := s.cache.stream.tools; run != nil && len(b.Calls) > 0 && b.Calls[0].ID == run.first {
-						s.liveTools(c, run, shimmerTools)
-						return
-					}
-				}
-				s.tools(c, b.Calls, shimmerTools)
-			case QuestionBlock:
-				s.question(c, b.Question)
-			case ChildrenBlock:
-				s.children(c, b.Children, actions)
-			case ProgressBlock:
-				s.steps(c, key, b.Steps, continuing)
-			case ImagesBlock:
-				s.thumbnails(c, "images", b.Images, false)
-			case FilesBlock:
-				if videos {
-					s.videoRow(c, b.Files, actions)
-				} else {
-					s.files(c, "files", b.Files, actions)
-				}
-			case SearchBlock:
-				s.grounding(c, key, b)
-			case RetryBlock:
-				s.retry(c, key, b.Retry, continuing && last && phase == AwaitingResponse)
-			case VisualBlock:
-				visual(c, "visual", b.Visual)
-			case CompactionBlock:
-				s.compaction(c, &Turn{ID: turn + "-" + b.Label, Compaction: &Compaction{State: Compacted, Summary: b.Text}})
-			case ScreenWaitBlock:
-				ui.Text(i18n.T(c, "chat_screen_wait", "owner", b.Text)).Key("screen-wait").Style(st.FontSize(kit.RowFont), st.TextColor(p.MutedForeground))
-			case LimitBlock:
-				// Label names another runtime limit; none is the output limit.
-				label := "chat_output_limit"
-				if b.Label != "" {
-					label = b.Label
-				}
-				plain(c, "limit-"+key, Call{Label: i18n.T(c, label), Icon: "triangle-alert", Warning: true})
-			case ErrorBlock:
-				s.diagnostic(c, &Diagnostic{Title: b.Label, Fields: b.Fields, Detail: b.Text, RecoveryHint: b.RecoveryHint})
 			}
-		})
-	}
+			s.tools(c, b.Calls, shimmerTools)
+		case QuestionBlock:
+			s.question(c, b.Question)
+		case ChildrenBlock:
+			s.children(c, b.Children, actions)
+		case ProgressBlock:
+			s.steps(c, key, b.Steps, continuing)
+		case ImagesBlock:
+			s.thumbnails(c, "images", b.Images, false)
+		case FilesBlock:
+			if videos {
+				s.videoRow(c, b.Files, actions)
+			} else {
+				s.files(c, "files", b.Files, actions)
+			}
+		case SearchBlock:
+			s.grounding(c, key, b)
+		case RetryBlock:
+			s.retry(c, key, b.Retry, continuing && last && phase == AwaitingResponse)
+		case VisualBlock:
+			visual(c, "visual", b.Visual)
+		case CompactionBlock:
+			s.compaction(c, &Turn{ID: turn + "-" + b.Label, Compaction: &Compaction{State: Compacted, Summary: b.Text}})
+		case ScreenWaitBlock:
+			ui.Text(i18n.T(c, "chat_screen_wait", "owner", b.Text)).Key("screen-wait").Style(st.FontSize(kit.RowFont), st.TextColor(p.MutedForeground))
+		case LimitBlock:
+			// Label names another runtime limit; none is the output limit.
+			label := "chat_output_limit"
+			if b.Label != "" {
+				label = b.Label
+			}
+			plain(c, "limit-"+key, Call{Label: i18n.T(c, label), Icon: "triangle-alert", Warning: true})
+		case ErrorBlock:
+			s.diagnostic(c, &Diagnostic{Title: b.Label, Fields: b.Fields, Detail: b.Text, RecoveryHint: b.RecoveryHint})
+		}
+	})
 }
 
 func modelPhase(ph Phase) bool {

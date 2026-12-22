@@ -15,9 +15,13 @@ func (v *mountedStream) capturePrefix(blocks []Block) bool {
 	if len(blocks) > maxProjectedItems {
 		return false
 	}
-	v.prefix = slices.Clone(blocks)
-	for i := range v.prefix {
-		b := &v.prefix[i]
+	return captureBlocks(&v.prefix, blocks, v.shape.resource)
+}
+
+func captureBlocks(dst *[]Block, blocks []Block, resource uint64) bool {
+	prefix := slices.Clone(blocks)
+	for i := range prefix {
+		b := &prefix[i]
 		if b.Question != nil {
 			q := *b.Question
 			q.Answers, q.Options = slices.Clone(q.Answers), slices.Clone(q.Options)
@@ -41,7 +45,7 @@ func (v *mountedStream) capturePrefix(blocks []Block) bool {
 		b.Calls = slices.Clone(b.Calls)
 		for j := range b.Calls {
 			call := &b.Calls[j]
-			if (call.Load != nil || call.BackgroundDetail != nil) && v.shape.resource == 0 {
+			if (call.Load != nil || call.BackgroundDetail != nil) && resource == 0 {
 				return false
 			}
 			if call.Background != nil {
@@ -89,6 +93,7 @@ func (v *mountedStream) capturePrefix(blocks []Block) bool {
 			}
 		}
 	}
+	*dst = prefix
 	return true
 }
 
@@ -96,11 +101,15 @@ func (v *mountedStream) matchesPrefix(blocks []Block) bool {
 	if v.text.Peek() != "" {
 		blocks = blocks[:len(blocks)-1]
 	}
-	if len(v.prefix) != len(blocks) {
+	return matchesBlocks(v.prefix, blocks)
+}
+
+func matchesBlocks(prefix, blocks []Block) bool {
+	if len(prefix) != len(blocks) {
 		return false
 	}
 	for i, b := range blocks {
-		p := v.prefix[i]
+		p := prefix[i]
 		if projectBlock(&b) != projectBlock(&p) || b.RecoveryHint != p.RecoveryHint || !reflect.DeepEqual(p.Question, b.Question) || !reflect.DeepEqual(p.Retry, b.Retry) || !reflect.DeepEqual(p.Visual, b.Visual) ||
 			!slices.Equal(p.Fields, b.Fields) || !slices.Equal(p.Sources, b.Sources) || !slices.Equal(p.Suggestions, b.Suggestions) ||
 			!slices.Equal(p.Steps, b.Steps) || !slices.Equal(p.Children, b.Children) || len(p.Calls) != len(b.Calls) {
