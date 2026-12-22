@@ -427,6 +427,20 @@ func (r *Runtime) canonicalHosts() []canonicalHost {
 // lookups (such as formatting offline or historical Node IDs in NodeLabel).
 func (r *Runtime) rememberedHostNames() map[protocol.NodeID]string {
 	root := r.localRuntime()
+	var data *viewmodel.Data
+	if root.App != nil {
+		data = root.App.Data
+	}
+	var peers []networkPeer
+	if root.network != nil {
+		peers = root.network.snapshot()
+	}
+	return root.collectHostNames(data, peers, true)
+}
+
+// During projection compare only live names. Read the full saved directory
+// when publishing a snapshot for historical lookups.
+func (root *Runtime) collectHostNames(data *viewmodel.Data, peers []networkPeer, includeHistory bool) map[protocol.NodeID]string {
 	names := map[protocol.NodeID]string{}
 	record := func(id protocol.NodeID, candidate string) {
 		if id == (protocol.NodeID{}) || id == root.controller.Target() {
@@ -436,7 +450,7 @@ func (r *Runtime) rememberedHostNames() map[protocol.NodeID]string {
 			names[id] = name
 		}
 	}
-	if root.Preferences != nil && root.Preferences.Data.Devices != nil {
+	if includeHistory && root.Preferences != nil && root.Preferences.Data.Devices != nil {
 		for idStr, dev := range *root.Preferences.Data.Devices {
 			if dev.Name != nil {
 				if id, ok := parseNodeIDString(idStr); ok {
@@ -445,8 +459,8 @@ func (r *Runtime) rememberedHostNames() map[protocol.NodeID]string {
 			}
 		}
 	}
-	if root.App != nil && root.App.Data != nil {
-		for _, host := range root.App.Data.Hosts {
+	if data != nil {
+		for _, host := range data.Hosts {
 			if !host.Local {
 				if id, ok := parseNodeIDString(host.ID); ok {
 					record(id, host.Name)
@@ -459,12 +473,10 @@ func (r *Runtime) rememberedHostNames() map[protocol.NodeID]string {
 			record(source.Node, source.Name)
 		}
 	}
-	if root.network != nil {
-		for _, peer := range root.network.snapshot() {
-			record(peer.address.ID, peer.rememberedName)
-			if peer.info.Name != nil {
-				record(peer.address.ID, *peer.info.Name)
-			}
+	for _, peer := range peers {
+		record(peer.address.ID, peer.rememberedName)
+		if peer.info.Name != nil {
+			record(peer.address.ID, *peer.info.Name)
 		}
 	}
 	for idStr, state := range root.hosts {
@@ -479,9 +491,12 @@ func (r *Runtime) rememberedHostNames() map[protocol.NodeID]string {
 		if state.info != nil && state.info.Name != nil {
 			record(id, *state.info.Name)
 		}
+		if alias := root.hostAlias(idStr); !includeHistory && alias != "" {
+			record(id, alias)
+		}
 	}
 	// Apply local aliases last, including hosts absent from the live directory.
-	if root.Preferences != nil && root.Preferences.Data.Devices != nil {
+	if includeHistory && root.Preferences != nil && root.Preferences.Data.Devices != nil {
 		for idStr, dev := range *root.Preferences.Data.Devices {
 			if dev.Alias != "" {
 				if id, ok := parseNodeIDString(idStr); ok {

@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"errors"
+	"maps"
 	"runtime"
 	"slices"
 	"strings"
@@ -248,8 +249,9 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 			state.update.paired = false
 		}
 	}
+	var peers []networkPeer
 	if r.network != nil {
-		peers := r.network.snapshot()
+		peers = r.network.snapshot()
 		devices := r.projectPeerDevices(peers)
 		for i, peer := range peers {
 			device := devices[i+1]
@@ -365,8 +367,14 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	}
 	key.hostPage, key.devices = r.App.Host, r.Preferences.Data.Devices
 	key.hostsLen, key.projectedHostsLen = len(r.hosts), len(d.Hosts)
+	// Periodic discovery, link telemetry and status probes can advance
+	// the network revision without changing any historical name.
+	names := r.collectHostNames(d, peers, false)
+	if key.devices != r.hostsProjection.devices || key.localNode != r.hostsProjection.localNode || !maps.Equal(names, r.projectedNames) {
+		r.projectedNames = names
+		r.hostNamesRevision++
+	}
 	r.hostsProjection = key
-	r.hostNamesRevision++
 }
 
 // hostLinkError is what the host's page says of a Link failure: the copy

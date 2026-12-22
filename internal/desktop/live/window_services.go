@@ -539,7 +539,9 @@ func (h *windowViewHost) currentEntries() []syncedNodeEntry {
 	for id, entry := range h.syncedNodes {
 		byID[id] = entry
 	}
-	remembered := maps.Clone(h.rememberedNames)
+	// syncState publishes immutable snapshots. Retain this one while
+	// resolving peer labels without copying the entire device history.
+	remembered := h.rememberedNames
 	network := h.network
 	h.mu.Unlock()
 	if locale == "" {

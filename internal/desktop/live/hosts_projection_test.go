@@ -161,3 +161,63 @@ func BenchmarkWindowHostNamesHistory(b *testing.B) {
 		})
 	}
 }
+
+func TestPeerRefreshKeepsHistoricalNames(t *testing.T) {
+	r, _, id := newHostProjectionFixture(t, 16384)
+	h := &windowViewHost{runtime: r}
+	h.syncState(true)
+	if allocs := testing.AllocsPerRun(5, func() {
+		r.network.revision++
+		r.projectUpdatedHosts(r.App.Data)
+		h.syncState(false)
+	}); allocs >= 512 {
+		t.Errorf("peer refresh scanned historical devices: %.0f allocations", allocs)
+	}
+	if allocs := testing.AllocsPerRun(5, func() { h.currentEntries() }); allocs >= 32 {
+		t.Errorf("listing active entries scanned historical devices: %.0f allocations", allocs)
+	}
+	peer := r.network.peers[id]
+	peer.online = true
+	r.network.revision++
+	r.projectUpdatedHosts(r.App.Data)
+	h.syncState(false)
+	if !r.App.Settings.Devices[1].Online || h.nodeLabel(id) != "build" {
+		t.Fatal("connection update lost the current device or label")
+	}
+	peer.info.Name = new("another host")
+	r.network.revision++
+	r.projectUpdatedHosts(r.App.Data)
+	h.syncState(false)
+	if h.nodeLabel(id) != "another host" || h.rememberedNames[id] != "another host" {
+		t.Fatal("host rename did not reach the window")
+	}
+	if !r.renameHost(id.String(), "Build alias") {
+		t.Fatal("could not set a live alias")
+	}
+	h.syncState(false)
+	if h.rememberedNames[id] != "Build alias" {
+		t.Fatal("cached names did not receive the local alias")
+	}
+}
+
+func BenchmarkPeerRefreshHistory(b *testing.B) {
+	for _, history := range []int{0, 16384} {
+		r, _, _ := newHostProjectionFixture(b, history)
+		h := &windowViewHost{runtime: r}
+		h.syncState(true)
+		b.Run(fmt.Sprintf("refresh/%d", history), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				r.network.revision++
+				r.projectUpdatedHosts(r.App.Data)
+				h.syncState(false)
+			}
+		})
+		b.Run(fmt.Sprintf("entries/%d", history), func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				h.currentEntries()
+			}
+		})
+	}
+}
