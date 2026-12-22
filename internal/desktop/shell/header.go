@@ -102,11 +102,21 @@ func (a *App) header(c *ui.Context, f frame) {
 					page     Page
 					project  *panel.Project
 					resource ResourceTarget
+					spacer   bool
 				}
 				strip := ui.NewMemo(func() owner {
 					a.Observe()
 					if a.documentPage() {
-						return owner{a.Page, a.project(), a.ResourceTarget()}
+						return owner{page: a.Page, project: a.project(), resource: a.ResourceTarget()}
+					}
+					// The settings title binds to the current section. A
+					// reserved header spacer has no content to republish.
+					slots := a.workspaceSlots()
+					if slots.Tabs == nil && (slots.HideHeader || slots.ConversationHeader) {
+						return owner{page: a.Page, spacer: true}
+					}
+					if a.Page == SettingsPage && slots.Tabs == nil && slots.Close == nil {
+						return owner{page: SettingsPage}
 					}
 					return owner{}
 				})
@@ -202,7 +212,7 @@ func (a *App) pageTabs(c *ui.Context, pr *panel.Project) {
 				}
 				slots.Tabs(c)
 			} else if a.Page == SettingsPage {
-				ui.Text(settings.Title(c, a.Settings)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
+				ui.Text(func() string { return settings.Title(c, a.Settings) }).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.MinWidth(0))
 			} else {
 				ui.Row().Key("title").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(HeaderHeight), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() { a.trail(c) })
 			}
@@ -488,6 +498,9 @@ func (a *App) mainHeader(c *ui.Context) {
 	key := ui.NewMemo(func() actions {
 		a.Observe()
 		slots := a.workspaceSlots()
+		if slots.HideHeader || (a.Page != ConversationPage && !slots.ConversationHeader) {
+			return actions{hidden: true}
+		}
 		if !a.standsAlone() || slots.Title != nil || slots.Header != nil || slots.Close != nil {
 			return actions{}
 		}

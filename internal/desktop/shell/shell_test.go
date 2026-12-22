@@ -1012,3 +1012,36 @@ func TestComposerQueueReferencesEscape(t *testing.T) {
 		t.Error("Escape with the picker closed does not stop the reply")
 	}
 }
+
+func TestSettingsHeaderRetainsTitleOnPublication(t *testing.T) {
+	a, tt := newFastTester(t)
+	a.Navigate(SettingsPage)
+	still(tt)
+	defer uitest.CheckSignals(t, tt)
+	before := len(tt.Remakes())
+	for range 8 {
+		a.Settings.Refresh()
+		a.Notify()
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && r.Made > 0 && strings.Contains(r.At, "/shell/header.go:") {
+			t.Errorf("unchanged settings header remade %d nodes: %s", r.Made, r.At)
+			break
+		}
+	}
+	for _, section := range []settings.Section{settings.Shortcuts, settings.General} {
+		a.Settings.Open(section)
+		tt.Frame()
+		name := i18n.In("en", string(section))
+		found := false
+		for _, item := range tt.AccessAll() {
+			if item.Name == name && item.Bounds.Y < HeaderHeight && item.Role == ui.RoleText {
+				found = true
+			}
+		}
+		if !found {
+			t.Fatalf("header lost title %q", name)
+		}
+	}
+}
