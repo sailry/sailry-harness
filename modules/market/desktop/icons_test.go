@@ -147,7 +147,7 @@ func TestDeclaredPackageIcons(t *testing.T) {
 			subject = &m.MarketPlugins[i]
 		}
 	}
-	installed := installedPackage(s.MarketScope(), subject.ID)
+	installed := installedPackages(s.MarketScope())[installName(subject)]
 	if subject.Icon != "phosphor:folder" || installed == nil {
 		t.Fatalf("the glyph fixture declares %q, installed %v", subject.Icon, installed != nil)
 	}

@@ -553,8 +553,8 @@ func TestMarketBannerAboveToolbar(t *testing.T) {
 	if !found || !ok || title.Y+title.H >= field.Bounds.Y {
 		t.Fatalf("expected banner above search: %v, %v", title, field.Bounds)
 	}
-	if r.width < 4*marketCardWidth+3*marketGap {
-		t.Fatalf("no room for four cards on a wide screen: %v", r.width)
+	if width := ui.Untrack(r.availableWidth); width < 4*marketCardWidth+3*marketGap {
+		t.Fatalf("no room for four cards on a wide screen: %v", width)
 	}
 	s.MarketQuery = "jira"
 	s.Refresh()
