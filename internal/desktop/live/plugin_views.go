@@ -245,6 +245,7 @@ func (r *Runtime) initPluginViews() {
 	r.App.Hooks.SelectPlugin = r.selectPluginView
 	r.App.Hooks.PluginPage = r.renderPluginPage
 	r.App.Hooks.PluginHeader = r.renderPluginHeader
+	r.App.Hooks.PluginHeaderKey = r.pluginHeaderKey
 	r.App.Hooks.DemoChanged = r.demoChanged
 }
 

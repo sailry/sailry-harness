@@ -145,30 +145,45 @@ func validPluginHeaderMenu(items []pluginHeaderMenuItem) bool {
 	return true
 }
 
-func (r *Runtime) activePluginHeader() (*pluginMountedView, pluginHeaderContent) {
+func (r *Runtime) pluginHeaderMount() *pluginMountedView {
 	root := r.localRuntime()
 	if root.pluginViews == nil {
-		return nil, pluginHeaderContent{}
+		return nil
 	}
 	var key pluginMountKey
 	switch root.App.Page {
 	case shell.PluginPage:
 		entry, exists := root.pluginViews.navigation[root.App.PluginFeature()]
 		if !exists {
-			return nil, pluginHeaderContent{}
+			return nil
 		}
 		key = pluginMountKey{scope: pluginScopeIdentity(entry.owner.controller.Target(), entry.scope), role: "navigation", name: entry.scope.Package.Name}
 	case shell.SettingsPage:
 		entry, exists := root.pluginViews.settings[root.App.Settings.Section]
 		if !exists || !root.pluginSettingsTargetCurrent(entry) {
-			return nil, pluginHeaderContent{}
+			return nil
 		}
 		key = pluginMountKey{scope: pluginScopeIdentity(entry.owner.controller.Target(), entry.scope), role: "settings", name: entry.scope.Package.Name}
 	default:
-		return nil, pluginHeaderContent{}
+		return nil
 	}
 	mounted := root.pluginViews.mounts[key]
 	if mounted == nil || mounted.host == nil || mounted.mounted == nil || !root.pluginViewCurrent(mounted) {
+		return nil
+	}
+	return mounted
+}
+
+func (r *Runtime) pluginHeaderKey() shell.PluginHeaderKey {
+	if mounted := r.pluginHeaderMount(); mounted != nil && mounted.headerBody != "" {
+		return shell.PluginHeaderKey{Generation: mounted.generation, Body: mounted.headerBody, Disconnected: mounted.disconnected}
+	}
+	return shell.PluginHeaderKey{}
+}
+
+func (r *Runtime) activePluginHeader() (*pluginMountedView, pluginHeaderContent) {
+	mounted := r.pluginHeaderMount()
+	if mounted == nil {
 		return nil, pluginHeaderContent{}
 	}
 	native := mounted.host.Native()

@@ -103,7 +103,9 @@ func (a *App) header(c *ui.Context, f frame) {
 					project                     *panel.Project
 					resource                    ResourceTarget
 					spacer                      bool
-					key, featureLabel           string
+					key, host, featureLabel     string
+					plugin                      PluginHeaderKey
+					projectMenu, offline        bool
 					tabs, title, header         bool
 					close, hidden, conversation bool
 				}
@@ -130,16 +132,34 @@ func (a *App) header(c *ui.Context, f frame) {
 					if a.Page == SettingsPage && slots.Tabs == nil && slots.Close == nil {
 						return owner{page: SettingsPage}
 					}
-					// A native feature without contributed controls displays
-					// just its localized name. Custom slots still own their
-					// callbacks and follow the snapshot path below.
-					if slots.Tabs == nil && slots.Title == nil && slots.Header == nil && slots.Close == nil && a.Page != HostPage && a.Page != ProjectPage && a.Page != PluginPage && a.nativePage(a.Page) != nil {
+					// Unbound extensions may capture fresh callbacks on any
+					// notification. Built-in strips only depend on their owner.
+					if slots.Tabs != nil || slots.Title != nil || slots.Header != nil || slots.Close != nil || !a.boundPluginHeader() {
+						return owner{}
+					}
+					o := owner{page: a.Page}
+					switch a.Page {
+					case HostPage:
+						o.host = a.Host
+					case ProjectPage:
+						if p := a.overviewProject(); p != nil {
+							o.host, o.key, o.projectMenu, o.offline = p.Host, p.ID, true, p.Offline
+						}
+					default:
 						if id := a.feature(); id != "" {
 							f, _ := a.lookupFeature(id)
-							return owner{page: a.Page, featureLabel: f.Label}
+							o.key, o.featureLabel = id, f.Label
+						} else if pane := a.workspacePane(a.panes.Active.Kind); pane != nil {
+							if pane.HeaderTitle != nil {
+								return owner{}
+							}
+							o.host, o.key = string(pane.Kind), a.panes.Active.ID
+						}
+						if a.Page == PluginPage && a.Hooks.PluginHeaderKey != nil {
+							o.plugin = a.Hooks.PluginHeaderKey()
 						}
 					}
-					return owner{}
+					return o
 				})
 				ui.Dynamic(func() {
 					o := strip.Get()
@@ -205,6 +225,10 @@ func (a *App) headerShortcut(c *ui.Context, row ui.Element, target *ui.Element, 
 		close(c)
 		a.Notify()
 	})
+}
+
+func (a *App) boundPluginHeader() bool {
+	return a.Hooks.PluginHeaderKey != nil || a.Hooks.PluginHeader == nil && a.Hooks.PluginTitle == nil
 }
 
 func (a *App) documentPage() bool {
@@ -495,11 +519,20 @@ func (a *App) mainHeader(c *ui.Context) {
 		if a.Page != ConversationPage && slots.HeaderKey != "" && slots.Close == nil && slots.Title != nil && slots.Header != nil {
 			return actions{page: a.Page, owner: slots.HeaderKey}
 		}
-		if !a.standsAlone() || slots.Title != nil || slots.Header != nil || slots.Close != nil {
+		if a.Page != ConversationPage || slots.Title != nil || slots.Header != nil || slots.Close != nil {
 			return actions{}
 		}
+		if pane := a.workspacePane(a.panes.Active.Kind); pane != nil {
+			if pane.HeaderTitle != nil || pane.HeaderActions != nil || !a.boundPluginHeader() {
+				return actions{}
+			}
+			return actions{page: a.Page, node: string(pane.Kind), id: a.panes.Active.ID}
+		}
 		cv := a.SelectedConversation()
-		if cv == nil {
+		if cv == nil && a.boundPluginHeader() {
+			return actions{page: a.Page}
+		}
+		if cv == nil || !a.standsAlone() {
 			return actions{}
 		}
 		var state sessionHeader
@@ -519,7 +552,7 @@ func (a *App) mainHeader(c *ui.Context) {
 		if state.hidden {
 			return
 		}
-		if !state.standard && state.owner == "" {
+		if !state.standard && state.page == "" {
 			a.Observe()
 		}
 		a.mainHeaderContent(c, state.standard)
@@ -542,27 +575,7 @@ func (a *App) mainHeaderContent(c *ui.Context, standard bool) {
 	}
 	row.Children(func() {
 		ui.Row().Key("title").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(mainHeaderHeight), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
-			if !standard {
-				a.trail(c)
-				return
-			}
-			type heading struct{ title, project, name string }
-			label := ui.NewMemo(func() heading {
-				a.Observe()
-				if a.sessionHeader != nil {
-					a.sessionHeader.Get()
-				}
-				cv := a.SelectedConversation()
-				if cv == nil {
-					return heading{}
-				}
-				h := heading{title: sidebar.Title(c, cv)}
-				if p := a.Data.ProjectHolding(cv); p != nil {
-					h.project, h.name = p.ID, p.Name
-				}
-				return h
-			})
-			ui.Dynamic(func() { label.Get(); a.trail(c) })
+			a.trail(c)
 		})
 		a.headerActions(c, slots)
 	})
@@ -589,7 +602,11 @@ func (a *App) headerActions(c *ui.Context, slots WorkspaceSlots) {
 			kit.MenuButton(c, "project-more", func(b ui.Element) {
 				b.Key("more")
 				kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", HeaderButton, false)
-			}, func(m *kit.Menu) { a.Sidebar.ProjectActions(c, m, project) }, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
+			}, func(m *kit.Menu) {
+				if current := a.overviewProject(); current != nil {
+					a.Sidebar.ProjectActions(c, m, current)
+				}
+			}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
 		}
 
 	}
@@ -630,35 +647,41 @@ func (a *App) hasDetails() bool {
 
 // panelHeader renders the title supplied by pages with a dedicated details view.
 func (a *App) panelHeader(c *ui.Context) {
-	// The panel already owns page and resource changes. A native slot binds
-	// its own content, so a terminal tick must not replace its picker or input.
-	if a.Page == a.nativeWorkspacePage && !a.extensionDetails() {
-		type heading struct {
-			workspace, label string
-			visible          bool
-		}
-		identity := ui.NewMemo(func() heading {
-			a.Observe()
-			slots := a.workspaceSlots()
-			return heading{slots.PreferenceKey, slots.DetailsLabel, slots.DetailsHeader != nil}
-		})
-		ui.Dynamic(func() { identity.Get(); a.panelHeaderContent(c) })
-		return
+	type heading struct {
+		workspace, label, title string
+		custom, snapshot        bool
 	}
-	ui.Dynamic(func() { a.Observe(); a.panelHeaderContent(c) })
+	identity := ui.NewMemo(func() heading {
+		a.Observe()
+		switch {
+		case a.extensionDetails():
+			return heading{title: settings.DetailsTitle(c, a.Settings)}
+		case a.Page == HostPage && a.hasDeviceMonitor():
+			return heading{title: i18n.T(c, "metrics_title")}
+		default:
+			slots := a.workspaceSlots()
+			if slots.DetailsHeader == nil {
+				return heading{}
+			}
+			// Native slots bind their own contents. A plugin can publish
+			// a new drawing callback without changing its visible label.
+			return heading{workspace: slots.PreferenceKey, label: slots.DetailsLabel, custom: true, snapshot: a.Page != a.nativeWorkspacePage}
+		}
+	})
+	ui.Dynamic(func() {
+		h := identity.Get()
+		if h.snapshot {
+			a.Observe()
+		}
+		var draw func(*ui.Context)
+		if h.custom {
+			draw = a.workspaceSlots().DetailsHeader
+		}
+		a.panelHeaderContent(c, h.title, draw)
+	})
 }
 
-func (a *App) panelHeaderContent(c *ui.Context) {
-	var title string
-	var draw func(*ui.Context)
-	switch {
-	case a.extensionDetails():
-		title = settings.DetailsTitle(c, a.Settings)
-	case a.Page == HostPage && a.hasDeviceMonitor():
-		title = i18n.T(c, "metrics_title")
-	default:
-		draw = a.workspaceSlots().DetailsHeader
-	}
+func (a *App) panelHeaderContent(c *ui.Context, title string, draw func(*ui.Context)) {
 	if title == "" && draw == nil {
 		return
 	}
@@ -691,16 +714,21 @@ func (a *App) trail(c *ui.Context) {
 		return
 	}
 	if a.Page == HostPage {
-		h, _ := a.hostPage()
-		ui.Text(a.hostName(c, h.Name)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(p.Foreground))
+		ui.Text(func() string {
+			a.Observe()
+			h, _ := a.hostPage()
+			return a.hostName(c, h.Name)
+		}).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(p.Foreground))
 		return
 	}
 	if a.Page == ProjectPage {
-		label := i18n.T(c, "workspace_project")
-		if project := a.overviewProject(); project != nil {
-			label = project.Name
-		}
-		ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(p.Foreground))
+		ui.Text(func() string {
+			a.Observe()
+			if project := a.overviewProject(); project != nil {
+				return project.Name
+			}
+			return i18n.T(c, "workspace_project")
+		}).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(p.Foreground))
 		return
 	}
 	if id := a.feature(); a.Page != ConversationPage && id != "" {
@@ -714,27 +742,48 @@ func (a *App) trail(c *ui.Context) {
 			pane.HeaderTitle(a, c, t.ID)
 			return
 		}
-		ui.Text(a.paneTitle(c, t)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
+		ui.Text(func() string { a.Observe(); return a.paneTitle(c, t) }).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Foreground))
 		return
 	}
-	cv := a.SelectedConversation()
-	if cv == nil {
-		ui.Text(cmp.Or(a.Settings.DisplayProductName(c.Locale()), i18n.T(c, "app"))).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.Foreground))
-		return
+	// Both the main card and an untitled workspace can show the
+	// selected session. Keep the breadcrumb independent of the actions.
+	type heading struct {
+		title, project, name string
+		selected             bool
 	}
-	pr := a.Data.ProjectHolding(cv)
-	if pr == nil {
-		ui.Text(sidebar.Title(c, cv)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(p.Foreground))
-		return
-	}
-	items := []string{pr.Name, sidebar.Title(c, cv)}
-	ui.Breadcrumbs(items, func(index int) {
-		if index == 0 {
-			a.NavOpen = true
-			a.Sidebar.Reveal(pr.ID)
-			a.Notify()
+	label := ui.NewMemo(func() heading {
+		a.Observe()
+		if a.sessionHeader != nil {
+			a.sessionHeader.Get()
 		}
-	}).Key("trail").Label(i18n.T(c, "projects")).Style(style.Shrink(1), style.MinWidth(0), style.FontSize(kit.RowFont))
+		cv := a.SelectedConversation()
+		if cv == nil {
+			return heading{}
+		}
+		h := heading{selected: true, title: sidebar.Title(c, cv)}
+		if pr := a.Data.ProjectHolding(cv); pr != nil {
+			h.project, h.name = pr.ID, pr.Name
+		}
+		return h
+	})
+	ui.Dynamic(func() {
+		h := label.Get()
+		if !h.selected {
+			ui.Text(func() string { a.Observe(); return cmp.Or(a.Settings.DisplayProductName(c.Locale()), i18n.T(c, "app")) }).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.Foreground))
+			return
+		}
+		if h.project == "" {
+			ui.Text(h.title).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(1), style.TextColor(p.Foreground))
+			return
+		}
+		ui.Breadcrumbs([]string{h.name, h.title}, func(index int) {
+			if index == 0 {
+				a.NavOpen = true
+				a.Sidebar.Reveal(h.project)
+				a.Notify()
+			}
+		}).Key("trail").Label(i18n.T(c, "projects")).Style(style.Shrink(1), style.MinWidth(0), style.FontSize(kit.RowFont))
+	})
 }
 
 // dividerHeight is the height of the band's two short dividers, over the

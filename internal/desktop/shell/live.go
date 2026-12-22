@@ -15,6 +15,14 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
+// PluginHeaderKey identifies a plugin title snapshot. The action slot
+// observes its own updates while this title stays mounted.
+type PluginHeaderKey struct {
+	Generation   uint64
+	Body         string
+	Disconnected bool
+}
+
 // Hooks keeps I/O and thread scheduling in the live controller.
 type Hooks struct {
 	HostActions       func(string) host.Actions
@@ -49,6 +57,7 @@ type Hooks struct {
 	PluginPage       func(*ui.Context, string)
 	PluginHeader     func(*ui.Context)
 	PluginTitle      func(*ui.Context) bool
+	PluginHeaderKey  func() PluginHeaderKey
 	PluginOverlays   func(*ui.Context)
 	// Overview is a conversation's session overview for the header's button.
 	Overview func(*ui.Context, *viewmodel.Conversation) *composer.Overview
