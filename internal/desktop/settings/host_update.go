@@ -14,8 +14,8 @@ import (
 )
 
 type hostUpdateConfirmation struct {
-	name, versions string
-	expected       HostUpdateRow
+	title, message, cancel, action string
+	expected                       HostUpdateRow
 }
 
 func (m *Model) hostUpdate(d viewmodel.Device) HostUpdateRow {
@@ -73,27 +73,39 @@ func (r HostUpdateRow) canCheck() bool {
 
 // CheckHostsButton belongs in the executors group header, not the phone group.
 func (m *Model) CheckHostsButton(c *ui.Context) {
-	ui.Dynamic(func() { m.observe(); m.checkHostsButton(c) })
-}
-func (m *Model) checkHostsButton(c *ui.Context) {
-	a := m.ConnectionActions
-	if a == nil || a.CheckHosts == nil || a.HostUpdate == nil {
-		return
-	}
-	var enabled, checking bool
-	for _, d := range m.Devices {
-		r := m.hostUpdate(d)
-		enabled = enabled || r.canCheck()
-		checking = checking || r.Phase == "checking"
-	}
-	label := i18n.T(c, "host_update_check_all")
-	if checking {
-		b := kit.BusyAction(c, label).Key("check-hosts").Style(style.Size(32, 32))
-		kit.Tooltip(c, b, i18n.T(c, "live_update_checking"))
-		return
-	}
-	b := ui.ButtonBase().Key("check-hosts").Disabled(!enabled)
-	kit.IconLook(c, b, icons.Reload, label, "", 32, false).OnClick(a.CheckHosts)
+	type availability struct{ visible, enabled, checking bool }
+	state := ui.NewMemo(func() availability {
+		m.observe()
+		a := m.ConnectionActions
+		if a == nil || a.CheckHosts == nil || a.HostUpdate == nil {
+			return availability{}
+		}
+		v := availability{visible: true}
+		for _, d := range m.Devices {
+			r := m.hostUpdate(d)
+			v.enabled = v.enabled || r.canCheck()
+			v.checking = v.checking || r.Phase == "checking"
+		}
+		return v
+	})
+	ui.Dynamic(func() {
+		v := state.Get()
+		if !v.visible {
+			return
+		}
+		label := i18n.T(c, "host_update_check_all")
+		if v.checking {
+			b := kit.BusyAction(c, label).Key("check-hosts").Style(style.Size(32, 32))
+			kit.Tooltip(c, b, i18n.T(c, "live_update_checking"))
+			return
+		}
+		b := ui.ButtonBase().Key("check-hosts").Disabled(!v.enabled)
+		kit.IconLook(c, b, icons.Reload, label, "", 32, false).OnClick(func() {
+			if a := m.ConnectionActions; a != nil && a.CheckHosts != nil {
+				a.CheckHosts()
+			}
+		})
+	})
 }
 
 // HostUpdateButton is a sibling of the device menu, outside the details trigger.
@@ -101,15 +113,26 @@ func (m *Model) HostUpdateButton(c *ui.Context, d viewmodel.Device) {
 	var until time.Time
 	pending := ui.NewSignal(hostUpdateConfirmation{})
 	expired := ui.NewSignal(false)
-	ui.Dynamic(func() { m.observe(); expired.Get(); m.hostButton(c, d, &until, expired, pending) })
+	type display struct {
+		row       HostUpdateRow
+		available bool
+	}
+	state := ui.NewMemo(func() display {
+		m.observe()
+		return display{m.hostUpdate(d), m.ConnectionActions != nil && m.ConnectionActions.RunHostUpdate != nil}
+	})
+	ui.Dynamic(func() {
+		v := state.Get()
+		expired.Get()
+		m.hostButton(c, d, v.row, v.available, &until, expired, pending)
+	})
 	ui.DynamicOn(pending.Get, func(prompt hostUpdateConfirmation) {
 		if prompt.expected.Phase != "" {
 			m.confirmHostUpdate(c, d.ID, prompt, pending)
 		}
 	})
 }
-func (m *Model) hostButton(c *ui.Context, d viewmodel.Device, until *time.Time, expired *ui.Signal[bool], pending *ui.Signal[hostUpdateConfirmation]) {
-	r := m.hostUpdate(d)
+func (m *Model) hostButton(c *ui.Context, d viewmodel.Device, r HostUpdateRow, available bool, until *time.Time, expired *ui.Signal[bool], pending *ui.Signal[hostUpdateConfirmation]) {
 	if r.Phase == "" {
 		return
 	}
@@ -161,7 +184,7 @@ func (m *Model) hostButton(c *ui.Context, d viewmodel.Device, until *time.Time, 
 	default:
 		action = "live_update_unavailable"
 	}
-	disabled := (!r.canCheck() && r.Phase != "waiting") || m.ConnectionActions.RunHostUpdate == nil
+	disabled := (!r.canCheck() && r.Phase != "waiting") || !available
 	if disabled && !progress {
 		ink = p.MutedForeground
 		action = "live_update_unavailable"
@@ -200,7 +223,15 @@ func (m *Model) hostButton(c *ui.Context, d viewmodel.Device, until *time.Time, 
 				return
 			}
 			if r.Phase == "available" || r.Phase == "retry" {
-				pending.Set(hostUpdateConfirmation{name: name, versions: shown.versions(c), expected: r})
+				message := "host_update_confirm"
+				if r.Busy {
+					message = "host_update_confirm_busy"
+				}
+				pending.Set(hostUpdateConfirmation{
+					title:   i18n.T(c, "host_update") + " — " + name,
+					message: shown.versions(c) + "\n" + i18n.T(c, message),
+					cancel:  i18n.T(c, "settings_cancel"), action: i18n.T(c, r.updateAction()), expected: r,
+				})
 				return
 			}
 			m.runHostUpdate(c, d.ID, r)
@@ -231,14 +262,10 @@ func (m *Model) runHostUpdate(c *ui.Context, id string, expected HostUpdateRow) 
 // Keep the original prompt stable until the user answers, then revalidate it.
 func (m *Model) confirmHostUpdate(c *ui.Context, id string, pending hostUpdateConfirmation, request *ui.Signal[hostUpdateConfirmation]) {
 	r := pending.expected
-	message := "host_update_confirm"
-	if r.Busy {
-		message = "host_update_confirm_busy"
-	}
-	kit.AlertDialog(c, ui.NewSignal(true), i18n.T(c, "host_update")+" — "+pending.name, pending.versions+"\n"+i18n.T(c, message), func(answer int) {
+	kit.AlertDialog(c, ui.NewSignal(true), pending.title, pending.message, func(answer int) {
 		request.Set(hostUpdateConfirmation{})
 		if answer == 1 {
 			m.runHostUpdate(c, id, r)
 		}
-	}, i18n.T(c, "settings_cancel"), i18n.T(c, r.updateAction()))
+	}, pending.cancel, pending.action)
 }

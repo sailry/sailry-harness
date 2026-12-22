@@ -112,13 +112,14 @@ func backup(c *ui.Context, m *Model) {
 	d := &m.backups
 	t := func(k string) string { return i18n.T(c, k) }
 	type availability struct {
+		node        string
 		status      string
 		unavailable bool
 	}
 	scope := ui.NewMemo(func() availability {
 		m.observe()
 		if a := m.BackupActions; a != nil {
-			return availability{a.Status, a.ArchiveUnavailable}
+			return availability{m.managedNodeID(), a.Status, a.ArchiveUnavailable}
 		}
 		return availability{}
 	})

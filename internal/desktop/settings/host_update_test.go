@@ -48,6 +48,7 @@ func newHostUpdateFixture(t *testing.T, row HostUpdateRow) *hostUpdateFixture {
 	}
 	f.view = ui.NewTester(func() {
 		c := ui.Current()
+		i18n.Bind(c, nil)
 		theme.Apply(c, "", theme.Light)
 		kit.BindConfirmations(c, func(prompt kit.Confirmation, answer func(int)) {
 			f.prompts++
@@ -61,6 +62,7 @@ func newHostUpdateFixture(t *testing.T, row HostUpdateRow) *hostUpdateFixture {
 			}
 		})
 	}, 720, 500)
+	t.Cleanup(f.view.Close)
 	f.view.SetLocale("en")
 	f.view.Frame()
 	return f
@@ -193,5 +195,20 @@ func TestHostUpdateStatusAndCheckAll(t *testing.T) {
 		if !strings.Contains(b.Description, i18n.In("en", key)) || strings.Contains(b.Description, key) {
 			t.Fatalf("%s: %s", key, b.Description)
 		}
+	}
+}
+
+func TestHostUpdatePressSurvivesUnrelatedDelivery(t *testing.T) {
+	f := newHostUpdateFixture(t, HostUpdateRow{Phase: "available", Target: "2.0"})
+	b := findButton(t, f.view, i18n.In("en", f.row.updateAction()))
+	point := b.Bounds.Center()
+	f.view.Press(point, 0)
+	f.view.Frame()
+	f.model.Refresh()
+	f.view.Frame()
+	f.view.Release(point)
+	f.view.Frame()
+	if f.prompts != 1 || f.calls != 0 || len(f.view.Untracked()) != 0 {
+		t.Fatalf("prompt count %d, updates %d, untracked %v", f.prompts, f.calls, f.view.Untracked())
 	}
 }

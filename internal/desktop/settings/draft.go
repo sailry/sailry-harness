@@ -25,25 +25,27 @@ func DraftDialog(c *ui.Context, key any, open *bool, title string, fields []Draf
 	if !*open {
 		return
 	}
-	t := i18n.T(c, title)
+	t := func() string { return i18n.T(c, title) }
 	shown := bind(open)
 	kit.Dialog(c, shown, func(panel ui.Element) {
 		panel.Key(key).Style(style.Width(func() float32 { return DialogWidth(c, 560) })).Label(t)
-		kit.DialogHeader(c, t)
-		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
-			for _, f := range fields {
-				label := i18n.T(c, f.Label)
-				kit.Field(c, f.Label, label, "", func() {
-					textInput(f.Value).Password(f.Secret).Key("input").Label(label).Placeholder(i18n.T(c, f.Hint)).Style(style.Width(style.Fill))
-				})
-			}
-		})
-		DialogFooter(c, i18n.T(c, "settings_save"), func() { shown.Set(false) }, func() {
-			if problem := save(); problem != "" {
-				kit.Toast(c, kit.Failed, i18n.T(c, problem))
-				return
-			}
-			shown.Set(false)
+		ui.Dynamic(func() {
+			kit.DialogHeader(c, t())
+			kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
+				for _, f := range fields {
+					label := i18n.T(c, f.Label)
+					kit.Field(c, f.Label, label, "", func() {
+						textInput(f.Value).Password(f.Secret).Key("input").Label(label).Placeholder(i18n.T(c, f.Hint)).Style(style.Width(style.Fill))
+					})
+				}
+			})
+			DialogFooter(c, i18n.T(c, "settings_save"), func() { shown.Set(false) }, func() {
+				if problem := save(); problem != "" {
+					kit.Toast(c, kit.Failed, i18n.T(c, problem))
+					return
+				}
+				shown.Set(false)
+			})
 		})
 	})
 }

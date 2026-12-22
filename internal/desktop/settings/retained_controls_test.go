@@ -96,3 +96,22 @@ func TestGeneralIgnoresUnrelatedModelUpdates(t *testing.T) {
 		t.Fatal("diagnostics button missed its busy state")
 	}
 }
+
+func TestBackupScheduleFollowsManagedNode(t *testing.T) {
+	var target string
+	a := &BackupActions{ScheduleChanged: func(bool) { target = "first" }}
+	m := &Model{Live: true, ManagedNode: "first", BackupActions: a}
+	tt := backupArchiveTester(m, nil)
+	defer tt.Close()
+	m.ManagedNode = "second"
+	a.ScheduleChanged = func(bool) { target = "second" }
+	m.Refresh()
+	tt.Frame()
+	if err := tt.Click(i18n.In("en", "backup_schedule_enabled")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if target != "second" {
+		t.Fatalf("changed schedule of %q", target)
+	}
+}
