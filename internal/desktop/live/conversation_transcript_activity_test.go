@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -211,10 +212,19 @@ func TestTranscriptDelegationBatchesReplayInPlace(t *testing.T) {
 	tester, notify := transcriptActivityTester(t, &turns, "zh-CN")
 	show := func() {
 		t.Helper()
+		before := len(tester.Remakes())
+		active := len(turns) != 0 && turns[0].Reply.Status == conversation.Running
 		turns, _, _, _ = Conversation(client.ConversationState{Connected: true, Snapshot: *p.Snapshot()}, "zh-CN")
 		notify()
 		tester.Frame()
 		tester.Frame()
+		if active && turns[0].Reply.Status == conversation.Running {
+			for _, rec := range tester.Remakes()[before:] {
+				if rec.Remade() && strings.Contains(rec.At, "/conversation/transcript_list.go:") {
+					t.Errorf("delegation update replaced the parent row: %+v", rec)
+				}
+			}
+		}
 	}
 	order := func(labels ...string) {
 		t.Helper()

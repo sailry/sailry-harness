@@ -328,25 +328,26 @@ type publishedRow struct {
 func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *publishedRow) *publishedRow {
 	host, ok := m.actions.(publishedTranscript)
 	s := m.session
-	if !ok || i < 0 || m.slot != m.id || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil ||
-		s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff || !reflect.ValueOf(host).Comparable() {
+	if i < 0 || m.slot != m.id || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil ||
+		s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff || !reflect.ValueOf(m.actions).Comparable() {
 		return nil
 	}
 	t := &m.turns[i]
-	gen := host.TranscriptGeneration()
-	if gen == 0 {
+	key := m.presentation(i)
+	key.target = m.actions
+	if ok {
+		key.generation, key.catalog = host.TranscriptGeneration(), host.TranscriptPageRevision()
+		if key.generation == 0 || key.catalog == 0 {
+			return nil
+		}
+		key.resources = host.TranscriptResourceRevision()
+	} else if !m.dataReply(t) {
 		return nil
 	}
-	key := m.presentation(i)
 	// Each delivery may allocate a fresh editor description. The field owns
 	// its draft until the host changes the edit or its submission state.
 	if t.Editing != nil {
 		key.editing, key.edit = true, *t.Editing
-	}
-	key.target, key.generation, key.resources = m.actions, gen, host.TranscriptResourceRevision()
-	key.catalog = host.TranscriptPageRevision()
-	if key.catalog == 0 {
-		return nil
 	}
 	// The outer row owns the input, selection and session chrome. The
 	// individual blocks below subscribe to the live reply separately.

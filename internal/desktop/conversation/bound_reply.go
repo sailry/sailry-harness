@@ -18,6 +18,41 @@ type replyBinding struct {
 	cache *turnCache
 }
 
+// A direct projection can replay tool and child batches without a feed
+// revision. Only bind self-contained work: an opaque resource or loader
+// may change its target without changing any displayed text.
+func (m *sessionMount) dataReply(t *Turn) bool {
+	s, r := m.session, &t.Reply
+	if _, versioned := m.actions.(interface{ TranscriptGeneration() uint64 }); versioned ||
+		(r.Status != Running && r.Status != Stopping) || t.Compaction != nil || t.Arriving || t.InputOnly || t.Delivery != NoDelivery ||
+		len(t.Images)+len(t.Files)+len(t.Segments)+len(r.Citations) != 0 || s.Embed != nil || s.ResolveImage != nil || s.ResolveVideo != nil ||
+		len(s.MarkdownBlocks) != 0 || len(m.state.MarkdownBlocks) != 0 {
+		return false
+	}
+	work := false
+	for i := range r.Blocks {
+		b := &r.Blocks[i]
+		switch b.Kind {
+		case ChildrenBlock, ToolsBlock:
+			work = true
+			for j := range b.Calls {
+				call := &b.Calls[j]
+				if call.Load != nil || call.BackgroundDetail != nil || call.Output != nil && (call.Output.Copy != nil || call.Output.AttachCards != nil) {
+					return false
+				}
+			}
+		case TextBlock:
+			if !inlineReply(b.Text) {
+				return false
+			}
+		case ReasoningBlock, ProgressBlock:
+		default:
+			return false
+		}
+	}
+	return work
+}
+
 type phaseLine struct {
 	visible bool
 	phase   Phase
@@ -107,10 +142,13 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 		login                      bool
 	}
 	source := ui.NewMemo(func() version {
-		m.revision.Get()
-		host, ok := m.actions.(publishedTranscript)
-		if !ok || b.index >= len(m.turns) || m.turns[b.index].ID != b.id {
+		revision := m.revision.Get()
+		if b.index >= len(m.turns) || m.turns[b.index].ID != b.id {
 			return version{}
+		}
+		host, ok := m.actions.(publishedTranscript)
+		if !ok {
+			return version{generation: revision}
 		}
 		r := &m.turns[b.index].Reply
 		return version{host.TranscriptGeneration(), host.TranscriptPageRevision(), host.TranscriptResourceRevision(), r.Phase, r.Waiting, r.LoginRecovery}
