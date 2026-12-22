@@ -150,8 +150,9 @@ func render(c *ui.Context, s *settings.State) {
 	st := memoryPageFor(s.Model)
 	m := &s.MemorySettings
 	observe := func() { settings.Title(c, s) }
-	ui.DynamicOn(func() string { observe(); return m.Status }, func(status string) {
-		if status != "" {
+	status := ui.NewMemo(func() string { observe(); return m.Status })
+	ui.Dynamic(func() {
+		if status := status.Get(); status != "" {
 			kit.Result(c, kit.ResultProps{Title: i18n.T(c, status), Card: true})
 			return
 		}
@@ -172,17 +173,25 @@ func render(c *ui.Context, s *settings.State) {
 			merged                                                    int
 			kinds, scopes                                             string
 		}
-		ui.DynamicOn(func() editorKey {
+		editor := ui.NewMemo(func() editorKey {
 			observe()
 			return editorKey{st.generation, st.editorOpen, st.editorLoading, st.editorSaving, st.editorRetry, st.loadFailed, m.Connected, st.archived, st.editingProject, st.editingBot, len(st.sources), strings.Join(RegisteredKinds(), "\x00"), strings.Join(RegisteredScopes(), "\x00")}
-		}, func(k editorKey) {
-			if k.open {
+		})
+		ui.Dynamic(func() {
+			if editor.Get().open {
 				renderEditor(c, s, st, m, s.MemoryActions)
 			}
 		})
-		ui.Dynamic(func() {
+		type deletion struct {
+			target                         settings.MemoryEntryItem
+			open, saving, retry, connected bool
+		}
+		remove := ui.NewMemo(func() deletion {
 			observe()
-			if st.deleteOpen {
+			return deletion{st.deleteTarget, st.deleteOpen, st.deleteSaving, st.deleteRetry, m.Connected}
+		})
+		ui.Dynamic(func() {
+			if remove.Get().open {
 				renderDelete(c, s, st, m, s.MemoryActions)
 			}
 		})
@@ -554,9 +563,6 @@ func openMemoryEditor(st *pageState, entry settings.MemoryEntryItem, live bool, 
 func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState, act *settings.MemoryActions) {
 	t := func(key string) string { return i18n.T(c, key) }
 	open := ui.NewSignal(st.editorOpen)
-	loadFailed := st.loadFailed
-	locked := st.editorLoading || st.editorSaving || st.editorRetry || loadFailed
-
 	dialogTitle := t("memory_create")
 	if st.editingID != "" {
 		dialogTitle = t("memory_editor")
@@ -564,173 +570,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 
 	kit.Dialog(c, open, func(dialog ui.Element) {
 		dialog.Key("memory-editor-dialog").Style(style.Width(func() float32 { return settings.DialogWidth(c, 580+2*kit.DialogInset) })).Label(dialogTitle)
-		kit.DialogHeader(c, dialogTitle)
-		if st.editorLoading {
-			ui.Row().Style(style.Height(120), style.Align(style.Center), style.Justify(style.Center)).Children(func() { kit.Busy(c) })
-		} else {
-			if loadFailed {
-				kit.Alert(c, "editor-load-error", kit.Negative, t(st.editorError), nil)
-			}
-			kit.Field(c, "title", t("memory_title"), "", func() {
-				value := ui.NewSignal(st.title)
-				ui.TextInput(value).OnChange(func() { st.title = value.Peek() }).Placeholder(t("memory_title_hint")).Key("input").Label(t("memory_title")).Disabled(locked).Style(style.Width(style.Fill))
-			})
-			kinds := RegisteredKinds()
-			if st.kind != "" && !slices.Contains(kinds, st.kind) {
-				kinds = append(kinds, st.kind)
-			}
-			kindIdx := max(slices.Index(kinds, st.kind), 0)
-			kindLabels := make([]string, len(kinds))
-			for i, k := range kinds {
-				kindLabels[i] = kindLabel(c, k)
-			}
-			kit.Field(c, "kind", t("memory_kind"), "", func() {
-				chosen := ui.NewSignal(kindIdx)
-				kit.Segmented(c, "kind-tabs", chosen, kindLabels, kit.SegmentedProps{Block: true, Disabled: locked}).Label(t("memory_kind"))
-				ui.Watch(chosen.Get, func(value, _ int) {
-					if value == kindIdx {
-						return
-					}
-					kindIdx = value
-					st.kind = kinds[kindIdx]
-				})
-			})
-			if IsScopeRegistered("project") || st.editingProject != "" {
-				projects := []kit.SelectOption{{Value: "", Label: t("memory_no_project")}}
-				for _, project := range m.Projects {
-					projects = append(projects, kit.SelectOption{Value: project.ID, Label: project.Name})
-				}
-				if st.editingProject != "" && !slices.ContainsFunc(m.Projects, func(p settings.MemoryProjectOption) bool { return p.ID == st.editingProject }) {
-					projects = append(projects, kit.SelectOption{Value: st.editingProject, Label: t("memory_project_unavailable")})
-				}
-				kit.Field(c, "project", t("memory_project"), "", func() {
-					field := kit.SelectField(c, "memory-owner-project", draft(&st.editingProject, s.Refresh), kit.SelectProps{Label: t("memory_project"),
-						Options: projects, Disabled: locked || len(st.sources) > 0})
-					field.Style(style.Width(style.Fill))
-				})
-			}
-			if IsScopeRegistered("bot") || st.editingBot != "" {
-				kit.Field(c, "bot", t("memory_bot"), "", func() {
-					field := kit.SelectField(c, "memory-owner-bot", draft(&st.editingBot, s.Refresh), kit.SelectProps{Label: t("memory_bot"),
-						Options: botOptions(c, m, st.editingBot, "memory_no_bot"), Disabled: locked || len(st.sources) > 0})
-					field.Style(style.Width(style.Fill))
-				})
-			}
-			kit.Field(c, "body", t("memory_body"), "", func() {
-				value := ui.NewSignal(st.body)
-				ui.TextArea(value).OnChange(func() { st.body = value.Peek() }).Placeholder(t("memory_body_hint")).Key("textarea").Label(t("memory_body")).Disabled(locked).Style(style.Width(style.Fill), style.MinHeight(140))
-			})
-			if st.editingRev > 0 {
-				ui.Row().Key("archive-row").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-					ui.Switch(draft(&st.archived, s.Refresh), "").Key("switch").Label(t("memory_archived")).Disabled(locked || len(st.sources) > 0)
-					ui.Text(t("memory_archived")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).PopoverForeground }))
-				})
-				var candidates []settings.MemoryEntryItem
-				for _, cand := range m.AllActive {
-					if !cand.Archived && cand.Project == st.editingProject && cand.Bot == st.editingBot && cand.ID != st.editingID {
-						candidates = append(candidates, cand)
-					}
-				}
-				if !st.archived && len(candidates) > 0 {
-					kit.MenuButton(c, "memory-merge-source", func(b ui.Element) {
-						kit.SecondaryLook(c, b.Label(t("memory_merge_source")).Disabled(locked || len(st.sources) > 0)).Children(func() {
-							ui.Text(t("memory_merge_source")).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
-							ui.Icon(icons.ChevronDown).Style(style.FontSize(12))
-						})
-					}, func(menu *kit.Menu) {
-						for _, cand := range candidates {
-							cand := cand
-							if menu.Item(cand.Title).Chosen() && act != nil && act.LoadEntry != nil {
-								st.editorLoading = true
-								gen := st.generation
-								s.Refresh()
-								act.LoadEntry(cand.ID, func(loaded settings.MemoryEntryItem, body string, errKey string) {
-									if st.generation != gen || !st.editorOpen {
-										return
-									}
-									defer s.Refresh()
-									st.editorLoading = false
-									if errKey != "" || loaded.Project != st.editingProject || loaded.Bot != st.editingBot || loaded.Archived {
-										return
-									}
-									st.sources = []settings.MemoryMergeSource{{ID: loaded.ID, Revision: loaded.Revision}}
-									if st.body != "" {
-										st.body += "\n\n"
-									}
-									st.body += body
-								})
-							}
-						}
-					}, kit.MenuOptions{MaxHeight: 280})
-				}
-				if len(st.sources) > 0 {
-					ui.Text(t("memory_merge_description")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
-				}
-			}
-		}
-
-		kit.DialogFooter(c, func() {
-			kit.Secondary(c, t("settings_cancel")).Key("cancel").Disabled(st.editorSaving).OnClick(func() {
-				defer s.Refresh()
-				if st.editorRetry && act != nil && act.ForgetPending != nil {
-					act.ForgetPending()
-				}
-				st.CloseDialogs()
-			})
-			if loadFailed {
-				kit.Secondary(c, t("memory_retry")).Key("reload").OnClick(func() {
-					openMemoryEditor(st, settings.MemoryEntryItem{
-						ID: st.editingID, Revision: st.editingRev, Project: st.editingProject, Bot: st.editingBot,
-						Title: st.title, Kind: st.kind, Archived: st.archived,
-					}, s.Live, act, s.Refresh)
-					s.Refresh()
-				})
-			}
-			saveLabel := t("settings_save")
-			if st.editorRetry {
-				saveLabel = t("memory_retry")
-			} else if len(st.sources) > 0 {
-				saveLabel = t("memory_merge")
-			}
-			kit.PrimaryBusy(c, saveLabel, st.editorLoading || loadFailed || !m.Connected, st.editorSaving).Key("save").OnClick(func() {
-				title := strings.TrimSpace(st.title)
-				if !validMemoryInput(title, st.body) {
-					kit.Toast(c, kit.Failed, t("memory_invalid"))
-					return
-				}
-				draft := settings.MemorySaveDraft{
-					ID:               st.editingID,
-					ExpectedRevision: st.editingRev,
-					Project:          st.editingProject,
-					Bot:              st.editingBot,
-					ClearBot:         st.originalBot != "" && st.editingBot == "",
-					Title:            title,
-					Kind:             st.kind,
-					Body:             st.body,
-					Archived:         st.archived,
-					MergeSources:     slices.Clone(st.sources),
-				}
-				defer s.Refresh()
-				if !s.Live || act == nil || act.SaveEntry == nil {
-					st.CloseDialogs()
-					return
-				}
-				st.editorSaving = true
-				gen := st.generation
-				act.SaveEntry(draft, func(ok bool, retry bool, errKey string) {
-					if st.generation != gen {
-						return
-					}
-					defer s.Refresh()
-					st.editorSaving = false
-					st.editorRetry = retry
-					st.editorError = errKey
-					if ok {
-						st.CloseDialogs()
-					}
-				})
-			})
-		})
+		ui.Dynamic(func() { memoryEditorFields(c, s, st, m, act, dialogTitle) })
 	})
 	ui.Watch(open.Get, func(shown, _ bool) {
 		if shown || !st.editorOpen {
@@ -749,28 +589,212 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 	})
 }
 
+// DialogBase owns an untracked mount. Bind the translated fields within it
+// and let each owner selector follow just its available choices.
+func memoryEditorFields(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState, act *settings.MemoryActions, dialogTitle string) {
+	t := func(key string) string { return i18n.T(c, key) }
+	loadFailed := st.loadFailed
+	locked := st.editorLoading || st.editorSaving || st.editorRetry || loadFailed
+
+	kit.DialogHeader(c, dialogTitle)
+	if st.editorLoading {
+		ui.Row().Style(style.Height(120), style.Align(style.Center), style.Justify(style.Center)).Children(func() { kit.Busy(c) })
+	} else {
+		if loadFailed {
+			kit.Alert(c, "editor-load-error", kit.Negative, t(st.editorError), nil)
+		}
+		kit.Field(c, "title", t("memory_title"), "", func() {
+			value := ui.NewSignal(st.title)
+			ui.TextInput(value).OnChange(func() { st.title = value.Peek() }).Placeholder(t("memory_title_hint")).Key("input").Label(t("memory_title")).Disabled(locked).Style(style.Width(style.Fill))
+		})
+		kinds := RegisteredKinds()
+		if st.kind != "" && !slices.Contains(kinds, st.kind) {
+			kinds = append(kinds, st.kind)
+		}
+		kindIdx := max(slices.Index(kinds, st.kind), 0)
+		kindLabels := make([]string, len(kinds))
+		for i, k := range kinds {
+			kindLabels[i] = kindLabel(c, k)
+		}
+		kit.Field(c, "kind", t("memory_kind"), "", func() {
+			chosen := ui.NewSignal(kindIdx)
+			kit.Segmented(c, "kind-tabs", chosen, kindLabels, kit.SegmentedProps{Block: true, Disabled: locked}).Label(t("memory_kind"))
+			ui.Watch(chosen.Get, func(value, _ int) {
+				if value == kindIdx {
+					return
+				}
+				kindIdx = value
+				st.kind = kinds[kindIdx]
+			})
+		})
+		if IsScopeRegistered("project") || st.editingProject != "" {
+			choices := ui.NewMemoFunc(func() []settings.MemoryProjectOption { settings.Title(c, s); return slices.Clone(m.Projects) }, slices.Equal)
+			ui.Dynamic(func() {
+				options := choices.Get()
+				projects := []kit.SelectOption{{Value: "", Label: t("memory_no_project")}}
+				for _, project := range options {
+					projects = append(projects, kit.SelectOption{Value: project.ID, Label: project.Name})
+				}
+				if st.editingProject != "" && !slices.ContainsFunc(options, func(p settings.MemoryProjectOption) bool { return p.ID == st.editingProject }) {
+					projects = append(projects, kit.SelectOption{Value: st.editingProject, Label: t("memory_project_unavailable")})
+				}
+				kit.Field(c, "project", t("memory_project"), "", func() {
+					field := kit.SelectField(c, "memory-owner-project", draft(&st.editingProject, s.Refresh), kit.SelectProps{Label: t("memory_project"),
+						Options: projects, Disabled: locked || len(st.sources) > 0})
+					field.Style(style.Width(style.Fill))
+				})
+			})
+		}
+		if IsScopeRegistered("bot") || st.editingBot != "" {
+			bots := ui.NewMemoFunc(func() []settings.MemoryBotOption { settings.Title(c, s); return slices.Clone(m.Bots) }, slices.Equal)
+			ui.Dynamic(func() {
+				bots.Get()
+				kit.Field(c, "bot", t("memory_bot"), "", func() {
+					field := kit.SelectField(c, "memory-owner-bot", draft(&st.editingBot, s.Refresh), kit.SelectProps{Label: t("memory_bot"),
+						Options: botOptions(c, m, st.editingBot, "memory_no_bot"), Disabled: locked || len(st.sources) > 0})
+					field.Style(style.Width(style.Fill))
+				})
+			})
+		}
+		kit.Field(c, "body", t("memory_body"), "", func() {
+			value := ui.NewSignal(st.body)
+			ui.TextArea(value).OnChange(func() { st.body = value.Peek() }).Placeholder(t("memory_body_hint")).Key("textarea").Label(t("memory_body")).Disabled(locked).Style(style.Width(style.Fill), style.MinHeight(140))
+		})
+		if st.editingRev > 0 {
+			ui.Row().Key("archive-row").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Switch(draft(&st.archived, s.Refresh), "").Key("switch").Label(t("memory_archived")).Disabled(locked || len(st.sources) > 0)
+				ui.Text(t("memory_archived")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).PopoverForeground }))
+			})
+			var candidates []settings.MemoryEntryItem
+			for _, cand := range m.AllActive {
+				if !cand.Archived && cand.Project == st.editingProject && cand.Bot == st.editingBot && cand.ID != st.editingID {
+					candidates = append(candidates, cand)
+				}
+			}
+			if !st.archived && len(candidates) > 0 {
+				kit.MenuButton(c, "memory-merge-source", func(b ui.Element) {
+					kit.SecondaryLook(c, b.Label(t("memory_merge_source")).Disabled(locked || len(st.sources) > 0)).Children(func() {
+						ui.Text(t("memory_merge_source")).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+						ui.Icon(icons.ChevronDown).Style(style.FontSize(12))
+					})
+				}, func(menu *kit.Menu) {
+					for _, cand := range candidates {
+						cand := cand
+						if menu.Item(cand.Title).Chosen() && act != nil && act.LoadEntry != nil {
+							st.editorLoading = true
+							gen := st.generation
+							s.Refresh()
+							act.LoadEntry(cand.ID, func(loaded settings.MemoryEntryItem, body string, errKey string) {
+								if st.generation != gen || !st.editorOpen {
+									return
+								}
+								defer s.Refresh()
+								st.editorLoading = false
+								if errKey != "" || loaded.Project != st.editingProject || loaded.Bot != st.editingBot || loaded.Archived {
+									return
+								}
+								st.sources = []settings.MemoryMergeSource{{ID: loaded.ID, Revision: loaded.Revision}}
+								if st.body != "" {
+									st.body += "\n\n"
+								}
+								st.body += body
+							})
+						}
+					}
+				}, kit.MenuOptions{MaxHeight: 280})
+			}
+			if len(st.sources) > 0 {
+				ui.Text(t("memory_merge_description")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
+			}
+		}
+	}
+
+	kit.DialogFooter(c, func() {
+		kit.Secondary(c, t("settings_cancel")).Key("cancel").Disabled(st.editorSaving).OnClick(func() {
+			defer s.Refresh()
+			if st.editorRetry && act != nil && act.ForgetPending != nil {
+				act.ForgetPending()
+			}
+			st.CloseDialogs()
+		})
+		if loadFailed {
+			kit.Secondary(c, t("memory_retry")).Key("reload").OnClick(func() {
+				openMemoryEditor(st, settings.MemoryEntryItem{
+					ID: st.editingID, Revision: st.editingRev, Project: st.editingProject, Bot: st.editingBot,
+					Title: st.title, Kind: st.kind, Archived: st.archived,
+				}, s.Live, act, s.Refresh)
+				s.Refresh()
+			})
+		}
+		saveLabel := t("settings_save")
+		if st.editorRetry {
+			saveLabel = t("memory_retry")
+		} else if len(st.sources) > 0 {
+			saveLabel = t("memory_merge")
+		}
+		kit.PrimaryBusy(c, saveLabel, st.editorLoading || loadFailed || !m.Connected, st.editorSaving).Key("save").OnClick(func() {
+			title := strings.TrimSpace(st.title)
+			if !validMemoryInput(title, st.body) {
+				kit.Toast(c, kit.Failed, t("memory_invalid"))
+				return
+			}
+			draft := settings.MemorySaveDraft{
+				ID:               st.editingID,
+				ExpectedRevision: st.editingRev,
+				Project:          st.editingProject,
+				Bot:              st.editingBot,
+				ClearBot:         st.originalBot != "" && st.editingBot == "",
+				Title:            title,
+				Kind:             st.kind,
+				Body:             st.body,
+				Archived:         st.archived,
+				MergeSources:     slices.Clone(st.sources),
+			}
+			defer s.Refresh()
+			if !s.Live || act == nil || act.SaveEntry == nil {
+				st.CloseDialogs()
+				return
+			}
+			st.editorSaving = true
+			gen := st.generation
+			act.SaveEntry(draft, func(ok bool, retry bool, errKey string) {
+				if st.generation != gen {
+					return
+				}
+				defer s.Refresh()
+				st.editorSaving = false
+				st.editorRetry = retry
+				st.editorError = errKey
+				if ok {
+					st.CloseDialogs()
+				}
+			})
+		})
+	})
+}
+
 func renderDelete(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState, act *settings.MemoryActions) {
 	t := func(key string) string { return i18n.T(c, key) }
 	p := theme.Of(c)
 	open := ui.NewSignal(st.deleteOpen)
 	title := t("memory_delete")
+	message, cancel, delLabel := t("memory_delete_confirm"), t("settings_cancel"), t("settings_delete")
+	if st.deleteRetry {
+		delLabel = t("memory_retry")
+	}
 	kit.Dialog(c, open, func(dialog ui.Element) {
 		dialog.Key("memory-delete-dialog").Style(style.Width(func() float32 { return settings.DialogWidth(c, 420+2*kit.DialogInset) })).Label(title)
 		kit.DialogHeader(c, title)
 		ui.Text(st.deleteTarget.Title).Style(style.FontSize(kit.RowFont), style.TextColor(p.PopoverForeground))
-		ui.Text(t("memory_delete_confirm")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+		ui.Text(message).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c, t("settings_cancel")).Key("cancel").Disabled(st.deleteSaving).OnClick(func() {
+			kit.Secondary(c, cancel).Key("cancel").Disabled(st.deleteSaving).OnClick(func() {
 				defer s.Refresh()
 				if st.deleteRetry && act != nil && act.ForgetPending != nil {
 					act.ForgetPending()
 				}
 				st.CloseDialogs()
 			})
-			delLabel := t("settings_delete")
-			if st.deleteRetry {
-				delLabel = t("memory_retry")
-			}
 			kit.DangerBusy(c, delLabel, st.deleteSaving).Key("confirm").Disabled(!m.Connected).OnClick(func() {
 				defer s.Refresh()
 				if !s.Live || act == nil || act.DeleteEntry == nil {

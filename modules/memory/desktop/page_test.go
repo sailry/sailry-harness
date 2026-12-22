@@ -66,6 +66,16 @@ func TestMemoryEditorUsesLoadedRevisionAndIgnoresRetiredCallbacks(t *testing.T) 
 	loads[1](loaded, "Current body", "")
 	loads[0](entry, "Outdated body", "")
 	view.Frame()
+	s.MemorySettings.Projects[0].Name = "Renamed project"
+	s.MemorySettings.Bots = []settings.MemoryBotOption{{ID: "reviewer", Name: "Renamed reviewer"}}
+	s.Refresh()
+	view.Frame()
+	if !view.HasText("Renamed project") || !view.HasText("Renamed reviewer") {
+		t.Fatalf("stale owner controls: %q", view.Texts())
+	}
+	if reads := view.Untracked(); len(reads) > 0 {
+		t.Fatalf("untracked editor bindings: %v", reads)
+	}
 	click("settings_save")
 	if len(drafts) != 1 || drafts[0].ID != loaded.ID || drafts[0].ExpectedRevision != loaded.Revision || drafts[0].Project != "p" || drafts[0].Bot != "reviewer" || drafts[0].ClearBot ||
 		drafts[0].Title != loaded.Title || drafts[0].Body != "Current body" {
