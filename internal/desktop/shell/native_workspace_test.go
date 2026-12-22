@@ -2,6 +2,7 @@ package shell
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -447,5 +448,46 @@ func TestNativeWorkspaceHeaderFollowsBindingAndTabShape(t *testing.T) {
 	tt.Frame()
 	if mounts == before {
 		t.Fatal("unkeyed snapshot failed to refresh")
+	}
+}
+
+func TestNativeFeatureHeaderSurvivesNotifications(t *testing.T) {
+	const route Page = "fixture:feature"
+	var custom bool
+	page := NativePage{Page: route, Feature: Feature{ID: string(route), Label: "search", Icon: icons.Terminal},
+		Render: func(c *ui.Context, _ *App) { ui.Text("Body") },
+		Workspace: func(*App) WorkspaceSlots {
+			if custom {
+				return WorkspaceSlots{Title: func(*ui.Context) { ui.Text("Custom title") }}
+			}
+			return WorkspaceSlots{}
+		}}
+	a := New(preview.Load(), page)
+	a.Navigate(route)
+	tt := uitest.Fast(a.View, 1280, 820, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	still(tt)
+	start := len(tt.Remakes())
+	for range 4 {
+		a.Notify()
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[start:] {
+		if r.Remade() && strings.Contains(r.At, "/shell/header.go:") {
+			t.Fatalf("rebuilt native feature title: %+v", r)
+		}
+	}
+	custom = true
+	a.Notify()
+	tt.Frame()
+	if !tt.HasText("Custom title") {
+		t.Fatal("workspace title was not installed")
+	}
+	custom = false
+	a.Notify()
+	tt.Frame()
+	if tt.HasText("Custom title") || !tt.HasText(i18n.In("en", "search")) {
+		t.Fatal(tt.Texts())
 	}
 }

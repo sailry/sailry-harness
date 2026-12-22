@@ -103,7 +103,7 @@ func (a *App) header(c *ui.Context, f frame) {
 					project                     *panel.Project
 					resource                    ResourceTarget
 					spacer                      bool
-					key                         string
+					key, featureLabel           string
 					tabs, title, header         bool
 					close, hidden, conversation bool
 				}
@@ -129,6 +129,15 @@ func (a *App) header(c *ui.Context, f frame) {
 					}
 					if a.Page == SettingsPage && slots.Tabs == nil && slots.Close == nil {
 						return owner{page: SettingsPage}
+					}
+					// A native feature without contributed controls displays
+					// just its localized name. Custom slots still own their
+					// callbacks and follow the snapshot path below.
+					if slots.Tabs == nil && slots.Title == nil && slots.Header == nil && slots.Close == nil && a.Page != HostPage && a.Page != ProjectPage && a.Page != PluginPage && a.nativePage(a.Page) != nil {
+						if id := a.feature(); id != "" {
+							f, _ := a.lookupFeature(id)
+							return owner{page: a.Page, featureLabel: f.Label}
+						}
 					}
 					return owner{}
 				})
