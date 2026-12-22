@@ -77,6 +77,7 @@ type transportConfig struct {
 	Region, Project, Location string
 	vertex                    *serviceAccount
 	responsesScope            responsesTurnScope
+	codex                     *codexCompression
 }
 
 // Bedrock reports a Claude Messages route over Amazon Bedrock.
@@ -429,6 +430,9 @@ func transportBinding(binding Binding) (transportConfig, error) {
 		if config.Kind == "responses" && (provider.Authentication == protocol.AuthenticationChatGpt || provider.Authentication == protocol.AuthenticationChatGptOAuth) {
 			config.JSON["store"] = false
 			config.Remove = append(config.Remove, "max_output_tokens", "temperature")
+			if provider.Authentication == protocol.AuthenticationChatGptOAuth && provider.Api == protocol.ConversationModelApiResponses && len(provider.Headers) == 0 {
+				config.codex = &codexCompression{}
+			}
 			if provider.Authentication == protocol.AuthenticationChatGptOAuth && binding.Session != (protocol.SessionID{}) {
 				// ChatGPT's Responses route uses its session ID for cache affinity.
 				config.Headers["Session-Id"] = binding.Session.String()

@@ -87,6 +87,9 @@ func (event *responsesEvent) UnmarshalJSON(data []byte) error {
 }
 
 func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, streamEnabled bool, call fantasy.Call, emitter *sdkEmitter) {
+	if streamEnabled && len(call.Headers) == 0 && call.UserAgent == "" {
+		emitter.facts.codex = model.config.codex
+	}
 	// The service is built without openaisdk.NewClient, which would add the
 	// OPENAI_* variables of the machine to a request for the configured provider.
 	service := responses.NewResponseService(model.openAIOptions(call)...)

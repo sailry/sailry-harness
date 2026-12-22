@@ -88,6 +88,7 @@ type usageObserver interface {
 }
 
 type responseFacts struct {
+	codex    *codexCompression
 	status   int
 	headers  http.Header
 	body     []byte
@@ -204,10 +205,22 @@ func (transport responseTransport) RoundTrip(request *http.Request) (*http.Respo
 		request.ContentLength = int64(len(raw))
 		request.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(raw)), nil }
 	}
+	facts, _ := request.Context().Value(factsKey{}).(*responseFacts)
+	compressed := false
 	bodySize := request.ContentLength
 	if raw, ok := preparedRequestObservationBody(request); ok {
 		capturePrepared(request.Context(), raw, true)
 		bodySize = int64(len(raw))
+		if facts != nil && facts.codex != nil {
+			request, compressed = facts.codex.prepare(request, raw)
+			if err := request.Context().Err(); err != nil {
+				request.Body.Close()
+				return nil, err
+			}
+			if compressed {
+				bodySize = request.ContentLength
+			}
+		}
 	} else if request.GetBody != nil {
 		body, err := request.GetBody()
 		if err != nil {
@@ -252,7 +265,11 @@ func (transport responseTransport) RoundTrip(request *http.Request) (*http.Respo
 	}
 	response.Body = &stallBody{ReadCloser: response.Body, limit: transport.stall, timer: timer, cancel: cancel, stalled: stalled}
 	captureHTTPHeaders(request, response)
-	if facts, ok := request.Context().Value(factsKey{}).(*responseFacts); ok {
+	if facts != nil {
+		if compressed && response.StatusCode == http.StatusUnsupportedMediaType {
+			// The ordinary retry policy owns any resend and its wait budget.
+			facts.codex.rejected.Store(true)
+		}
 		facts.status, facts.headers = response.StatusCode, response.Header.Clone()
 		facts.headers.Del(responsesTurnHeader)
 		if response.StatusCode >= 400 {
