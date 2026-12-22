@@ -319,7 +319,11 @@ func TestNativeMarketAssembly(t *testing.T) {
 			beforeGit := len(requests("inspect_git"))
 			app.Navigate(shell.GitPage)
 			notifyWindow(app)
-			until("Git changes", func() bool { _, shown := tester.AccessByRole(ui.RoleTreeItem, changedName); return shown })
+			// A cached tree can show the filename before the new inspection reaches the transport.
+			until("Git changes and workspace inspection", func() bool {
+				_, shown := tester.AccessByRole(ui.RoleTreeItem, changedName)
+				return shown && len(requests("inspect_git")) > beforeGit
+			})
 			listing, inspection := requests("list_directory"), requests("inspect_git")[beforeGit:]
 			if len(listing) != 1 || listing[0].Target != snapshot.Node || listing[0].Command.Data != (protocol.CommandListDirectoryPayload{Worktree: tree.ID}) {
 				t.Fatalf("Files did not read the selected workspace root: %+v", listing)
