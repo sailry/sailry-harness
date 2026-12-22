@@ -105,6 +105,10 @@ func (v *mountedStream) matchesPrefix(blocks []Block) bool {
 }
 
 func matchesBlocks(prefix, blocks []Block) bool {
+	return compareBlocks(prefix, blocks, false)
+}
+
+func compareBlocks(prefix, blocks []Block, boundChildren bool) bool {
 	if len(prefix) != len(blocks) {
 		return false
 	}
@@ -112,7 +116,14 @@ func matchesBlocks(prefix, blocks []Block) bool {
 		p := prefix[i]
 		if projectBlock(&b) != projectBlock(&p) || b.RecoveryHint != p.RecoveryHint || !reflect.DeepEqual(p.Question, b.Question) || !reflect.DeepEqual(p.Retry, b.Retry) || !reflect.DeepEqual(p.Visual, b.Visual) ||
 			!slices.Equal(p.Fields, b.Fields) || !slices.Equal(p.Sources, b.Sources) || !slices.Equal(p.Suggestions, b.Suggestions) ||
-			!slices.Equal(p.Steps, b.Steps) || !slices.Equal(p.Children, b.Children) || len(p.Calls) != len(b.Calls) {
+			!slices.Equal(p.Steps, b.Steps) || len(p.Calls) != len(b.Calls) {
+			return false
+		}
+		if boundChildren {
+			if !slices.EqualFunc(p.Children, b.Children, sameBoundChild) {
+				return false
+			}
+		} else if !slices.Equal(p.Children, b.Children) {
 			return false
 		}
 		group := projectedAttachments{images: p.Images, files: p.Files}

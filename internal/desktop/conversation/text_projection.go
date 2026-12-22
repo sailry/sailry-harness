@@ -425,7 +425,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if history && prev != nil && prev.history && prev.status == r.Status {
 		old := prev.key
 		old.generation, old.catalog = key.generation, key.catalog
-		if old == key && sameInput() && slices.Equal(prev.citations, r.Citations) && matchesBlocks(prev.blocks, r.Blocks) {
+		if old == key && sameInput() && slices.Equal(prev.citations, r.Citations) && compareBlocks(prev.blocks, r.Blocks, true) {
 			prev.key = key
 			return prev
 		}

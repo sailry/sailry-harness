@@ -320,7 +320,7 @@ func childAvatar(c *ui.Context, k Child, size float32) {
 
 // childStack is the subagents' avatars side by side, each overlapping the
 // one before by a third and ringed in the page's color.
-func childStack(c *ui.Context, kids []Child, size float32) {
+func childStack(c *ui.Context, kids []Child, size float32, cache *turnCache) {
 	const ring = 1.5
 	d := rowIcon(size)
 	cell := d + 2*ring
@@ -331,7 +331,14 @@ func childStack(c *ui.Context, kids []Child, size float32) {
 			if i > 0 {
 				b.Style(st.Margin(0, 0, 0, -cell/3))
 			}
-			b.Children(func() { childAvatar(c, k, d) })
+			b.Children(func() {
+				avatar := ui.NewMemo(func() string { return cache.childIdentity(k).Avatar })
+				ui.Dynamic(func() {
+					current := k
+					current.Avatar = avatar.Get()
+					childAvatar(c, current, d)
+				})
+			})
 		}
 	})
 }

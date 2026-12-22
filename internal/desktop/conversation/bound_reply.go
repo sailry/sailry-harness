@@ -254,7 +254,7 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 			block.Text = ""
 		}
 		blocks := []Block{block}
-		if previous != nil && (previousResource == resource || block.Kind != ToolsBlock) && matchesBlocks(snapshot, blocks) {
+		if previous != nil && (previousResource == resource || block.Kind != ToolsBlock) && compareBlocks(snapshot, blocks, true) {
 			return previous
 		}
 		if captureBlocks(&snapshot, blocks, resource) {

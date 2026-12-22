@@ -1030,8 +1030,9 @@ func (s *State) question(c *ui.Context, q *Question) {
 // continued row is superseded by the turn that follows it and is not counted.
 
 func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
+	cache := s.cache
 	if len(kids) == 1 {
-		child(c, kids[0], actions)
+		cache.childRow(c, kids[0], actions)
 		return
 	}
 	p := theme.Of(c)
@@ -1073,7 +1074,7 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 	}
 	s.disclosure(c, "children-"+cmp.Or(kids[0].Turn, kids[0].ID), func(hovered, open bool, sw *kit.Sweep) {
 		color := activityInk(p, hovered)
-		childStack(c, kids, size)
+		childStack(c, kids, size, cache)
 		// Laid out as the sweep draws it, running or not (summary).
 		span := ui.Span{Text: label, Style: style.Of(style.FontSize(size), style.TextColor(color))}
 		text := ui.Spans([]ui.Span{span}).Style(style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
@@ -1086,7 +1087,7 @@ func (s *State) children(c *ui.Context, kids []Child, actions Actions) {
 	}, 8, 0, func() {
 		ui.Column().Style(style.Gap(8)).Children(func() {
 			for _, k := range kids {
-				child(c, k, actions)
+				cache.childRow(c, k, actions)
 			}
 		})
 	})

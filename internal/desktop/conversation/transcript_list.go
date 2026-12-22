@@ -528,6 +528,7 @@ type turnCache struct {
 	stream       *mountedStream
 	elapsed      func() string
 	phaseElapsed func() time.Duration
+	children     childPositions
 	parts        map[string]*replyPartitionCache
 	previews     map[string]*streamPreview
 	entered      map[string]BlockKind
