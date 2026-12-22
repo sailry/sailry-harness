@@ -56,6 +56,10 @@ func (s *AgentState) appendRecords(records []canonical.Record) {
 		}
 		s.Records = append(s.Records, records...)
 	}
+	s.sealRecords()
+}
+
+func (s *AgentState) sealRecords() {
 	s.spare = nil
 	if cap(s.Records) > len(s.Records) {
 		s.spare = &agentStateSpare{records: s.Records}
@@ -177,23 +181,35 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 		value.releasedBytes = previous.releasedBytes
 		reused, captured = len(previous.Records), previous.Context.Captured
 	}
+	// On a cold read, decode directly into the final slice. A bounded count
+	// over the membership index avoids repeated growth and checkpoint copies.
+	// Extensions keep a private tail until it is ready to publish.
+	var added []canonical.Record
+	dst := &added
+	if reused == 0 {
+		var count int
+		if err := db.QueryRowContext(ctx, "SELECT count(*) FROM (SELECT 1 FROM conversation_events WHERE session=?1 LIMIT 65536)", session.String()).Scan(&count); err != nil {
+			return AgentState{}, 0, err
+		}
+		value.Records = make([]canonical.Record, 0, count+min(count/4, 128))
+		dst = &value.Records
+	}
 	rows, err := db.QueryContext(ctx, "SELECT h.sequence,e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND h.sequence>?2 ORDER BY h.sequence", session.String(), value.sequence)
 	if err != nil {
 		return value, 0, err
 	}
-	var added []canonical.Record
 	var decoder protocol.HistoryDecoder
 	var body sql.RawBytes
 	for rows.Next() {
 		if err = rows.Scan(&value.sequence, &body); err != nil {
 			rows.Close()
-			return value, 0, err
+			return AgentState{}, 0, err
 		}
-		added = append(added, canonical.Record{})
-		record := &added[len(added)-1]
+		*dst = append(*dst, canonical.Record{})
+		record := &(*dst)[len(*dst)-1]
 		if err = decoder.Decode(body, record); err != nil {
 			rows.Close()
-			return value, 0, err
+			return AgentState{}, 0, err
 		}
 		if record.Metadata.Context != nil && record.Metadata.Context.Captured {
 			captured = true
@@ -222,7 +238,10 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 		}
 	}
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
-		return value, 0, err
+		return AgentState{}, 0, err
+	}
+	if reused == 0 {
+		value.sealRecords()
 	}
 	value.Context, value.LoadedTools, err = LoadAgentContext(ctx, db, session)
 	value.Context.Captured = captured

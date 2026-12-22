@@ -50,6 +50,42 @@ func BenchmarkExtendLongAgentState(b *testing.B) {
 	}
 }
 
+func TestColdHistoryKeepsOnePrivateAppend(t *testing.T) {
+	storage, _, session, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		appendText := func() error {
+			msg := canonical.NewMessage(canonical.Assistant, canonical.Text(0, "step"))
+			record := canonical.NewRecord(turn, "message", &msg, now)
+			record.Provenance.Author = "assistant"
+			_, _, err := AppendCanonical(ctx, db, session.ID, record)
+			return err
+		}
+		for range 128 {
+			if err := appendText(); err != nil {
+				return err
+			}
+		}
+		start, err := ExtendAgentReplayState(ctx, db, session.ID, AgentState{})
+		if err != nil {
+			return err
+		}
+		if err = appendText(); err != nil {
+			return err
+		}
+		next, err := ExtendAgentReplayState(ctx, db, session.ID, start)
+		if err != nil {
+			return err
+		}
+		if len(start.Records) != 128 || cap(start.Records) != 128 || len(next.Records) != 129 || cap(next.Records) != 129 || &start.Records[0] != &next.Records[0] {
+			return fmt.Errorf("cold or extended snapshot lost its read-only prefix")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func TestAgentStateIndependentExtensions(t *testing.T) {
 	var base AgentState
 	records := make([]canonical.Record, 8, 16)
