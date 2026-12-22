@@ -883,7 +883,9 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 	if s.cache != nil {
 		marks, query = s.cache.marks, s.cache.query
 	}
-	col := ui.Column().Style(st.Width(st.Fill), st.MaxWidth(theme.ContentWidth), st.Margin(0, st.AutoMargin), inset).Style(st.Gap(turnGap)).Selectable()
+	// Group constants before the bound inset. A third layer after the
+	// binding gives every remounted row a private merged style.
+	col := ui.Column().Style(st.Width(st.Fill), st.MaxWidth(theme.ContentWidth), st.Margin(0, st.AutoMargin), st.Gap(turnGap), inset).Selectable()
 	if t.Arriving && (s.cache == nil || !s.cache.arrived) {
 		col.Style(blockEnter)
 		if s.cache != nil {
