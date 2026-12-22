@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
@@ -20,7 +21,12 @@ func TestRunningToolUpdatesStayInToolRow(t *testing.T) {
 			const text = "Keep the selection above the tools"
 			calls := []Call{{ID: "first", Name: "read_file", Label: "Read file", Detail: "a.go"}, {ID: "second", Name: "run_command", Label: "Command", Running: true}}
 			turns := []Turn{{ID: "tail", User: "Run tests", Reply: Reply{Status: Running, Phase: ExecutingTool, Blocks: []Block{{Text: text}, {Kind: ToolsBlock, Calls: calls}}}}}
-			tt := ui.NewTesterWith(func() { c := ui.Current(); theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 980, 740, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			tt := ui.NewTesterWith(func() {
+				c := ui.Current()
+				theme.Apply(c, "", theme.Light)
+				kit.SetPreferences(c, kit.Preferences{MessageTextSize: 1})
+				View(c, s, "chat", turns, session, a)
+			}, 980, 740, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 			defer tt.Close()
 			tt.SetLocale("en")
 			tt.Frame()
@@ -42,6 +48,9 @@ func TestRunningToolUpdatesStayInToolRow(t *testing.T) {
 			}
 			if !tt.HasText("Read files: 1, Commands run: 7") {
 				t.Fatalf("tool totals were not updated: %q", tt.Texts())
+			}
+			if reads := tt.Untracked(); len(reads) > 0 {
+				t.Fatalf("untracked tool summary: %v", reads)
 			}
 			measure := func() uint64 {
 				runtime.GC()

@@ -109,13 +109,18 @@ func (s *State) liveTools(c *ui.Context, run *liveToolRun, shimmer bool) {
 		calls := *run.calls.Get()
 		return !s.CompactDisplay && shimmer && len(calls) > 1 && len(detailedSegments(calls)) == 1
 	}
-	ui.Show(singleGroup, func() {
+	// Show builds outside a binding. Track the summary's own font preference
+	// in Dynamic, with a memo separating it from the changing call counts.
+	grouped := ui.NewMemo(singleGroup)
+	ui.Dynamic(func() {
 		scope(func() {
+			if !grouped.Get() {
+				s.tools(c, *run.calls.Get(), shimmer)
+				return
+			}
 			s.wrapping(c, "tool-run-"+run.first, false, func(hovered, open bool, sw *kit.Sweep) {
 				summary(c, conciseSummary(c, *run.calls.Get()), hovered, true, open, sw)
 			}, 8, 8, func(rail ui.Element) { s.toolRunBody(c, rail, *run.calls.Get()) })
 		})
-	}, func() {
-		ui.Dynamic(func() { scope(func() { s.tools(c, *run.calls.Get(), shimmer) }) })
 	})
 }
