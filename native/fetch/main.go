@@ -18,8 +18,8 @@
 // against its SHA256SUMS), or from an earlier local build already in the
 // output directory. Windows artifacts also carry the app-local Microsoft C++
 // runtime and its original notices.
-// libghostty-vt is not handled here; `mygo build` downloads it from the
-// terminal plugin's manifest.
+// The Desktop build and Host archive script stage libghostty-vt using
+// the MyGo plugin manifest. The Host seal records it for SSH deployment.
 //
 // -seal is the step after packaging and signing. It records the shipped
 // native libraries in native-seal.json, the lock of the libraries that have
@@ -106,6 +106,7 @@ const helperApp = "Sailry Computer Use.app"
 type stage struct {
 	goos, triple, output string
 	shipped, missing     []string
+	host                 bool
 }
 
 func main() {
@@ -132,7 +133,7 @@ func main() {
 	if groups == 0 {
 		return
 	}
-	run := &stage{goos: goos, triple: triple, output: filepath.Join(".runtime", "native", goos+"-"+goarch)}
+	run := &stage{goos: goos, triple: triple, host: *host, output: filepath.Join(".runtime", "native", goos+"-"+goarch)}
 	if *sealed != "" {
 		fail(run.seal(*sealed, *platform, groups, *identity, *entitlements))
 		return
@@ -667,6 +668,13 @@ func (run *stage) seal(location, platform string, groups assetGroups, identity, 
 	var names []string
 	if groups&turso != 0 {
 		names = append(names, tursoLibrary(run.goos))
+		if name := shipped.HostTerminalLibrary(run.goos); run.host && name != "" {
+			if _, err := os.Lstat(filepath.Join(directory, name)); err == nil {
+				names = append(names, name)
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+		}
 	}
 	if groups&capture != 0 {
 		names = append(names, captureLibrary(run.goos))

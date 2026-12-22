@@ -92,11 +92,11 @@ func TestSSHInstallationContracts(t *testing.T) {
 		{protocol.NetworkSelection{Kind: "custom", Data: protocol.NetworkSelectionCustomPayload{Relays: []string{deploymentTestTCPRelay, deploymentTestQUICRelay}}},
 			"'--relay' '" + deploymentTestTCPRelay + "' '--relay' '" + deploymentTestQUICRelay + "'"},
 	} {
-		script, err := deploymentScript("/tmp/sailry-bootstrap-fixture",
-			&artifact{name: "sailry-host", digest: strings.Repeat("a", 64)},
-			&artifact{name: "libturso_sync_sdk_kit.so", digest: strings.Repeat("b", 64)},
-			&artifact{name: "native-seal.json", digest: strings.Repeat("c", 64)},
-			paths, "", &row.selection)
+		script, err := deploymentScript("/tmp/sailry-bootstrap-fixture", deploymentFiles{
+			binary:   &artifact{name: "sailry-host", digest: strings.Repeat("a", 64)},
+			database: &artifact{name: "libturso_sync_sdk_kit.so", digest: strings.Repeat("b", 64)},
+			seal:     &artifact{name: "native-seal.json", digest: strings.Repeat("c", 64)},
+		}, paths, "", &row.selection)
 		if err != nil || !strings.Contains(script, "\nset -- "+row.arguments+"\n") || strings.Contains(script, "curl ") || strings.Contains(script, "releases/latest") {
 			t.Fatalf("local deployment changed %s network arguments or fetched a mutable release: %v", row.selection.Kind, err)
 		}

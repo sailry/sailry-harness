@@ -2,24 +2,24 @@ set -eu
 umask 077
 command -v python3 >/dev/null
 test -d "$install_stage"
-test -f "$install_stage/sailry-host"
-test ! -L "$install_stage/sailry-host"
-test -f "$install_stage/$install_turso"
-test ! -L "$install_stage/$install_turso"
-test -f "$install_stage/native-seal.json"
-test ! -L "$install_stage/native-seal.json"
-if test "$(uname -s)" = Linux; then
-  install_actual="$(sha256sum "$install_stage/sailry-host")"
-  install_actual_turso="$(sha256sum "$install_stage/$install_turso")"
-  install_actual_seal="$(sha256sum "$install_stage/native-seal.json")"
-else
-  install_actual="$(shasum -a 256 "$install_stage/sailry-host")"
-  install_actual_turso="$(shasum -a 256 "$install_stage/$install_turso")"
-  install_actual_seal="$(shasum -a 256 "$install_stage/native-seal.json")"
+install_verify() {
+  test -f "$install_stage/$1"
+  test ! -L "$install_stage/$1"
+  if test "$(uname -s)" = Linux; then
+    install_actual="$(sha256sum "$install_stage/$1")"
+  else
+    install_actual="$(shasum -a 256 "$install_stage/$1")"
+  fi
+  test "${install_actual%% *}" = "$2"
+}
+install_verify sailry-host "$install_digest"
+install_verify "$install_turso" "$install_turso_digest"
+install_verify native-seal.json "$install_seal_digest"
+if test -n "$install_terminal"; then
+  install_verify "$install_terminal" "$install_terminal_digest"
+  install_verify ghostty-MIT.txt "$install_notice_digest"
+  chmod 600 "$install_stage/$install_terminal" "$install_stage/ghostty-MIT.txt"
 fi
-test "${install_actual%% *}" = "$install_digest"
-test "${install_actual_turso%% *}" = "$install_turso_digest"
-test "${install_actual_seal%% *}" = "$install_seal_digest"
 chmod 700 "$install_stage/sailry-host"
 chmod 600 "$install_stage/$install_turso" "$install_stage/native-seal.json"
 test "$("$install_stage/sailry-host" --version)" = "Sailry Host $install_version"
@@ -143,6 +143,12 @@ mkdir "$install_publish"
 cp "$install_stage/sailry-host" "$install_publish/sailry-host"
 cp "$install_stage/$install_turso" "$install_publish/$install_turso"
 cp "$install_stage/native-seal.json" "$install_publish/native-seal.json"
+if test -n "$install_terminal"; then
+  mkdir -p "$install_publish/licenses/source-notices"
+  cp "$install_stage/$install_terminal" "$install_publish/$install_terminal"
+  cp "$install_stage/ghostty-MIT.txt" "$install_publish/licenses/source-notices/ghostty-MIT.txt"
+  chmod 600 "$install_publish/$install_terminal" "$install_publish/licenses/source-notices/ghostty-MIT.txt"
+fi
 printf '1\n' > "$install_publish/managed-go-host"
 chmod 700 "$install_publish" "$install_publish/sailry-host"
 chmod 600 "$install_publish/$install_turso" "$install_publish/native-seal.json" "$install_publish/managed-go-host"

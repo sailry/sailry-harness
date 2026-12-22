@@ -124,7 +124,9 @@ func TestLocalDeploymentNativeRuntimePublication(t *testing.T) {
 			if !test.fresh {
 				installedVersion = verifiedVersion
 			}
-			script, err := deploymentScript(stage, artifacts["sailry-host"], artifacts["libturso_sync_sdk_kit.so"], artifacts[shipped.SealName], paths, installedVersion, nil)
+			script, err := deploymentScript(stage, deploymentFiles{
+				binary: artifacts["sailry-host"], database: artifacts["libturso_sync_sdk_kit.so"], seal: artifacts[shipped.SealName],
+			}, paths, installedVersion, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

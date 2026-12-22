@@ -39,6 +39,11 @@ type artifact struct {
 	size   int64
 }
 
+type deploymentFiles struct {
+	binary, database, seal *artifact
+	terminal, notice       *artifact
+}
+
 type installedIdentity struct {
 	Node    protocol.NodeID `json:"node"`
 	Version string          `json:"version"`
@@ -254,6 +259,28 @@ func (owner *Installations) installLocal(ctx context.Context, connection *crypto
 	if !present || entry.Size != database.size || entry.SHA256 != database.digest {
 		return unavailable("locally built Host Turso library does not match its package seal")
 	}
+	files := deploymentFiles{binary: binary, database: database, seal: seal}
+	goos, _, _ := strings.Cut(target, "-")
+	name := shipped.HostTerminalLibrary(goos)
+	if entry, listed := manifest.File(name); listed {
+		files.terminal, err = openArtifact(root, name)
+		if err != nil {
+			return err
+		}
+		defer files.terminal.file.Close()
+		if entry.Size != files.terminal.size || entry.SHA256 != files.terminal.digest {
+			return unavailable("locally built Host terminal library does not match its package seal")
+		}
+		files.notice, err = openArtifact(filepath.Join(root, "licenses", "source-notices"), "ghostty-MIT.txt")
+		if err != nil {
+			return err
+		}
+		defer files.notice.file.Close()
+	} else if name != "" {
+		if _, err := os.Lstat(filepath.Join(root, name)); !errors.Is(err, os.ErrNotExist) {
+			return unavailable("locally built Host terminal library is not sealed")
+		}
+	}
 	var installedVersion string
 	if expected != nil {
 		identity, err := inspectInstalled(ctx, connection, paths)
@@ -281,7 +308,10 @@ func (owner *Installations) installLocal(ctx context.Context, connection *crypto
 		}
 	}()
 	owner.Progress(caller, request, "installing")
-	for _, input := range []*artifact{binary, database, seal} {
+	for _, input := range []*artifact{binary, database, seal, files.terminal, files.notice} {
+		if input == nil {
+			continue
+		}
 		destination, _ := shellQuote(stage + "/" + input.name)
 		if _, err := commandSSH(ctx, connection, sshStaging, "umask 077; set -C; cat > "+destination, input.file); err != nil {
 			return err
@@ -292,7 +322,7 @@ func (owner *Installations) installLocal(ctx context.Context, connection *crypto
 	if _, err := commandSSH(ctx, connection, sshStaging, "umask 077; set -C; cat > "+destination, strings.NewReader(string(service))); err != nil {
 		return err
 	}
-	script, err := deploymentScript(stage, binary, database, seal, paths, installedVersion, selection)
+	script, err := deploymentScript(stage, files, paths, installedVersion, selection)
 	if err != nil {
 		return err
 	}
@@ -438,14 +468,19 @@ func inspectInstalled(ctx context.Context, connection *cryptossh.Client, paths D
 	return identity, nil
 }
 
-func deploymentScript(stage string, binary, database, seal *artifact, paths DeploymentOptions, installedVersion string, selection *protocol.NetworkSelection) (string, error) {
+func deploymentScript(stage string, files deploymentFiles, paths DeploymentOptions, installedVersion string, selection *protocol.NetworkSelection) (string, error) {
 	productVersion := link.CurrentProductVersion()
 	if !semver.IsValid("v" + productVersion) {
 		return "", invalid("invalid target Host version")
 	}
+	var terminal, terminalDigest, noticeDigest string
+	if files.terminal != nil {
+		terminal, terminalDigest, noticeDigest = files.terminal.name, files.terminal.digest, files.notice.digest
+	}
 	values := []struct{ name, value string }{
-		{"install_stage", stage}, {"install_turso", database.name},
-		{"install_digest", binary.digest}, {"install_turso_digest", database.digest}, {"install_seal_digest", seal.digest},
+		{"install_stage", stage}, {"install_turso", files.database.name},
+		{"install_digest", files.binary.digest}, {"install_turso_digest", files.database.digest}, {"install_seal_digest", files.seal.digest},
+		{"install_terminal", terminal}, {"install_terminal_digest", terminalDigest}, {"install_notice_digest", noticeDigest},
 		{"install_root", paths.ProgramRoot}, {"install_data", paths.Profile}, {"install_service_path", paths.ServicePath},
 		{"install_command", paths.CommandPath}, {"install_version", productVersion},
 		{"SAILRY_HOST_EXPECT_CURRENT_VERSION", installedVersion},

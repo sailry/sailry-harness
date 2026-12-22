@@ -26,6 +26,19 @@ import (
 // SealName is the seal's file name in the shipped directory.
 const SealName = "native-seal.json"
 
+// HostTerminalLibrary names the optional terminal runtime shipped alongside
+// a standalone Host. A Host without the plugin has no such seal entry.
+func HostTerminalLibrary(goos string) string {
+	switch goos {
+	case "linux":
+		return "libghostty-vt.so"
+	case "darwin":
+		return "libghostty-vt.dylib"
+	default:
+		return ""
+	}
+}
+
 // File is one sealed library.
 type File struct {
 	Name   string `json:"name"`

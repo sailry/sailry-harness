@@ -67,7 +67,8 @@ func copyTree(src, dst string) error {
 
 func TestHostArchiveStagesOnlyLinkedTerminalRuntime(t *testing.T) {
 	t.Parallel()
-	directory, stage, env := hostArchiveFixture(t, "", "0.1.0")
+	repository := strings.TrimSuffix(identity.SuccessorHost("example/successor").Downloads(), "/releases/download")
+	directory, stage, env := hostArchiveFixture(t, repository, "0.1.0")
 	const name = "libghostty-vt.so"
 	library := filepath.Join(stage, "host", name)
 	if _, err := os.Stat(library); !os.IsNotExist(err) {
@@ -95,6 +96,18 @@ func TestHostArchiveStagesOnlyLinkedTerminalRuntime(t *testing.T) {
 		t.Fatalf("packaged terminal runtime = %q", got)
 	}
 	readInstallerFixture(t, filepath.Join(stage, "host", "licenses", "source-notices", "ghostty-MIT.txt"))
+	publishInstallerArchive(t, directory, repository, "0.1.0", stage)
+	home := t.TempDir()
+	installer := exec.CommandContext(t.Context(), "/bin/bash", filepath.Join(stage, "host", "install-host.sh"))
+	installer.Env = append(slices.Clone(env), "HOME="+home)
+	if output, err := installer.CombinedOutput(); err != nil {
+		t.Fatalf("install archive with terminal: %v\n%s", err, output)
+	}
+	root := filepath.Join(home, ".local", "lib", "sailry")
+	if got := readInstallerFixture(t, filepath.Join(root, name)); string(got) != string(pinned) {
+		t.Fatalf("installed terminal runtime = %q", got)
+	}
+	readInstallerFixture(t, filepath.Join(root, "licenses", "source-notices", "ghostty-MIT.txt"))
 	writeInstallerFixture(t, asset, []byte("changed download"))
 	if output, err := run(); err == nil || !strings.Contains(string(output), "libghostty-vt checksum mismatch") {
 		t.Fatalf("corrupt terminal runtime: %v\n%s", err, output)

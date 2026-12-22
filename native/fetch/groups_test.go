@@ -86,6 +86,28 @@ func TestSelectiveStageAndSeal(t *testing.T) {
 	}
 }
 
+func TestStandaloneHostSealsOptionalTerminal(t *testing.T) {
+	for goos, library := range map[string]string{"linux": "libghostty-vt.so", "darwin": "libghostty-vt.dylib"} {
+		run := &stage{goos: goos, host: true, output: t.TempDir()}
+		target := goos + "/amd64"
+		for _, name := range []string{tursoLibrary(goos), library} {
+			if err := os.WriteFile(filepath.Join(run.output, name), []byte("fixture"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			if err := run.seal(run.output, target, turso, "", ""); err != nil {
+				t.Fatal(err)
+			}
+			seal, err := shipped.Read(run.output, target)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, listed := seal.File(library); listed != (name == library) || seal.Check(run.output, name) != nil {
+				t.Fatalf("unexpected %s Host seal after staging %s: %+v", goos, name, seal)
+			}
+		}
+	}
+}
+
 func TestSpeechSelectionMatchesSeal(t *testing.T) {
 	t.Chdir("../..")
 	run := &stage{goos: "linux", triple: triples["linux/amd64"], output: t.TempDir()}
