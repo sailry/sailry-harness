@@ -1303,7 +1303,7 @@ func (s *State) replyAvatar(c *ui.Context, name, role string, size float32) {
 			kit.BeamAvatar(c, name, size)
 		}
 	}
-	if s.cache == nil || s.cache.binding == nil || s.cache.mount.slot == s.cache.mount.id {
+	if s.cache == nil || (s.cache.binding == nil && s.cache.published == nil) || s.cache.mount.slot == s.cache.mount.id {
 		draw()
 		return
 	}

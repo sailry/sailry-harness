@@ -11,7 +11,7 @@ import (
 // in its own paragraph. Decorations and custom fences capture their renderer
 // at mount, so they still need a new binding on the first live page.
 func (m *sessionMount) promotePreview(t *Turn, prev *publishedRow, resource uint64) bool {
-	if m.slot != m.id || t.ExternalSender != nil || len(t.Images)+len(t.Files)+len(t.Segments)+len(t.Reply.Citations) != 0 ||
+	if t.ExternalSender != nil || len(t.Images)+len(t.Files)+len(t.Segments)+len(t.Reply.Citations) != 0 ||
 		len(m.state.turnReferences(m.id, m.session, t.ID)) != 0 {
 		return false
 	}

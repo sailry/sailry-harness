@@ -26,6 +26,7 @@ type transcriptResources interface {
 type textProjection struct {
 	presentation  textPresentation
 	usesResources bool
+	fences        []string
 	imageSources  []any
 	blocks        []projectedBlock
 	input         projectedAttachments
@@ -112,6 +113,11 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		// A delta in the tail advances the feed generation for every row.
 		// Compare this reply by its values, catalog and resource owner.
 		presentation.generation = 0
+		if panel.resource != 0 && reflect.ValueOf(m.actions).Comparable() {
+			// An in-place notice can target a different turn or pane.
+			// Compare the action owner and row data, not the notice count.
+			presentation.target, presentation.invalidation = m.actions, 0
+		}
 		presentation.docked, presentation.catalog, presentation.resources = panel.identity, panel.catalog, panel.resource
 	} else {
 		if host, ok := m.actions.(transcriptResources); ok && generation != 0 {
@@ -144,7 +150,8 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		if !prev.usesResources || len(prev.imageSources) != 0 {
 			comparison.resources = 0
 		}
-		if prev.presentation == comparison && slices.Equal(prev.imageSources, sources) && prev.sameBlocks(r.Blocks) &&
+		if prev.presentation == comparison && !slices.ContainsFunc(prev.fences, m.registeredFence) &&
+			slices.Equal(prev.imageSources, sources) && prev.sameBlocks(r.Blocks) &&
 			slices.Equal(prev.citations, r.Citations) && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t) {
 			if resources && len(prev.imageSources) != 0 {
 				// The same resolver survived first publication. Subsequent
@@ -164,6 +171,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 			return nil
 		}
 	}
+	var fences []string
 	items := len(t.Images) + len(t.Files)
 	usesResources := items != 0 || len(r.Citations) != 0
 	for i := range r.Blocks {
@@ -183,8 +191,13 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 			// when another row streams, but never freeze an opaque renderer.
 			if resources {
 				usesResources = usesResources || strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://")
-				if m.customFence(b.Text) {
-					return nil
+				for lang := range fenceLanguages(b.Text) {
+					if lang == "card" || lang == "mermaid" || m.registeredFence(lang) {
+						return nil
+					}
+					if lang != "" {
+						fences = append(fences, lang)
+					}
 				}
 				continue
 			}
@@ -199,7 +212,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	if !usesResources {
 		presentation.resources = 0
 	}
-	next := &textProjection{presentation: presentation, usesResources: usesResources, blocks: make([]projectedBlock, len(r.Blocks)), citations: slices.Clone(r.Citations)}
+	next := &textProjection{presentation: presentation, usesResources: usesResources, fences: fences, blocks: make([]projectedBlock, len(r.Blocks)), citations: slices.Clone(r.Citations)}
 	if !resources {
 		next.imageSources = sources
 	}
@@ -430,10 +443,11 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		if prev != nil && slices.ContainsFunc(prev.fences, m.registeredFence) {
 			prev = nil
 		}
-		panel := m.dockedPublication()
-		if panel.generation == 0 || panel.resource == 0 {
+		panel := m.dockedPublication(!t.Reply.Status.Active() && t.Editing == nil)
+		if panel.resource == 0 {
 			return nil
 		}
+		key.preview = panel.generation == 0
 		key.docked, key.resources = panel.identity, panel.resource
 		key.generation, key.catalog = panel.generation, panel.catalog
 	} else if s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff {
@@ -557,7 +571,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if t.Reply.Status.Active() {
 		key.elapsed = t.Reply.PhaseElapsed.Truncate(time.Second)
 	}
-	if !direct && prev != nil && !prev.bound && prev.status == t.Reply.Status && prev.key == key && (!prev.history || sameInput()) {
+	if !direct && !key.preview && prev != nil && !prev.bound && prev.status == t.Reply.Status && prev.key == key && (!prev.history || sameInput()) {
 		return prev
 	}
 	// Expanded and long histories can outlive many publications from a
@@ -576,6 +590,10 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		promote := old.preview && !key.preview && published
 		if promote {
 			old.preview, old.resources = false, key.resources
+			// The preview and feed must still have the same panel, action
+			// target and chrome. Avatar and permission bindings follow the
+			// new speaker catalog and writable state independently.
+			old.catalog, old.docked.readonly = key.catalog, key.docked.readonly
 		}
 		if old == key && sameInput() && slices.Equal(prev.citations, r.Citations) {
 			var same bool

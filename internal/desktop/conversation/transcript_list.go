@@ -749,10 +749,14 @@ func (l *transcriptList) view() ui.Element {
 					t.Images = snapshot.published.input.images
 				}
 				if snapshot.published != nil && snapshot.published.key.preview {
-					host := m.actions.(publishedTranscript)
+					host := m.actions
 					cache.published = ui.NewMemo(func() bool {
 						m.revision.Get()
-						return host.TranscriptGeneration() != 0
+						if m.slot != m.id {
+							generation, _ := host.(dockedFeed).DockedTextGeneration()
+							return generation != 0
+						}
+						return host.(publishedTranscript).TranscriptGeneration() != 0
 					})
 				}
 				if pos.bound {

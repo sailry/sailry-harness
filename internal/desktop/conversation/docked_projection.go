@@ -17,6 +17,12 @@ type dockedResources interface {
 	DockedResourceRevision() (uint64, string)
 }
 
+// An opening page can own a scoped preview before a live feed exists.
+// Its revision is meaningful only in that panel, never as a live revision.
+type dockedPreview interface {
+	DockedPreviewRevision() (uint64, string)
+}
+
 // Window mounts bind their own result cards and refresh secondary metadata
 // separately from the stream. Other hosts may pass opaque draw callbacks.
 type dockedDetails interface {
@@ -42,7 +48,7 @@ type dockedProjection struct {
 	generation, catalog, resource uint64
 }
 
-func (m *sessionMount) dockedPublication() dockedProjection {
+func (m *sessionMount) dockedPublication(allowPreview bool) dockedProjection {
 	s := m.session
 	feed, ok := m.actions.(dockedFeed)
 	if !ok || s == nil {
@@ -51,12 +57,13 @@ func (m *sessionMount) dockedPublication() dockedProjection {
 	var p dockedProjection
 	p.generation, p.catalog = feed.DockedTextGeneration()
 	if p.generation == 0 {
-		return dockedProjection{}
-	}
-	p.identity.footer, p.identity.results = s.ReplyFooter != nil, s.RenderTurnResult != nil
-	if host, ok := feed.(dockedResources); ok {
+		if host, ok := feed.(dockedPreview); ok && allowPreview {
+			p.resource, p.identity.scope = host.DockedPreviewRevision()
+		}
+	} else if host, ok := feed.(dockedResources); ok {
 		p.resource, p.identity.scope = host.DockedResourceRevision()
 	}
+	p.identity.footer, p.identity.results = s.ReplyFooter != nil, s.RenderTurnResult != nil
 	if p.resource == 0 {
 		return p
 	}
@@ -72,7 +79,7 @@ func (m *sessionMount) dockedProjection(t *Turn) dockedProjection {
 	if s == nil || s.Loading || m.opaqueTurnDetails(s) || len(t.Segments) != 0 || r.Changes != nil {
 		return dockedProjection{}
 	}
-	p := m.dockedPublication()
+	p := m.dockedPublication(false)
 	if p.generation == 0 {
 		return dockedProjection{}
 	}
