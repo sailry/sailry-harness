@@ -4,6 +4,7 @@ import (
 	"image"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -20,6 +21,64 @@ func (f *openingImageFeed) TranscriptImageSource(id string) any {
 		return nil
 	}
 	return f.source + id
+}
+
+func TestInputImageWhileWaitingForFirstToken(t *testing.T) {
+	for _, mode := range []string{"pending", "opening", "published"} {
+		t.Run(mode, func(t *testing.T) {
+			s, feed := New(), &openingImageFeed{source: "initial"}
+			loads := 0
+			session := &Session{ResolveImage: func(_ string, im Image) Image {
+				if !im.ThumbnailFactsOnly() {
+					loads++
+				}
+				return im
+			}}
+			turns := []Turn{{ID: "current", User: "Check this image", Images: []Image{{ID: "img", Name: "Screenshot", Width: 960, Height: 600}},
+				Reply: Reply{Status: Running, Phase: AwaitingResponse}}}
+			if mode == "pending" {
+				turns[0].InputOnly, turns[0].Arriving, turns[0].Delivery = true, true, Sending
+			}
+			if mode == "published" {
+				feed.generation, feed.revision = 1, 1
+			}
+			tt := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Dark)
+				View(c, s, "chat", turns, session, feed)
+			}, 1000, 920, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			tt.Frame()
+			before := loads
+			if before == 0 {
+				t.Fatal("missing thumbnail")
+			}
+			update := func() { s.UpdateSession("chat", turns, session, feed) }
+			for i := range 9 {
+				tt.Advance(100 * time.Millisecond)
+				if mode == "published" {
+					feed.generation++
+				}
+				turns[0].Images = slices.Clone(turns[0].Images)
+				turns[0].Reply.Elapsed = time.Duration(i) * time.Second
+				checkRowRefresh(t, tt, false, update)
+				checkRowRefresh(t, tt, false, func() { s.NotifySession("chat") })
+			}
+			if before != loads {
+				t.Fatalf("waiting reloaded the thumbnail %d times", loads-before)
+			}
+			if mode == "published" {
+				feed.revision++
+			} else {
+				feed.source = "replacement"
+			}
+			checkRowRefresh(t, tt, true, update)
+			if loads == before {
+				t.Fatal("a changed image owner must rebind the thumbnail")
+			}
+		})
+	}
 }
 
 func TestOpeningHistoryRetainsTableAndImages(t *testing.T) {

@@ -88,7 +88,7 @@ type transcriptImageSource interface {
 	TranscriptImageSource(id string) any
 }
 
-func (m *sessionMount) provisionalImageSources(t *Turn) []any {
+func (m *sessionMount) provisionalImageSources(images []Image, blocks []Block) []any {
 	host, ok := m.actions.(transcriptImageSource)
 	if !ok || m.session.ResolveImage == nil {
 		return nil
@@ -107,11 +107,11 @@ func (m *sessionMount) provisionalImageSources(t *Turn) []any {
 		}
 		return true
 	}
-	if !add(t.Images) {
+	if !add(images) {
 		return nil
 	}
-	for i := range t.Reply.Blocks {
-		b := &t.Reply.Blocks[i]
+	for i := range blocks {
+		b := &blocks[i]
 		if b.Kind == ImagesBlock && !add(b.Images) {
 			return nil
 		}

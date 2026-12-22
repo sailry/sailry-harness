@@ -101,7 +101,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 			presentation.resources = host.TranscriptResourceRevision()
 		}
 		if presentation.resources == 0 || prev != nil && len(prev.imageSources) != 0 {
-			sources = m.provisionalImageSources(t)
+			sources = m.provisionalImageSources(t.Images, r.Blocks)
 		}
 		if generation == 0 || presentation.resources != 0 || len(sources) != 0 {
 			// Provisional pages lack a general resource guarantee. Only
@@ -336,17 +336,18 @@ type publishedTranscript interface {
 }
 
 type publishedRow struct {
-	outgoing   bool
-	noticeOnly bool
-	compaction *Compaction
-	extras     inputExtras
-	history    bool
-	blocks     []Block
-	citations  []Citation
-	bound      bool
-	status     RunStatus
-	input      projectedAttachments
-	guidance   guidanceSnapshot
+	imageSources []any
+	outgoing     bool
+	noticeOnly   bool
+	compaction   *Compaction
+	extras       inputExtras
+	history      bool
+	blocks       []Block
+	citations    []Citation
+	bound        bool
+	status       RunStatus
+	input        projectedAttachments
+	guidance     guidanceSnapshot
 
 	key      textPresentation
 	revision uint64
@@ -361,6 +362,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	t := &m.turns[i]
 	key := m.presentation(i)
 	key.target = m.actions
+	var imageSources []any
 	if m.slot != m.id && t.InputOnly && t.Delivery != NoDelivery {
 		// A draft can precede its first published feed. A plain outgoing
 		// message only needs the action owner, text and live delivery label.
@@ -395,13 +397,19 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		key.generation, key.catalog = host.TranscriptGeneration(), host.TranscriptPageRevision()
 		if key.generation == 0 || key.catalog == 0 {
 			// During opening and reconnection there is no immutable feed.
-			// Live blocks and a first plain send have local bindings. Never
-			// retain provisional attachments or compactions.
+			// Live blocks have local bindings. A static input thumbnail
+			// can also have a stable owner before the feed is published.
 			pending := t.InputOnly && t.Delivery != NoDelivery && len(t.Segments) == 0 &&
 				t.ExternalSender == nil && t.Origin == nil && t.Marker == nil && len(m.state.turnReferences(m.id, s, t.ID)) == 0
 			live := !t.InputOnly && t.Reply.Status.Active() && len(t.Segments) <= maxProjectedItems
-			if (!pending && !live) || t.Compaction != nil || len(t.Images)+len(t.Files) != 0 {
+			if (!pending && !live) || t.Compaction != nil || len(t.Files) != 0 {
 				return nil
+			}
+			if len(t.Images) != 0 {
+				imageSources = m.provisionalImageSources(t.Images, nil)
+				if len(imageSources) == 0 {
+					return nil
+				}
 			}
 			if pending {
 				key.invalidation = 0
@@ -435,7 +443,8 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		prev = nil
 	}
 	sameInput := func() bool {
-		return prev.extras.matches(m, t.ID, t.ExternalSender, t.Origin, t.Marker) && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t)
+		return slices.Equal(prev.imageSources, imageSources) && prev.extras.matches(m, t.ID, t.ExternalSender, t.Origin, t.Marker) &&
+			prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t)
 	}
 	// Both a pending send and a published external notice display just
 	// the input. Only the former has a live delivery label. A segmented
@@ -444,7 +453,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	noticeOnly := t.InputOnly && t.Delivery == NoDelivery && !t.Arriving && len(t.Segments) == 0 &&
 		t.Reply.Notice && t.ExternalSender != nil && key.resources != 0
 	if outgoing || noticeOnly {
-		key.generation, key.catalog = 0, 0
+		key.generation, key.catalog, key.elapsed = 0, 0, 0
 		if noticeOnly {
 			// Recheck the sender, references and attachments on an in-place
 			// notification. Their resource owner is part of the key.
@@ -453,7 +462,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		if prev != nil && prev.outgoing == outgoing && prev.noticeOnly == noticeOnly && prev.key == key && sameInput() {
 			return prev
 		}
-		next := &publishedRow{outgoing: outgoing, noticeOnly: noticeOnly, key: key, revision: revision}
+		next := &publishedRow{outgoing: outgoing, noticeOnly: noticeOnly, key: key, revision: revision, imageSources: imageSources}
 		if !next.input.capture(t.Images, t.Files) || !next.guidance.capture(m, t) {
 			return nil
 		}
@@ -480,7 +489,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		if prev != nil && prev.bound && prev.status == t.Reply.Status && prev.key == frame && sameInput() {
 			return prev
 		}
-		next := &publishedRow{bound: true, key: frame, status: t.Reply.Status, revision: revision}
+		next := &publishedRow{bound: true, key: frame, status: t.Reply.Status, revision: revision, imageSources: imageSources}
 		if next.input.capture(t.Images, t.Files) {
 			next.guidance.captureSegments(m, t)
 			next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
