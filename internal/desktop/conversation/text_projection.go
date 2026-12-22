@@ -338,7 +338,12 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if ok {
 		key.generation, key.catalog = host.TranscriptGeneration(), host.TranscriptPageRevision()
 		if key.generation == 0 || key.catalog == 0 {
-			return nil
+			// During opening and reconnection there is no immutable feed.
+			// Only live block bindings can recheck each delivery. The outer
+			// row must not retain a provisional attachment or compaction.
+			if !t.Reply.Status.Active() || t.Compaction != nil || t.InputOnly || len(t.Images)+len(t.Files) != 0 || len(t.Segments) > maxProjectedItems {
+				return nil
+			}
 		}
 		key.resources = host.TranscriptResourceRevision()
 	} else if !m.dataReply(t) {
@@ -390,9 +395,14 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if prev != nil && prev.outgoing {
 		prev = nil
 	}
-	if t.Reply.Status == Running || t.Reply.Status == Stopping {
+	if t.Reply.Status.Active() {
 		frame := key
-		frame.elapsed, frame.generation, frame.catalog, frame.resources = 0, 0, 0, 0
+		// Explicit in-place notifications wake the block source directly.
+		frame.elapsed, frame.generation, frame.catalog, frame.invalidation = 0, 0, 0, 0
+		// With no input attachments, only individual blocks own resources.
+		if len(t.Images)+len(t.Files) == 0 {
+			frame.resources = 0
+		}
 		if prev != nil && prev.bound && prev.status == t.Reply.Status && prev.key == frame && sameInput() {
 			return prev
 		}

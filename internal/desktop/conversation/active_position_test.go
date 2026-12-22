@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
@@ -58,5 +59,84 @@ func TestBoundToolStreamFollowsTurnAcrossHistoryPages(t *testing.T) {
 		if a.clockRow != len(turns)-1 || !tt.HasText(text) || !tt.HasText(Elapsed(r.Elapsed)) || !tt.HasText("Step 0") {
 			t.Fatalf("lost active row after page %d: clock row=%d texts=%q", i, a.clockRow, tt.Texts())
 		}
+	}
+}
+
+func TestBoundToolStreamRefreshesWithoutANewPublication(t *testing.T) {
+	for _, mode := range []string{"notify", "opening", "offline"} {
+		t.Run(mode, func(t *testing.T) {
+			s, session, a := New(), &Session{}, &movingFeed{}
+			status := Running
+			if mode == "notify" {
+				a.generation, a.revision = 1, 1
+			}
+			if mode == "offline" {
+				status = Unsynced
+			}
+			load := func(version int) func(func(*Output)) func() {
+				return func(apply func(*Output)) func() {
+					apply(&Output{Text: fmt.Sprintf("Detail %d", version)})
+					return nil
+				}
+			}
+			turns := []Turn{{ID: "live", User: "Go", Reply: Reply{Status: status, Phase: AwaitingResponse, Blocks: []Block{
+				{Kind: ToolsBlock, Calls: []Call{{ID: "command", Label: "Command", Output: &Output{}, Load: load(0)}}},
+				{Text: "Previous answer"},
+				{Kind: ToolsBlock, Calls: []Call{{ID: "later", Label: "Starting"}}},
+				{Text: "First"},
+			}}}}
+			tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 980, 820, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			r := &turns[0].Reply
+			update := func() {
+				if mode == "notify" {
+					s.NotifySession("chat")
+				} else {
+					s.UpdateSession("chat", turns, session, a)
+				}
+			}
+			for i := 1; i <= 4; i++ {
+				if mode != "notify" {
+					r.Blocks[0].Calls[0].Load = load(i)
+				}
+				call := &r.Blocks[2].Calls[0]
+				call.Label = fmt.Sprintf("Action %d", i)
+				r.Blocks[3].Text = fmt.Sprintf("Result %d", i)
+				checkRowRefresh(t, tt, false, update)
+				tt.Advance(time.Second)
+				if !tt.HasText(call.Label) || !tt.HasText(r.Blocks[3].Text) || !tt.HasText("Previous answer") {
+					t.Fatalf("stale content: %q", tt.Texts())
+				}
+			}
+			if mode != "notify" {
+				if err := tt.Click("Command"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				if !tt.HasText("Detail 4") {
+					t.Fatalf("retained an obsolete loader: %q", tt.Texts())
+				}
+			}
+			if status == Unsynced {
+				label := i18n.In("en", "turn_waiting_controller")
+				r.Phase = WaitingController
+				checkRowRefresh(t, tt, false, update)
+				if tt.HasText(label) {
+					t.Fatal("offline snapshot advertised a live phase")
+				}
+				a.generation, a.revision, r.Status = 1, 1, Running
+				checkRowRefresh(t, tt, true, update)
+				if !tt.HasText(label) {
+					t.Fatalf("live phase missing after reconnect: %q", tt.Texts())
+				}
+			}
+			turns[0].User = "Edited input"
+			checkRowRefresh(t, tt, true, update)
+			if !tt.HasText("Edited input") {
+				t.Fatal("input correction was missed")
+			}
+		})
 	}
 }

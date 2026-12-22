@@ -103,7 +103,7 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 	walkBlocks("work-"+key, parts.work, workText, video, func(item blockItem) { v.work = append(v.work, item) })
 	walkBlocks(key, parts.answer, answerText, video, func(item blockItem) { v.answer = append(v.answer, item) })
 	walkBlocks(key+"-errors", parts.failures, nil, video, func(item blockItem) { v.failures = append(v.failures, item) })
-	if latest {
+	if latest && b.status != Unsynced {
 		v.phase = r.Phase
 		line := phaseLine{true, r.Phase, r.Waiting, r.LoginRecovery}
 		if showPhase(r, parts) {
@@ -137,10 +137,10 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 	}
 	scope := s.contentScope()
 	type version struct {
-		generation, page, resource uint64
-		phase                      Phase
-		waiting                    int
-		login                      bool
+		generation, page, resource, invalidation uint64
+		phase                                    Phase
+		waiting                                  int
+		login                                    bool
 	}
 	source := ui.NewMemo(func() version {
 		revision := m.revision.Get()
@@ -153,7 +153,15 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 			return version{generation: revision}
 		}
 		r := &m.turns[i].Reply
-		return version{host.TranscriptGeneration(), host.TranscriptPageRevision(), host.TranscriptResourceRevision(), r.Phase, r.Waiting, r.LoginRecovery}
+		v := version{
+			generation: host.TranscriptGeneration(), page: host.TranscriptPageRevision(),
+			resource: host.TranscriptResourceRevision(), invalidation: m.invalidation,
+			phase: r.Phase, waiting: r.Waiting, login: r.LoginRecovery,
+		}
+		if v.generation == 0 || v.page == 0 {
+			v.invalidation = revision
+		}
+		return v
 	})
 	view := ui.NewMemo(func() *replyView {
 		source.Get()
@@ -196,7 +204,7 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 						if i >= len(list) {
 							return blockItem{}, PhaseNone, false, 0
 						}
-						active := latest && (name == "answer" || name == "work-body" && len(v.answer)+len(v.failures) == 0)
+						active := latest && b.status != Unsynced && (name == "answer" || name == "work-body" && len(v.answer)+len(v.failures) == 0)
 						return list[i], v.phase, active, v.resource
 					})
 				})
@@ -228,12 +236,12 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, query func() string, read func() (blockItem, Phase, bool, uint64)) {
 	m, s := b.mount, b.mount.state
 	type shape struct {
-		key, motion    string
-		resource       uint64
-		kind           BlockKind
-		active, videos bool
-		detail         bool
-		phase          Phase
+		key, motion        string
+		resource, delivery uint64
+		kind               BlockKind
+		active, videos     bool
+		detail             bool
+		phase              Phase
 	}
 	var snapshot []Block
 	var previous *Block
@@ -275,11 +283,17 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 		case ToolsBlock, ImagesBlock, FilesBlock:
 			x.resource = resource
 		}
+		// With no resource guarantee, an unchanged ID or label can still
+		// point at a new loader. Refresh only the block that captures it.
+		if resource == 0 && unversionedResources(item.b) {
+			x.delivery = m.revision.Get()
+		}
 		if x.active && x.kind != ProgressBlock {
 			x.phase = phase
 		}
 		return x
 	})
+	shimmer := b.status == Running || b.status == Stopping
 	ui.Dynamic(func() {
 		x := layout.Get()
 		if x.key == "" {
@@ -294,7 +308,7 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 					}
 					row.Children(func() {
 						if x.kind == ToolsBlock {
-							s.boundTools(c, func() []Call { return content.Get().Calls }, true)
+							s.boundTools(c, func() []Call { return content.Get().Calls }, shimmer)
 							return
 						}
 						// Keep the button and any open provider details mounted as
@@ -316,8 +330,25 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 				spans := s.spans
 				s.spans = nil
 				defer func() { s.spans = spans }()
-				s.drawBlock(c, turn, item, x.active, true, false, x.phase, m.actions, text.Get, query)
+				s.drawBlock(c, turn, item, x.active, shimmer, false, x.phase, m.actions, text.Get, query)
 			})
 		})
 	})
+}
+
+func unversionedResources(b Block) bool {
+	switch b.Kind {
+	case ImagesBlock, FilesBlock:
+		return true
+	case TextBlock:
+		return strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://") || strings.Contains(b.Text, "```") || strings.Contains(b.Text, "~~~")
+	case ToolsBlock:
+		for i := range b.Calls {
+			call := &b.Calls[i]
+			if call.Load != nil || call.BackgroundDetail != nil || call.Output != nil && (call.Output.Copy != nil || call.Output.AttachCards != nil || len(call.Output.Images)+len(call.Output.Publications) != 0) {
+				return true
+			}
+		}
+	}
+	return false
 }
