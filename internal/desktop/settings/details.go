@@ -95,26 +95,44 @@ func DetailsTitle(c *ui.Context, s *State) string {
 // summary and content. Its title is the window header's (DetailsTitle), and
 // the header's fold toggle closes it.
 func DetailsPanel(c *ui.Context, s *State) {
+	type page struct {
+		detail *Detail
+		id     string
+		kind   DetailKind
+	}
+	current := ObserveValue(s.Model, func() page {
+		if d := s.Details; d != nil {
+			return page{d, d.ID, d.Kind}
+		}
+		return page{}
+	})
 	ui.Dynamic(func() {
-		s.observe()
-
-		d := s.Details
+		d := current().detail
 		if d == nil {
 			return
 		}
 		p := theme.Of(c)
 		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-		if !s.Live && d.Load.Advance(c.Now()) {
+		// Stop listening to preview ticks on the same frame the skeleton
+		// disappears, so the next update cannot replace a pressed control.
+		loading := !s.Live && d.Load.Advance(c.Now())
+		if loading {
 			ui.OnCleanup(c.After(preview.Tick, s.Refresh))
+		}
+		if d.Kind != DetailPlugin || loading {
+			s.observe()
 		}
 		ui.Column().Key("extension-details").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
 			ui.ScrollView().Key(d.ID).Style(style.Grow(1), style.Shrink(1)).Children(func() {
 				ui.Column().Style(style.Padding(20, 28, 28, 28), style.Gap(20), style.MinWidth(0)).Children(func() {
 					switch d.Kind {
 					case DetailPlugin:
-						if pk := s.pkg(d.ID); pk != nil {
-							pluginDetails(c, s, pk, d)
-						}
+						pluginDetails(c, s, func() *preview.Package {
+							if pk := s.pkg(d.ID); pk != nil {
+								return pk
+							}
+							return &preview.Package{}
+						}, d)
 					case DetailSkill:
 						skillDetails(c, s, d)
 					case DetailTheme:
@@ -321,10 +339,37 @@ func facts(c *ui.Context, rows [][2]string) {
 
 // pluginDetails is the summary with Install or Update, what the plugin needs,
 // its tabs and their content.
-func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
+func pluginDetails(c *ui.Context, s *State, read func() *preview.Package, d *Detail) {
+	// The host can replace the catalog with an equal copy or edit it in
+	// place. Observe only the visible tab and resolve the record by ID.
+	type header struct {
+		id, name, description, icon, tint, requires, unsupported string
+		installed, installable, update, busy, loading            bool
+		tab                                                      int
+		version, host, source                                    string
+		official, pinned, hideHosts                              bool
+	}
+	current := ObserveValue(s.Model, func() header {
+		p := read()
+		h := header{id: p.ID, name: p.Name, description: p.Description, icon: p.Icon, tint: p.Tint,
+			requires: p.Requires, unsupported: p.Unsupported, installed: p.Installed, installable: p.Installable,
+			update: Update(p), busy: s.Busy[BusyPackage+p.ID], loading: d.Load.Loading, tab: d.Tab}
+		if d.Tab == 0 {
+			h.version, h.host, h.source = p.Version, p.Host, p.Source
+			h.official, h.pinned, h.hideHosts = p.Official, p.Pinned, s.HideHosts
+		}
+		return h
+	})
+	tools := ObserveRows(s.Model, func() []string { return read().Tools })
+	skills := ObserveRows(s.Model, func() []string { return read().Skills })
+	mcp := ObserveRows(s.Model, func() []string { return read().MCP })
+	permissions := ObserveRows(s.Model, func() []string { return read().Permissions })
 	ui.Dynamic(func() {
-		s.observe()
-
+		if current().id == "" {
+			return
+		}
+		record := *read()
+		pk := &record
 		p := theme.Of(c)
 		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 		var action func()
@@ -407,9 +452,9 @@ func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
 				items []string
 			}
 			allGroups := []featureGroup{
-				{key: "market_details_tools", icon: icons.Settings2, items: pk.Tools},
-				{key: "market_details_skills", icon: icons.BookOpen, items: pk.Skills},
-				{key: "market_details_mcp", icon: icons.Network, items: pk.MCP},
+				{key: "market_details_tools", icon: icons.Settings2, items: tools()},
+				{key: "market_details_skills", icon: icons.BookOpen, items: skills()},
+				{key: "market_details_mcp", icon: icons.Network, items: mcp()},
 			}
 			var groups []featureGroup
 			for _, g := range allGroups {
@@ -441,13 +486,13 @@ func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
 			ui.Column().Key("permissions-section").Style(style.Gap(8)).Children(func() {
 				ui.Text(t("market_details_permissions")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 				ui.Column().Key("permissions").Style(style.BorderWidth(1), style.BorderColor(p.Border), style.Radius(p.RadiusLg)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
-					if len(pk.Permissions) == 0 {
+					if len(permissions()) == 0 {
 						ui.Row().Key("none").Style(style.Padding(10, 12)).Children(func() {
 							ui.Text(t("market_details_permission_none")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 						})
 						return
 					}
-					for _, k := range pk.Permissions {
+					for _, k := range permissions() {
 						ui.Row().Key(k).Style(style.Gap(10), style.Padding(10, 12), style.Align(style.Center)).Children(func() {
 							ui.Icon(icons.Shield).Style(style.FontSize(16), style.TextColor(p.MutedForeground))
 							ui.Text(t(k)).Style(style.FontSize(kit.RowFont), style.Grow(1), style.Shrink(1))
@@ -456,23 +501,36 @@ func pluginDetails(c *ui.Context, s *State, pk *preview.Package, d *Detail) {
 				})
 			})
 		case 1:
-			pluginVersions(c, s, pk)
+			pluginVersions(c, s, read)
 		}
 	})
 }
 
-func pluginVersions(c *ui.Context, s *State, pk *preview.Package) {
-	versionToInstall := ui.NewSignal("")
-	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
+func pluginVersions(c *ui.Context, s *State, read func() *preview.Package) {
+	type release struct {
+		id, name, version, marketVersion, latest, notes string
+		installed, pinned, official, update, busy       bool
+	}
+	current := ObserveValue(s.Model, func() release {
+		p := read()
+		return release{p.ID, p.Name, p.Version, p.MarketVersion, p.Latest, p.Notes,
+			p.Installed, p.Pinned, p.Official, Update(p), s.Busy[BusyPackage+p.ID]}
+	})
+	versions := ObserveRows(s.Model, func() []preview.PackageVersion { return read().Versions })
+	permissions := ObserveRows(s.Model, func() []string { return read().AddedPermissions })
 	ui.Dynamic(func() {
-		s.observe()
-
+		if current().id == "" {
+			return
+		}
+		record := *read()
+		record.Versions, record.AddedPermissions = versions(), permissions()
+		pk := &record
+		// Retire pending confirmation if release availability or permissions change.
+		versionToInstall := ui.NewSignal("")
 		p := theme.Of(c)
 		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 		busy := s.Busy[BusyPackage+pk.ID]
 		list := ui.Column().Key("versions")
-		// target is the version a press asks to install or switch to, until
-		// its confirmation closes.
 
 		list.Style(style.BorderWidth(1), style.BorderColor(p.Border), style.Radius(p.RadiusLg)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
 			for i, version := range pk.Versions {
@@ -531,26 +589,26 @@ func pluginVersions(c *ui.Context, s *State, pk *preview.Package) {
 				})
 			}
 		})
-	})
-	ui.DynamicOn(versionToInstall.Get, func(target string) {
-		if target != "" {
-			open := true
-			action := t("market_install")
-			if pk.Installed {
-				action = t("plugins_switch_version")
+		ui.Dynamic(func() {
+			if target := versionToInstall.Get(); target != "" {
+				open := true
+				action := t("market_install")
+				if pk.Installed {
+					action = t("plugins_switch_version")
+				}
+				Confirm(c, "confirm-version", &open, action+" "+target, t("plugins_switch_version_prompt", "name", pk.Name, "version", target), action, func(yes bool) {
+					versionToInstall.Set("")
+					if !yes {
+						return
+					}
+					if s.PackageActions != nil && s.PackageActions.PluginVersion != nil {
+						s.PackageActions.PluginVersion(pk.ID, target)
+					} else {
+						notice(c)
+					}
+				})
 			}
-			Confirm(c, "confirm-version", &open, action+" "+target, t("plugins_switch_version_prompt", "name", pk.Name, "version", target), action, func(yes bool) {
-				versionToInstall.Set("")
-				if !yes {
-					return
-				}
-				if s.PackageActions != nil && s.PackageActions.PluginVersion != nil {
-					s.PackageActions.PluginVersion(pk.ID, target)
-				} else {
-					notice(c)
-				}
-			})
-		}
+		})
 	})
 }
 

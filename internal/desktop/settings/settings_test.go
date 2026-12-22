@@ -341,7 +341,7 @@ func TestExtensions(t *testing.T) {
 				if show {
 					ui.Dynamic(func() { pluginUpdatesDialog(c, m) })
 				} else {
-					pluginDetails(c, s, pk, d)
+					pluginDetails(c, s, func() *preview.Package { return pk }, d)
 				}
 			})
 		}, 900, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})

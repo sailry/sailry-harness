@@ -21,7 +21,7 @@ func TestOfficialPluginVersionHistory(t *testing.T) {
 	s := New()
 	var selectedID, selectedVersion string
 	s.PackageActions = &PackageActions{PluginVersion: func(id, version string) { selectedID, selectedVersion = id, version }}
-	tt := ui.NewTesterWith(func() { c := ui.Current(); pluginVersions(c, s, &pk) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt := ui.NewTesterWith(func() { c := ui.Current(); pluginVersions(c, s, func() *preview.Package { return &pk }) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	s.Refresh()
 	tt.Frame()
@@ -75,7 +75,7 @@ func TestPluginPinAndFollow(t *testing.T) {
 	pk := preview.Package{ID: "notes", Name: "Notes", Version: "1.2.0", Official: true, Installed: true, Pinned: true, UpdateAvailable: true}
 	s.Packages = []preview.Package{pk}
 	d := &Detail{Kind: DetailPlugin, ID: pk.ID}
-	tt := ui.NewTesterWith(func() { c := ui.Current(); pluginDetails(c, s, &pk, d) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt := ui.NewTesterWith(func() { c := ui.Current(); pluginDetails(c, s, func() *preview.Package { return &pk }, d) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	s.Refresh()
 	tt.Frame()
@@ -113,7 +113,7 @@ func TestPluginDetailsCombinedOverviewAndVersionsTabs(t *testing.T) {
 		Versions:    []preview.PackageVersion{{Version: "0.1.8", Compatible: true, Notes: "Declare OAuth presets"}},
 	}
 	d := &Detail{Kind: DetailPlugin, ID: pk.ID}
-	tt := ui.NewTesterWith(func() { c := ui.Current(); pluginDetails(c, s, &pk, d) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+	tt := ui.NewTesterWith(func() { c := ui.Current(); pluginDetails(c, s, func() *preview.Package { return &pk }, d) }, 800, 1000, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	tt.SetLocale("en")
 	s.Refresh()
 	tt.Frame()
