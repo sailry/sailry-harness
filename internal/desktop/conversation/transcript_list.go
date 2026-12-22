@@ -487,6 +487,7 @@ func (l *transcriptList) key(i int) any {
 // Keep parsing, streaming and open detail state only for the lifetime of
 // this slot's keyed virtual row.
 type turnCache struct {
+	changes      func() *Changes
 	mount        *sessionMount
 	binding      *replyBinding
 	details      map[string]*toolRead
@@ -574,6 +575,14 @@ func (l *transcriptList) view() ui.Element {
 			}
 			return i
 		})
+		// A checkpoint can change independently of the transcript generation.
+		cache.changes = func() *Changes {
+			m.revision.Get()
+			if i := index.Get(); i >= 0 {
+				return m.turns[i].Reply.Changes
+			}
+			return nil
+		}
 		position := ui.NewMemo(func() projection {
 			revision, i := m.revision.Get(), index.Get()
 			previousText = m.completedText(i, previousText)

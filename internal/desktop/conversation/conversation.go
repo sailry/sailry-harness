@@ -1457,7 +1457,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 					phaseRow(c, r, t.ID, actions)
 				}
 			}
-			if latest && !active && r.Changes != nil && !s.hideTurnChanges {
+			if latest && !active && !s.hideTurnChanges {
 				s.changes(c, t.ID, r.Changes, actions)
 			}
 			if len(parts.failures) > 0 {

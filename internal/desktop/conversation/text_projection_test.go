@@ -142,22 +142,22 @@ func TestCompletedReviewRefreshAndInteraction(t *testing.T) {
 	}
 	refresh(false)
 	r.Changes.Files[3].Path = "five.go"
-	refresh(true)
+	refresh(false)
 	click("five.go")
 	if a.review[1] != "five.go" {
 		t.Fatalf("review targeted %q", a.review[1])
 	}
 	r.Changes.Files[0].Added++
-	refresh(true)
+	refresh(false)
 	r.Changes.Undone["five.go"] = true
-	refresh(true)
+	refresh(false)
 	r.Changes.Undone[""] = true
-	refresh(true)
+	refresh(false)
 	if b, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "turn_changes_undone")); !ok || !b.Disabled {
 		t.Fatal("undo-all state not reflected in the card")
 	}
 	delete(r.Changes.Undone, "")
-	refresh(true)
+	refresh(false)
 	before := a
 	a = &reviewFeed{feedActions: feedActions{generation: before.generation}}
 	refresh(true)
@@ -242,7 +242,7 @@ func TestCompletedReviewFallbacks(t *testing.T) {
 		"terminal":  func(t *Turn) { t.Reply.Blocks[0].Calls[0].Terminal = true },
 		"embed":     func(t *Turn) { t.Reply.Blocks[1].Text = "![image](photo.png)" },
 		"custom":    func(t *Turn) { t.Reply.Blocks[1].Text = "```card\n{}\n```" },
-		"large":     func(t *Turn) { t.Reply.Changes.Files = make([]ChangedFile, maxProjectedItems+1) },
+		"large":     func(t *Turn) { t.Reply.Blocks = make([]Block, maxProjectedItems+1) },
 	} {
 		m.turns[0] = reviewTurn()
 		change(&m.turns[0])
@@ -357,7 +357,7 @@ func TestPublishedComplexRowsIgnoreIdleDeliveries(t *testing.T) {
 		checkRowRefresh(t, tt, false, update)
 	}
 	turns[0].Reply.Changes.Files[0].Path = "changed.go"
-	checkRowRefresh(t, tt, true, update)
+	checkRowRefresh(t, tt, false, update)
 	if len(rowButtons(tt, "changed.go")) == 0 {
 		t.Fatal("new checkpoint missing")
 	}

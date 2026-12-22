@@ -17,7 +17,7 @@ type projectedAttachments struct {
 // In particular, a file menu can outlive the projection that owned its
 // thumbnail pointer. Never rewrite the host's block slice in place.
 func (p *textProjection) bind(t *Turn) {
-	t.Reply.Changes, t.Reply.Citations = p.changes, p.citations
+	t.Reply.Citations = p.citations
 	t.Images, t.Files = p.input.images, p.input.files
 	cloned := false
 	for i := range p.blocks {

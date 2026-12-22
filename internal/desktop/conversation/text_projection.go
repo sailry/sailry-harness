@@ -26,7 +26,6 @@ type textProjection struct {
 	presentation  textPresentation
 	usesResources bool
 	blocks        []projectedBlock
-	changes       *Changes
 	input         projectedAttachments
 	guidance      guidanceSnapshot
 	citations     []Citation
@@ -64,10 +63,6 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		t.User != "" && len(m.state.turnReferences(m.id, s, t.ID)) != 0 || m.state.work["work-"+t.ID] {
 		return nil
 	}
-	ch := r.Changes
-	if ch != nil && (len(ch.Files) > maxProjectedItems || len(ch.Undone) > maxProjectedItems) {
-		return nil
-	}
 	var generation, catalog uint64
 	docked := m.slot != m.id
 	if !docked {
@@ -80,7 +75,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		// Only an explicitly named speaker uses the catalog rather than a
 		// caller-supplied avatar. Inline links open through the latest slot frame.
 		feed, ok := m.actions.(interface{ DockedTextGeneration() (uint64, uint64) })
-		if !ok || len(t.Segments) != 0 || !s.HideTurnMenus || !s.HideTurnChanges || ch != nil || len(r.Blocks) != 1 || r.Blocks[0].Kind != TextBlock || r.Blocks[0].Label == "" {
+		if !ok || len(t.Segments) != 0 || !s.HideTurnMenus || !s.HideTurnChanges || r.Changes != nil || len(r.Blocks) != 1 || r.Blocks[0].Kind != TextBlock || r.Blocks[0].Label == "" {
 			return nil
 		}
 		generation, catalog = feed.DockedTextGeneration()
@@ -112,7 +107,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		if !prev.usesResources {
 			comparison.resources = 0
 		}
-		if prev.presentation == comparison && prev.sameBlocks(r.Blocks) && sameChanges(prev.changes, ch) &&
+		if prev.presentation == comparison && prev.sameBlocks(r.Blocks) &&
 			slices.Equal(prev.citations, r.Citations) && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t) {
 			return prev
 		}
@@ -184,7 +179,6 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 			next.blocks[i].attachments = group
 		}
 	}
-	next.changes = snapshotChanges(ch)
 	return next
 }
 
@@ -290,8 +284,8 @@ func inlineReply(text string) bool {
 
 // A published live generation owns the immutable message payload, including
 // expanded tools and replies too large for the per-block snapshot. Compare
-// the local controls and Git checkpoint separately: both can change without
-// a new feed generation. Mutable and embedded hosts keep the ordinary path.
+// local controls separately. The changes card has its own binding.
+// Mutable and embedded hosts keep the ordinary path.
 type publishedTranscript interface {
 	TranscriptGeneration() uint64
 	TranscriptPageRevision() uint64
@@ -309,7 +303,6 @@ type publishedRow struct {
 	guidance  guidanceSnapshot
 
 	key      textPresentation
-	changes  *Changes
 	revision uint64
 }
 
@@ -352,8 +345,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if t.Reply.Status.Active() {
 		key.elapsed = t.Reply.PhaseElapsed.Truncate(time.Second)
 	}
-	ch := t.Reply.Changes
-	if prev != nil && !prev.bound && prev.status == t.Reply.Status && prev.key == key && sameChanges(prev.changes, ch) && (!prev.history || sameInput()) {
+	if prev != nil && !prev.bound && prev.status == t.Reply.Status && prev.key == key && (!prev.history || sameInput()) {
 		return prev
 	}
 	// Expanded and long histories can outlive many publications from a
@@ -363,12 +355,12 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if history && prev != nil && prev.history && prev.status == r.Status {
 		old := prev.key
 		old.generation, old.catalog = key.generation, key.catalog
-		if old == key && sameInput() && sameChanges(prev.changes, ch) && slices.Equal(prev.citations, r.Citations) && matchesBlocks(prev.blocks, r.Blocks) {
+		if old == key && sameInput() && slices.Equal(prev.citations, r.Citations) && matchesBlocks(prev.blocks, r.Blocks) {
 			prev.key = key
 			return prev
 		}
 	}
-	next := &publishedRow{key: key, status: r.Status, changes: snapshotChanges(ch), revision: revision}
+	next := &publishedRow{key: key, status: r.Status, revision: revision}
 	if history && next.input.capture(t.Images, t.Files) && next.guidance.capture(m, t) && captureBlocks(&next.blocks, r.Blocks, key.resources) {
 		next.history = true
 		next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)

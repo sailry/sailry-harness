@@ -574,99 +574,150 @@ func diffBadge(c *ui.Context, added, removed int) {
 	})
 }
 
-// changes is the turn's changes card: a FileText tile, "Edited N files" over
-// the totals, Undo and Review; then up to three files, each 40 high with its
-// directory muted and its counts, Review blocks and Undo showing on hover in
-// their place; Show N more toggles the rest.
-func (s *State) changes(c *ui.Context, turn string, ch *Changes, actions Actions) {
-	p := theme.Of(c)
-	if ch == nil || len(ch.Files) == 0 {
+// A checkpoint owns a private snapshot for lazy disclosure and callbacks.
+// The answer, card and file buttons survive count and undo updates.
+func (s *State) changes(c *ui.Context, turn string, initial *Changes, actions Actions) {
+	read := func() *Changes { return initial }
+	if s.cache != nil && s.cache.changes != nil {
+		read = s.cache.changes
+	} else if initial == nil {
 		return
 	}
-	size := textSize(c) // the texts'; the card's tile, rows and buttons keep their sizes
-	added, removed := 0, 0
-	for _, f := range ch.Files {
-		added, removed = added+f.Added, removed+f.Removed
-	}
-	moreKey := "changes-more-" + turn
-	more, toggle := s.disclosureState(moreKey)
+	var previous *Changes
+	value := ui.NewMemo(func() *Changes {
+		latest := read()
+		if !sameChanges(previous, latest) {
+			previous = snapshotChanges(latest)
+		}
+		return previous
+	})
+	count := ui.NewMemo(func() int {
+		if ch := value.Get(); ch != nil {
+			return len(ch.Files)
+		}
+		return 0
+	})
+	visible := ui.NewMemo(func() bool { return count.Get() > 0 })
 	session := s.renderSession
-	all := ch.Undone[""]
+	scope := s.contentScope()
+	ui.Dynamic(func() {
+		if visible.Get() {
+			scope(func() { s.changesCard(c, session, turn, value.Get, count.Get, actions) })
+		}
+	})
+}
+
+func (s *State) changesCard(c *ui.Context, session, turn string, read func() *Changes, count func() int, actions Actions) {
+	p := theme.Of(c)
+	size := textSize(c)
+	more, toggle := s.disclosureState("changes-more-" + turn)
+	all := ui.NewMemo(func() bool { ch := read(); return ch != nil && ch.Undone[""] })
+	type totals struct{ added, removed int }
+	sum := ui.NewMemo(func() totals {
+		var total totals
+		if ch := read(); ch != nil {
+			for _, f := range ch.Files {
+				total.added += f.Added
+				total.removed += f.Removed
+			}
+		}
+		return total
+	})
+	type fileKey struct {
+		path       string
+		occurrence int
+	}
+	type files struct {
+		keys   []fileKey
+		counts map[fileKey]totals
+	}
+	shown := ui.NewMemoFunc(func() files {
+		n := count()
+		if !more.Get() {
+			n = min(n, previewFiles)
+		}
+		list := files{keys: make([]fileKey, n), counts: make(map[fileKey]totals, n)}
+		occurrences := make(map[string]int, n)
+		ch := read()
+		for i := range n {
+			f := ch.Files[i]
+			k := fileKey{f.Path, occurrences[f.Path]}
+			occurrences[f.Path]++
+			list.keys[i], list.counts[k] = k, totals{f.Added, f.Removed}
+		}
+		return list
+	}, nil)
+	order := ui.NewMemoFunc(func() []fileKey { return shown.Get().keys }, slices.Equal[[]fileKey])
 	ui.Column().Key("changes").Style(style.Width(style.Fill), style.Radius(p.Radius2xl()), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Muted.Alpha(0.2)), style.Overflow(style.Clip)).Children(func() {
 		ui.Row().Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(12), style.Gap(12), style.Align(style.Center), style.BorderWidth(0, 0, 1, 0), style.BorderColor(p.Border)).Children(func() {
 			ui.Box().Style(style.Size(40), style.Shrink(0), style.Radius(p.Radius2xl()), style.Background(p.MutedForeground.Alpha(0.12)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 				ui.Icon(icons.FileText).Style(style.FontSize(20), style.TextColor(p.MutedForeground))
 			})
 			ui.Column().Style(style.Grow(1), style.MinWidth(0), style.Gap(4)).Children(func() {
-				ui.Text(i18n.T(c, "turn_changes_count", "count", len(ch.Files))).Style(style.FontSize(size))
-				diffBadge(c, added, removed)
+				ui.Text(func() string { return i18n.T(c, "turn_changes_count", "count", count()) }).Style(style.FontSize(size))
+				ui.Dynamic(func() { total := sum.Get(); diffBadge(c, total.added, total.removed) })
 			})
-			undo := i18n.T(c, "turn_changes_undo")
-			if all {
-				undo = i18n.T(c, "turn_changes_undone")
+			undo := func() string {
+				if all.Get() {
+					return i18n.T(c, "turn_changes_undone")
+				}
+				return i18n.T(c, "turn_changes_undo")
 			}
-			kit.GhostLook(c, ui.ButtonBase().Key("undo").Label(undo).Disabled(all), false).Style(style.Height(28), style.PaddingX(8), style.Gap(6)).Children(func() {
+			kit.GhostLook(c, ui.ButtonBase().Key("undo").Label(undo).Disabled(all.Get), false).Style(style.Height(28), style.PaddingX(8), style.Gap(6)).Children(func() {
 				ui.Icon(icons.Undo).Style(style.FontSize(14))
 				ui.Text(undo).Style(style.FontSize(kit.RowFont))
 			}).OnClick(func() { actions.Undo(turn, "") })
 			kit.Secondary(c, i18n.T(c, "turn_changes_review")).Style(style.Height(28)).OnClick(func() { actions.Review(turn, "") })
 		})
-		n := len(ch.Files)
-		fileRow := func(i int) {
-			f := ch.Files[i]
-			row := ui.ButtonBase().Key(f.Path).Label(f.Path).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(40), style.PaddingX(12), style.Cursor(style.CursorPointer))
-			kit.Tooltip(c, row, f.Path)
-			if i > 0 {
-				row.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Border))
-			}
+		ui.For(order.Get, func(k fileKey) fileKey { return k }, func(k fileKey) {
+			path := k.path
+			delta := ui.NewMemo(func() totals { return shown.Get().counts[k] })
+			row := ui.ButtonBase().Key(path).Label(path).Style(style.Width(style.Fill), style.MinWidth(0), style.Height(40), style.PaddingX(12), style.Cursor(style.CursorPointer))
+			kit.Tooltip(c, row, path)
+			row.Style(style.Dynamic(func() style.Attr {
+				if keys := order.Get(); len(keys) > 0 && keys[0] != k {
+					return style.BorderWidth(1, 0, 0, 0)
+				}
+				return style.BorderWidth(0)
+			}), style.BorderColor(p.Border))
 			hover := ui.NewSignal(false)
 			row.OnHover(hover.Set).Style(style.Hover(style.Background(p.ListHover)), style.FocusVisible(style.Background(p.ListHover)))
 			hovered := func() bool { return hover.Get() || row.FocusVisible() || row.FocusWithin() && !row.Focused() }
-			done := all || ch.Undone[f.Path]
+			done := ui.NewMemo(func() bool { ch := read(); return all.Get() || ch != nil && ch.Undone[path] })
 			row.Children(func() {
-				dir := f.Path[:strings.LastIndexByte(f.Path, '/')+1]
-				ui.Spans([]ui.Span{{Text: dir, Style: style.TextColor(p.MutedForeground)}, {Text: f.Path[len(dir):]}}).Style(style.FontSize(size), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+				dir := path[:strings.LastIndexByte(path, '/')+1]
+				ui.Spans([]ui.Span{{Text: dir, Style: style.TextColor(p.MutedForeground)}, {Text: path[len(dir):]}}).Style(style.FontSize(size), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 				ui.Row().Style(style.Width(deltaWidth), style.Shrink(0), style.Justify(style.End)).Children(func() {
 					ui.Dynamic(func() {
 						if !hovered() {
-							diffBadge(c, f.Added, f.Removed)
+							d := delta.Get()
+							diffBadge(c, d.added, d.removed)
 							return
 						}
-						kit.IconButton(c, icons.ListChecks, i18n.T(c, "hunks_review"), 28, false).OnClick(func() { actions.Review(turn, f.Path) })
+						kit.IconButton(c, icons.ListChecks, i18n.T(c, "hunks_review"), 28, false).OnClick(func() { actions.Review(turn, path) })
 						label := "turn_changes_undo"
-						if done {
+						if done.Get() {
 							label = "turn_changes_undone"
 						}
-						kit.IconButton(c, icons.Undo, i18n.T(c, label), 28, false).Disabled(done).OnClick(func() { actions.Undo(turn, f.Path) })
+						kit.IconButton(c, icons.Undo, i18n.T(c, label), 28, false).Disabled(done.Get).OnClick(func() { actions.Undo(turn, path) })
 					})
 				})
 			}).OnClick(func() {
 				// A click reviews the change in the right panel; with the
 				// platform modifier the file opens in the system's app.
 				if External(c) && s.OpenLink != nil {
-					s.follow(c, session, pathLink(f.Path))
+					s.follow(c, session, pathLink(path))
 					return
 				}
-				actions.Review(turn, f.Path)
+				actions.Review(turn, path)
 			})
-		}
-		for i := range min(n, previewFiles) {
-			fileRow(i)
-		}
-		if n > previewFiles {
-			ui.Dynamic(func() {
-				if !more.Get() {
-					return
-				}
-				for i := previewFiles; i < n; i++ {
-					fileRow(i)
-				}
-			})
+		})
+		ui.Show(func() bool { return count() > previewFiles }, func() {
 			label := func() string {
 				if more.Get() {
 					return i18n.T(c, "turn_changes_less")
 				}
-				return i18n.T(c, "turn_changes_more", "count", n-previewFiles)
+				return i18n.T(c, "turn_changes_more", "count", count()-previewFiles)
 			}
 			t := ui.ButtonBase().Key("more").Label(label).Expanded(more).Style(style.Width(style.Fill), style.Height(40), style.PaddingX(12), style.Gap(8), style.BorderWidth(1, 0, 0, 0), style.BorderColor(p.Border), style.Background(p.Muted.Alpha(0.2)), style.Cursor(style.CursorPointer), style.Justify(style.Start))
 			hover := ui.NewSignal(false)
@@ -684,6 +735,6 @@ func (s *State) changes(c *ui.Context, turn string, ch *Changes, actions Actions
 					return 0
 				}))
 			}).OnClick(toggle)
-		}
+		})
 	})
 }
