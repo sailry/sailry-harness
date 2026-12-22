@@ -114,7 +114,7 @@ func Stream[V ui.StringValue, D ui.BoolValue](src V, done D, o *Options) *ViewEl
 					if r.kind == parser.FootnoteDefinition {
 						st.footnote(c, r.index, r.firstNote)
 					} else {
-						st.block(c, r.index, spanStyle{})
+						st.block(c, r.index, spanStyle{}, r.opacity)
 					}
 				})
 			})
@@ -215,6 +215,7 @@ type blockRow struct {
 	tight           bool
 	align           []parser.Align
 	frame           *ui.Signal[int] // table measurements also follow opacity-only frames
+	opacity         *ui.Signal[float32]
 }
 
 // An appended list shares one parser block, but only its changing items need
@@ -287,15 +288,26 @@ func (st *viewState) syncRows(c *ui.Context) {
 			(b.Kind == parser.Paragraph || b.Kind == parser.Table || b.Kind == parser.List) && r.generation != st.generation ||
 			b.Kind == parser.Table && !slices.Equal(r.align, b.Align) {
 			r = &blockRow{index: i, start: b.Start, kind: b.Kind, top: top, firstNote: firstNote, version: ui.NewSignal(0)}
-			if b.Kind == parser.Table {
+			switch b.Kind {
+			case parser.Table:
 				r.align, r.frame = slices.Clone(b.Align), ui.NewSignal(0)
+			case parser.CodeBlock, parser.HTMLBlock, parser.MathBlock, parser.ThematicBreak:
+				// Only the outer box fades. Keep highlighted text and any
+				// controls mounted until the source or renderer changes.
+				r.opacity = ui.NewSignal(float32(1))
 			}
 		}
 		fading := st.fade != nil && st.fade(max(b.Start, b.End-1)) < 1
 		changed := r.generation != st.generation || r.end != b.End || r.open != b.Open || len(r.revisions) != b.Next-i
 		fadeFrame := r.fading || fading
 		container := b.Kind == parser.Table || b.Kind == parser.List
-		if !container && fadeFrame {
+		if r.opacity != nil {
+			opacity := float32(1)
+			if st.fade != nil {
+				opacity = st.fade(r.start)
+			}
+			r.opacity.Set(opacity)
+		} else if !container && fadeFrame {
 			changed = true
 		}
 		retain := b.Kind == parser.List && (st.o.Block == nil || st.o.DefaultLists)

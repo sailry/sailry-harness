@@ -17,19 +17,21 @@ func (st *viewState) blocks(c *ui.Context, i int, tight bool, base spanStyle) {
 				st.streamParagraph(c, j, base, nil)
 				return
 			}
-			st.block(c, j, base)
+			st.block(c, j, base, nil)
 		})
 	})
 }
 
-func (st *viewState) block(c *ui.Context, i int, base spanStyle) {
+func (st *viewState) block(c *ui.Context, i int, base spanStyle, opacity *ui.Signal[float32]) {
 	prev := st.cur
 	st.cur = i
 	defer func() { st.cur = prev }()
 	b, th, o := st.doc.Block(i), &st.th, st.o
 	box := ui.Column().Style(s.MinWidth(0))
 	st.target(i, box)
-	if st.fade != nil && b.Kind != parser.Paragraph && b.Kind != parser.Heading && b.Kind != parser.List {
+	if opacity != nil {
+		box.Style(s.Opacity(opacity.Get))
+	} else if st.fade != nil && b.Kind != parser.Paragraph && b.Kind != parser.Heading && b.Kind != parser.List {
 		box.Style(s.Opacity(st.fade(b.Start)))
 	}
 	box.Children(func() {

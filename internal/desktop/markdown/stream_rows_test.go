@@ -122,3 +122,46 @@ func TestStreamTableInvalidation(t *testing.T) {
 		t.Fatalf("replacement retained previous rows or widths: %q", tt.Texts())
 	}
 }
+
+func TestCodeCopySurvivesRevealFrames(t *testing.T) {
+	src := ui.NewSignal("")
+	var v *ViewElement
+	tt := ui.NewTester(func() {
+		v = Stream(src, false, &Options{Reveal: &Reveal{Unit: ByCharacter, CatchUp: time.Millisecond, Fade: time.Second}})
+	}, 540, 240)
+	defer tt.Close()
+	tt.Frame()
+	src.Set("```go\nvar answer = 42\n```\n")
+	tt.Frame()
+	for range 5 {
+		if v.st.doc.Source() == src.Peek() {
+			break
+		}
+		tt.Advance(20 * time.Millisecond)
+	}
+	click, ok := tt.AccessByRole(ui.RoleButton, "Copy code")
+	if !ok || click.Disabled || !v.st.reveal.fading() {
+		t.Fatalf("expected a closed code block during fade: %v", tt.Texts())
+	}
+	target := v.st.targets[1]
+	point := click.Bounds.Center()
+	tt.MoveTo(point)
+	tt.Frame()
+	tt.Press(point, 0)
+	tt.Frame()
+	for range 4 {
+		tt.Advance(20 * time.Millisecond)
+	}
+	if !target.Valid() || target != v.st.targets[1] {
+		t.Error("opacity-only frames replaced the code block")
+	}
+	tt.Release(point)
+	tt.Frame()
+	if got := tt.Clipboard(); got != "var answer = 42\n" {
+		t.Fatalf("fade interrupted copy: %q", got)
+	}
+	tt.Advance(time.Second)
+	if _, ok := tt.AccessByRole(ui.RoleButton, "Copied"); !ok || !v.Revealed().Get() {
+		t.Fatal("fade completion lost the copy confirmation")
+	}
+}
