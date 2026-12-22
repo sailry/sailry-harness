@@ -650,7 +650,11 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 		label := t("model_library_query")
 		filter := draft(&e.modelQuery)
 		ui.SearchField(filter).Key("model-search").Label(label).Placeholder(label).Style(style.Width(style.Fill))
-		ui.Dynamic(func() {
+		// Structural edits start a new editor scope. Within that scope the
+		// draft index is stable even when an ID is being edited.
+		selected := ui.NewSignal(e.def)
+		defaults := ui.NewSelector(selected)
+		matches := ui.NewMemoFunc(func() []int {
 			query := strings.ToLower(strings.TrimSpace(filter.Get()))
 			indices := make([]int, 0, len(e.models))
 			for i := range e.models {
@@ -666,15 +670,32 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 					indices = append(indices, i)
 				}
 			}
-			empty := t("provider_models_empty")
-			if query != "" {
-				empty = t("model_library_no_results")
+			return indices
+		}, slices.Equal[[]int])
+		empty := ui.NewMemo(func() string {
+			if len(matches.Get()) != 0 {
+				return ""
 			}
-			settings.ModalList(c, "models", "", "", empty, len(indices), func() {
-				for _, i := range indices {
+			if strings.TrimSpace(filter.Get()) != "" {
+				return "model_library_no_results"
+			}
+			return "provider_models_empty"
+		})
+		ui.Dynamic(func() {
+			if key := empty.Get(); key != "" {
+				settings.ModalList(c, "models", "", "", t(key), 0, nil, nil)
+				return
+			}
+			settings.ModalList(c, "models", "", "", "", len(e.models), func() {
+				ui.For(matches, func(i int) int { return i }, func(i int) {
 					e.models[i].pending = e.probing
-					providerModel(c, m, e, i)
-				}
+					ui.Dynamic(func() {
+						providerModel(c, m, e, i, defaults.Is(i), func() {
+							e.def = i
+							selected.Set(i)
+						})
+					})
+				})
 			}, nil)
 		})
 	})
@@ -744,7 +765,7 @@ func providerHostSelect(c *ui.Context, hosts []settings.ProviderHost, e *provide
 
 // providerModel is the model's title, Default, its check to make it the
 // default and its removal; open, its ID, context limit and reasoning efforts.
-func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int) {
+func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, selected bool, selectDefault func()) {
 	p := theme.Of(c)
 	t := func(k string) string { return i18n.T(c, k) }
 	d := &e.models[i]
@@ -755,7 +776,6 @@ func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int) {
 	if title == "" {
 		title = t("provider_new_model")
 	}
-	selected := e.def == i
 	meta := ""
 	if selected {
 		meta = t("provider_model_default")
@@ -770,7 +790,7 @@ func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int) {
 			if selected {
 				b.Style(style.TextColor(p.Success), style.Opacity(1))
 			}
-			b.OnClick(func() { e.def = i; m.updateEditor() })
+			b.OnClick(selectDefault)
 		},
 		Remove: func() {
 			if e.probing {

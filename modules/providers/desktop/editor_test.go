@@ -828,3 +828,56 @@ func TestBrandSearchRetainsMatchingChoices(t *testing.T) {
 		t.Fatal("open picker lost catalog updates")
 	}
 }
+
+func TestChannelModelSearchAndDefaultRetainRows(t *testing.T) {
+	ch := preview.Channel{ID: "example", Name: "Example"}
+	for i := range 48 {
+		ch.Models = append(ch.Models, preview.ChannelModel{ID: fmt.Sprintf("service-%02d", i)})
+	}
+	m := testController()
+	e := &m.provider
+	e.edit(m, &ch)
+	view := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		providerEditorDialog(c, m)
+	}, 1080, 740, 1, "en", uitest.Quiet)
+	defer view.Close()
+	defer checkProviderSignals(t, view)
+	view.Frame()
+	view.Advance(time.Second)
+	label := testCatalog.In("en", "model_library_query")
+	field, ok := view.AccessByRole(ui.RoleTextField, label)
+	if !ok {
+		t.Fatal("no model search field")
+	}
+	view.ClickAt(field.Bounds.Center())
+	first := len(view.Remakes())
+	for _, part := range []string{"s", "e", "r", "vice", "-", "0"} {
+		view.Type(part)
+		view.Frame()
+	}
+	if !view.HasText("service-01") || view.HasText("service-21") {
+		t.Fatal("incorrect model search results")
+	}
+	row, ok := view.AccessByRole(ui.RoleButton, "service-01")
+	if !ok {
+		t.Fatal("missing second row")
+	}
+	// The check is immediately to the left of the remove button.
+	view.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W - 70, Y: row.Bounds.Center().Y})
+	view.Frame()
+	if field, ok := view.AccessByRole(ui.RoleTextField, label); !ok || field.Value != "service-0" || e.def != 1 {
+		t.Fatalf("default %d, query %q", e.def, field.Value)
+	}
+	for _, rec := range view.Remakes()[first:] {
+		if rec.Remade() && rec.Made >= len(ch.Models) {
+			t.Errorf("%s remade %d nodes during model search or selection", rec.At, rec.Made)
+		}
+	}
+	view.ClickAt(field.Bounds.Center())
+	view.Type("x")
+	view.Frame()
+	if !view.HasText(testCatalog.In("en", "model_library_no_results")) || view.HasText("service-01") {
+		t.Fatal("missing empty result")
+	}
+}
