@@ -95,7 +95,20 @@ func render(c *ui.Context, s *settings.State) {
 	ui.Dynamic(func() { m.cards(c, func() { settings.Title(c, s) }) })
 	mcpDialog(c, m)
 	connectorDialog(c, m)
-	ui.Dynamic(func() { settings.Title(c, s); m.prompts(c) })
+	// The package form owns its field bindings and editor lifetime. Keep
+	// it outside the connector dialogs, even when none of them are open.
+	settings.PackageConfigurationDialog(c, m.Model)
+	prompt := settings.ObserveValue(s.Model, func() bool {
+		a := m.ConnectorActions
+		return m.connDetails != "" || m.connRemoving != "" ||
+			m.Live && a != nil && (a.Authorization.Open || a.Consent != nil && a.Consent.Open)
+	})
+	ui.Dynamic(func() {
+		if prompt() {
+			settings.Title(c, s)
+			m.prompts(c)
+		}
+	})
 }
 
 // The Connectors page and the MCP editor (settings/mcp*): a toolbar of
@@ -166,7 +179,6 @@ func (m *page) prompts(c *ui.Context) {
 	// A package's settings form is where its servers are configured; the
 	// connector's editor opens from the service's card.
 	serviceDetails(c, m)
-	settings.PackageConfigurationDialog(c, m.Model)
 	connectorAuthorizationDialog(c, m)
 	if s := m.service(m.connRemoving); s != nil {
 		open := true

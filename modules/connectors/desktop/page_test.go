@@ -1004,3 +1004,32 @@ func TestLateCLIInspectionCannotUpdateReopenedEditor(t *testing.T) {
 		t.Fatalf("stale accounts %v", m.ConnAccounts)
 	}
 }
+
+func TestClosedConnectorDialogsIgnoreSettingsNotifications(t *testing.T) {
+	s := settings.NewLive()
+	s.ConnectorActions = &settings.ConnectorActions{}
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		Page().Render(c, s)
+	}, 1000, 700, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	before := len(tt.Remakes())
+	for range 6 {
+		s.ConnectorActions = &settings.ConnectorActions{}
+		s.Refresh()
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && strings.Contains(r.At, "connectors/desktop/page.go") && r.Retired > 0 {
+			t.Fatalf("closed prompts replaced a mounted binding: %+v", r)
+		}
+	}
+	s.ConfirmConnectorConsent("Sample", nil, func(bool) {})
+	s.Refresh()
+	tt.Frame()
+	if !tt.HasText(testCatalog.In("en", "connector_confirm") + " Sample") {
+		t.Fatal("connector consent did not appear")
+	}
+}
