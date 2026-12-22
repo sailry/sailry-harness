@@ -433,8 +433,9 @@ type WorkspaceSlots struct {
 	// Tabs follow the page title in the window strip.
 	// Conversations keep their title and actions with the messages.
 	ConversationHeader bool
-	// A nonempty HeaderKey owns a reactive conversation title and actions
-	// until the module replaces the key. Unkeyed slots remain snapshots.
+	// Set HeaderKey when Title, Tabs and Header bind their own changes.
+	// Change it when replacing their owner or actions. An empty key keeps
+	// snapshot behavior for modules that need each publication.
 	HeaderKey string
 	Tabs      func(*ui.Context)
 	Title     func(*ui.Context)

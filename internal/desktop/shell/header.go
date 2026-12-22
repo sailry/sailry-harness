@@ -99,10 +99,13 @@ func (a *App) header(c *ui.Context, f frame) {
 				// Files and Git own their document rows. Keep their scroll and
 				// shortcut scope while the same workspace remains mounted.
 				type owner struct {
-					page     Page
-					project  *panel.Project
-					resource ResourceTarget
-					spacer   bool
+					page                        Page
+					project                     *panel.Project
+					resource                    ResourceTarget
+					spacer                      bool
+					key                         string
+					tabs, title, header         bool
+					close, hidden, conversation bool
 				}
 				strip := ui.NewMemo(func() owner {
 					a.Observe()
@@ -114,6 +117,15 @@ func (a *App) header(c *ui.Context, f frame) {
 					slots := a.workspaceSlots()
 					if slots.Tabs == nil && (slots.HideHeader || slots.ConversationHeader) {
 						return owner{page: a.Page, spacer: true}
+					}
+					// A bound workspace owns the contents. The shell owns which
+					// slots are present and the keyboard scope of the tab strip.
+					if slots.HeaderKey != "" {
+						return owner{
+							page: a.Page, key: slots.HeaderKey,
+							tabs: slots.Tabs != nil, title: slots.Title != nil, header: slots.Header != nil,
+							close: slots.Close != nil, hidden: slots.HideHeader, conversation: slots.ConversationHeader,
+						}
 					}
 					if a.Page == SettingsPage && slots.Tabs == nil && slots.Close == nil {
 						return owner{page: SettingsPage}

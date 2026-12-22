@@ -45,7 +45,9 @@ func Page() shell.NativePage {
 		BindWindow:          bindUsagePage,
 		Render:              renderDemoUsagePage,
 		Workspace: func(*shell.App) shell.WorkspaceSlots {
-			return usageWorkspaceSlots(nil, nil)
+			slots := usageWorkspaceSlots(nil, nil)
+			slots.HeaderKey = "usage/preview"
+			return slots
 		},
 	}
 }

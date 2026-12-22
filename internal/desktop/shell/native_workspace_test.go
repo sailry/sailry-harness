@@ -372,3 +372,80 @@ func TestNativeProjectRowDecorationAndMenuShareWindowAndProject(t *testing.T) {
 		t.Fatalf("selected %q on %q", selected, a.Page)
 	}
 }
+
+func TestNativeWorkspaceHeaderFollowsBindingAndTabShape(t *testing.T) {
+	const route Page = "example.com/dynamic"
+	owner, withTabs := "first", false
+	var mounts int
+	var clicked string
+	label := ui.NewSignal("Initial")
+	page := NativePage{
+		Page: route, Feature: Feature{ID: string(route), Label: "Fixture", Icon: icons.Terminal},
+		Render: func(c *ui.Context, _ *App) { ui.Text("Body") },
+		Workspace: func(*App) WorkspaceSlots {
+			binding := owner
+			slots := WorkspaceSlots{
+				HeaderKey: binding,
+				Title:     func(*ui.Context) { ui.Text(label.Get) },
+				Header: func(*ui.Context) {
+					mounts++
+					ui.Button("Action").OnClick(func() { clicked = binding })
+				},
+				Close: func(*ui.Context) {},
+			}
+			if withTabs {
+				slots.Tabs = func(*ui.Context) { ui.Button("Document") }
+			}
+			return slots
+		},
+	}
+	a := New(preview.Load(), page)
+	a.Navigate(route)
+	tt := uitest.Fast(a.View, 1280, 820, "en")
+	t.Cleanup(tt.Close)
+	still(tt)
+	defer uitest.CheckSignals(t, tt)
+	b, ok := headerButton(tt, "Action")
+	if !ok {
+		t.Fatal("missing header action")
+	}
+	point := b.Bounds.Center()
+	tt.Press(point, 0)
+	tt.Frame()
+	for range 4 {
+		a.Notify()
+		tt.Frame()
+	}
+	tt.Release(point)
+	tt.Frame()
+	if clicked != "first" || mounts != 1 {
+		t.Fatalf("unchanged binding lost press: clicked=%q mounts=%d", clicked, mounts)
+	}
+	label.Set("Update")
+	tt.Frame()
+	if !tt.HasText("Update") || mounts != 1 {
+		t.Fatal("bound action stopped updating")
+	}
+	withTabs = true
+	a.Notify()
+	tt.Frame()
+	if _, ok := headerButton(tt, "Document"); !ok {
+		t.Fatal("new tabs not shown")
+	}
+	owner = "second"
+	a.Notify()
+	tt.Frame()
+	clickButton(t, tt, "Action")
+	if clicked != "second" {
+		t.Fatal("stale action after rebinding")
+	}
+	owner = ""
+	a.Notify()
+	tt.Frame()
+	before := mounts
+	a.Notify()
+	tt.Frame()
+	if mounts == before {
+		t.Fatal("unkeyed snapshot failed to refresh")
+	}
+}

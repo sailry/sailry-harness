@@ -1,6 +1,7 @@
 package statisticsdesktop
 
 import (
+	"fmt"
 	"slices"
 	"time"
 
@@ -45,17 +46,19 @@ func bindUsagePage(window shell.WindowContext) shell.WindowBinding {
 	// A ledger change owns a new renderer. Ordinary watch deliveries update
 	// only the subscribed cards, never the workspace or the window.
 	mounted := ui.NewSignal(ctrl.renderer)
+	headerKey := fmt.Sprintf("usage/%p", ctrl)
 	return shell.WindowBinding{
 		Render: func(c *ui.Context) { ui.DynamicOn(mounted.Get, func(*usagePageRenderer) { ctrl.render(c) }) },
 		Slots: func() shell.WorkspaceSlots {
-			return usageWorkspaceSlots(func() bool {
+			slots := usageWorkspaceSlots(func() bool {
 				mounted.Get().revision.Get()
 				return ctrl.Refreshing()
 			}, func() {
 				ctrl.Refresh()
 				ctrl.renderer.publish()
 			})
-
+			slots.HeaderKey = headerKey
+			return slots
 		},
 		Sync: func() {
 			ctrl.sync()
