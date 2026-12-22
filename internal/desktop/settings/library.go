@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -145,76 +146,122 @@ func libraryBar(c *ui.Context, m *Model, kind, title string, tab *int, query *st
 	})
 }
 
-// hubModels are the hub's models of the library's kind, without a heading of
-// their own, skipping those already listed (repos): placeholder rows before the
-// first page, a spinner over the rows during a later search, and the next
-// page as the page nears its end.
-func hubModels(c *ui.Context, m *Model, repos map[string]bool) {
-	e := &m.library
-	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	load := &m.LibraryLoad
-	// A live library's pages come from the host's hub search, which
-	// follows LibraryRequest and sets the load; the preview plays its own
-	// on the frame clock.
-	if !m.Live {
-		if !load.Loaded && !load.Loading {
-			load.Start() // the first page, as the tab shows
+type hubRow struct {
+	ID, Name string
+	Status   preview.ModelStatus
+	Percent  float64
+}
+
+// A page transition changes the result shell, a download changes one row.
+// Actions use the model ID so replacing the catalog cannot leave stale targets.
+func hubModels(c *ui.Context, m *Model, tab *int, excluded func() map[string]bool) {
+	ui.Show(func() bool { m.observe(); return *tab == 1 }, func() {
+		type frame struct {
+			first, loading, more, failed, hideEmpty bool
 		}
-		if load.Advance(c.Now()) {
-			ui.OnCleanup(c.After(preview.Tick, m.Refresh))
+		type results struct {
+			frame       frame
+			rows        []hubRow
+			previewTick uint64
 		}
-	}
-	q := strings.ToLower(e.searched)
-	var shown []*preview.LibraryModel
-	for i := range m.Library {
-		x := &m.Library[i]
-		if repos[x.Repo] {
-			continue
-		}
-		// A live library holds what the hub found for the request.
-		if m.Live || x.Kind == e.kind && x.Source == libraryHubs[e.hub] && (q == "" || strings.Contains(strings.ToLower(x.Name+" "+x.Repo), q)) {
-			shown = append(shown, x)
-		}
-	}
-	kit.Group(c, "hub", "", "", nil, func() {
-		if load.Loading && !load.Loaded {
-			librarySkeleton(c)
-			return
-		}
-		if len(shown) == 0 {
-			if len(repos) > 0 && q == "" && !(m.Live && m.LibraryFailed) {
-				return
-			}
-			props := kit.ResultProps{Icon: icons.Search, Title: t("model_library_no_results"), Card: true}
-			if m.Live && m.LibraryFailed {
-				// The failure was the toast; the search runs again from here.
-				props.Extra = func() {
-					kit.Secondary(c, t("settings_retry")).Key("retry").OnClick(func() { m.searchLibrary(e.searched); m.Refresh() })
+		list := ui.NewMemoFunc(func() results {
+			rev := m.observe()
+			repos := excluded()
+			e, load := &m.library, &m.LibraryLoad
+			var v results
+			if !m.Live {
+				if !load.Loaded && !load.Loading {
+					load.Start()
+				}
+				if load.Advance(c.Now()) {
+					v.previewTick = rev + 1
 				}
 			}
-			kit.Result(c, props)
-			return
-		}
-		ui.Column().Key("found").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
-			libraryRows(c, m, shown)
-			if load.Loading && m.Live && m.LibraryMore {
-				// The next page loads under the rows.
-				ui.Row().Key("more").Style(style.Justify(style.Center), style.PaddingY(4)).Busy(true).Children(func() { kit.Loader(c, 16) })
-			} else if load.Loading {
-				// A later search keeps the rows under a spinner.
-				ui.Box().Key("library-loading").Style(style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Busy(true).Children(func() { kit.Loader(c, 20) })
+			q := strings.ToLower(e.searched)
+			v.frame.first = load.Loading && !load.Loaded
+			v.frame.loading = load.Loading
+			v.frame.more = m.Live && m.LibraryMore
+			v.frame.failed = m.Live && m.LibraryFailed
+			v.frame.hideEmpty = len(repos) > 0 && q == "" && !v.frame.failed
+			for i := range m.Library {
+				x := &m.Library[i]
+				if repos[x.Repo] {
+					continue
+				}
+				if m.Live || x.Kind == e.kind && x.Source == libraryHubs[e.hub] && (q == "" || strings.Contains(strings.ToLower(x.Name+" "+x.Repo), q)) {
+					v.rows = append(v.rows, hubRow{x.ID, x.Name, x.Status, x.Percent})
+				}
 			}
+			return v
+		}, func(a, b results) bool {
+			return a.previewTick == b.previewTick && a.frame == b.frame && slices.Equal(a.rows, b.rows)
 		})
-		moreLibrary(c, m, len(shown))
+		if !m.Live {
+			ui.Dynamic(func() {
+				if list.Get().previewTick != 0 {
+					ui.OnCleanup(c.After(preview.Tick, m.Refresh))
+				}
+			})
+		}
+		rows := func() []hubRow { return list.Get().rows }
+		state := ui.NewMemo(func() frame { return list.Get().frame })
+		count := ui.NewMemo(func() int { return len(rows()) })
+		empty := ui.NewMemo(func() bool { return count.Get() == 0 })
+		presentation := ui.NewMemo(func() frame {
+			v := state.Get()
+			if !empty.Get() {
+				v.hideEmpty, v.failed = false, false
+			}
+			v.loading, v.more = false, false
+			return v
+		})
+		ui.Dynamic(func() {
+			v := presentation.Get()
+			t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
+			kit.Group(c, "hub", "", "", nil, func() {
+				if v.first {
+					librarySkeleton(c)
+					return
+				}
+				if empty.Get() {
+					if v.hideEmpty {
+						return
+					}
+					props := kit.ResultProps{Icon: icons.Search, Title: t("model_library_no_results"), Card: true}
+					if v.failed {
+						// The failure was the toast; the search runs again from here.
+						props.Extra = func() {
+							kit.Secondary(c, t("settings_retry")).Key("retry").OnClick(func() { m.searchLibrary(m.library.searched); m.Refresh() })
+						}
+					}
+					kit.Result(c, props)
+					return
+				}
+				ui.Column().Key("found").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+					libraryRows(c, m, rows)
+					ui.Dynamic(func() {
+						v := state.Get()
+						if v.loading && v.more {
+							// The next page loads under the rows.
+							ui.Row().Key("more").Style(style.Justify(style.Center), style.PaddingY(4)).Busy(true).Children(func() { kit.Loader(c, 16) })
+						} else if v.loading {
+							// A later search keeps the rows under a spinner.
+							ui.Box().Key("library-loading").Style(style.Position(style.Absolute), style.Width(style.Fill), style.Height(style.Fill), style.Align(style.Center), style.Justify(style.Center)).Busy(true).Children(func() { kit.Loader(c, 20) })
+						}
+					})
+				})
+				moreLibrary(c, m, func() int { state.Get(); return count.Get() })
+			})
+		})
 	})
 }
 
 // moreLibrary reads the hub's next page once the page is scrolled near its
 // end, or does not fill its height, as the frame laid it out with the rows
 // shown: a page whose rows just arrived waits for the next layout.
-func moreLibrary(c *ui.Context, m *Model, rows int) {
+func moreLibrary(c *ui.Context, m *Model, rows func() int) {
 	ui.Effect(func() {
-		nearEnd := m.library.end.Reached(c, &m.pageScroll, rows)
+		nearEnd := m.library.end.Reached(c, &m.pageScroll, rows())
 		if !nearEnd || !m.Live || !m.LibraryMore || m.LibraryLoad.Loading {
 			return
 		}
@@ -244,46 +291,48 @@ func (end *ScrollEnd) Reached(c *ui.Context, scroll *ui.ScrollState, rows int) b
 
 // libraryRows are the hub's models, with the recommended rows' details
 // entry.
-func libraryRows(c *ui.Context, m *Model, shown []*preview.LibraryModel) {
+func libraryRows(c *ui.Context, m *Model, shown func() []hubRow) {
 	e := &m.library
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	p := theme.Of(c)
 	kit.Card(c, func() {
-		for _, x := range shown {
-			kit.Entry(c, x.ID, func() {
-				ui.Text(x.Name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"))
-			}, func() {
-				switch x.Status {
-				case preview.ModelDownloading:
-					ui.Row().Style(style.Gap(8)).Children(func() {
-						ui.ProgressBar(x.Percent/100).Style(style.Width(80), style.Height(4))
-						ui.Text(t("knowledge_downloading")).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
+		ui.For(shown, func(x hubRow) string { return x.ID }, func(x hubRow) {
+			ui.Dynamic(func() {
+				kit.Entry(c, x.ID, func() {
+					ui.Text(x.Name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"))
+				}, func() {
+					switch x.Status {
+					case preview.ModelDownloading:
+						ui.Row().Style(style.Gap(8)).Children(func() {
+							ui.ProgressBar(x.Percent/100).Style(style.Width(80), style.Height(4))
+							ui.Text(t("knowledge_downloading")).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
+						})
+					case preview.ModelInstalled:
+						kit.Badge(c, t("knowledge_installed"), kit.Positive)
+					}
+				}, func() {
+					kit.Action(c, icons.Info, t("knowledge_model_details"), false).Key("info").OnClick(func() {
+						defer m.Refresh()
+						e.info, e.prefixed = x.ID, ""
+						if m.Live && m.ModelActions != nil {
+							m.ModelActions.LibraryDetails(x.ID)
+						}
 					})
-				case preview.ModelInstalled:
-					kit.Badge(c, t("knowledge_installed"), kit.Positive)
-				}
-			}, func() {
-				kit.Action(c, icons.Info, t("knowledge_model_details"), false).Key("info").OnClick(func() {
-					defer m.Refresh()
-					e.info, e.prefixed = x.ID, ""
-					if m.Live && m.ModelActions != nil {
-						m.ModelActions.LibraryDetails(x.ID)
+					switch x.Status {
+					case preview.ModelMissing:
+						kit.Action(c, icons.Download, t("knowledge_install"), false).Key("install").OnClick(func() {
+							m.RunModelAction(c, func(a *ModelActions) { a.LibraryInstall(x.ID, nil) })
+						})
+					case preview.ModelDownloading:
+						kit.Action(c, icons.CircleX, t("settings_cancel"), false).Key("cancel").OnClick(func() {
+							m.RunModelAction(c, func(a *ModelActions) { a.LibraryCancel(x.ID) })
+						})
+					default:
+						kit.Action(c, icons.Trash, t("knowledge_delete"), false).Key("delete").OnClick(func() { e.removing = x.ID; m.Refresh() })
 					}
 				})
-				switch x.Status {
-				case preview.ModelMissing:
-					kit.Action(c, icons.Download, t("knowledge_install"), false).Key("install").OnClick(func() {
-						m.RunModelAction(c, func(a *ModelActions) { a.LibraryInstall(x.ID, nil) })
-					})
-				case preview.ModelDownloading:
-					kit.Action(c, icons.CircleX, t("settings_cancel"), false).Key("cancel").OnClick(func() {
-						m.RunModelAction(c, func(a *ModelActions) { a.LibraryCancel(x.ID) })
-					})
-				default:
-					kit.Action(c, icons.Trash, t("knowledge_delete"), false).Key("delete").OnClick(func() { e.removing = x.ID; m.Refresh() })
-				}
 			})
-		}
+		})
 	})
 }
 

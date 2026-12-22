@@ -1,6 +1,7 @@
 package settings
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -26,45 +27,96 @@ func ModelLibraryList(c *ui.Context, m *Model, list ModelList) {
 		ui.DynamicOn(func() int { m.observe(); return *list.Tab }, func(int) {
 			libraryBar(c, m, list.Kind, list.Title, list.Tab, list.Query)
 		})
-		ui.Dynamic(func() {
-			m.observe()
+		modelRows(c, m, list.Tab, list.Selected, func() []libraryRow {
 			q := strings.ToLower(strings.TrimSpace(*list.Query))
-			var shown []int
-			repos := map[string]bool{}
+			var rows []libraryRow
 			for i, x := range list.Models {
 				installed := x.Status == preview.ModelInstalled
-				if !installed {
-					repos[x.Repo] = true
-				}
-				if *list.Tab == 0 && installed || *list.Tab == 1 && !installed && (q == "" || strings.Contains(strings.ToLower(x.Name+" "+x.Repo), q)) {
-					shown = append(shown, i)
-				}
-			}
-			rows := func() {
-				for _, i := range shown {
-					x := &list.Models[i]
+				if *list.Tab == 0 && installed || *list.Tab == 1 && !installed && matchesModel(x, q) {
 					name := x.Name
 					if x.ID == "" {
 						name = list.FallbackName
 					}
-					modelRow(c, m, list.Kind, x, name, i == *list.Selected, false, func() { *list.Selected = i }, func() { m.info = &modelInfo{name, list.Kind, *x} })
+					rows = append(rows, libraryRow{modelInfo{name, list.Kind, x}, i, i == *list.Selected, false})
 				}
 			}
-			if *list.Tab == 1 {
-				if len(shown) > 0 {
-					kit.Card(c, rows)
+			return rows
+		})
+		hubModels(c, m, list.Tab, func() map[string]bool {
+			repos := map[string]bool{}
+			for _, x := range list.Models {
+				if x.Status != preview.ModelInstalled {
+					repos[x.Repo] = true
 				}
-				hubModels(c, m, repos)
-				return
 			}
-			if len(shown) == 0 {
-				kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, "local_models_empty"), Card: true})
-				return
-			}
-			kit.Card(c, rows)
+			return repos
 		})
 	})
-	ui.Dynamic(func() { m.observe(); m.followModel(list.Models); modelDetails(c, m) })
+	mountModelDetails(c, m, func() []preview.LocalModel { return list.Models })
+}
+
+func matchesModel(x preview.LocalModel, q string) bool {
+	return q == "" || strings.Contains(strings.ToLower(x.Name+" "+x.Repo), q)
+}
+
+type libraryRow struct {
+	modelInfo
+	index            int
+	selected, locked bool
+}
+
+// Only a row whose model or actions changed loses its interaction state.
+// The index is the host's choice in the unfiltered list.
+func modelRows(c *ui.Context, m *Model, tab, selected *int, read func() []libraryRow) {
+	rows := ui.NewMemoFunc(func() []libraryRow {
+		m.observe()
+		return read()
+	}, slices.Equal[[]libraryRow])
+	ui.Show(func() bool { return len(rows.Get()) != 0 }, func() {
+		kit.Card(c, func() {
+			ui.For(rows.Get, func(r libraryRow) int { return r.index }, func(r libraryRow) {
+				ui.Dynamic(func() {
+					modelRow(c, m, r.kind, &r.model, r.name, r.selected, r.locked,
+						func() {
+							if r.index >= 0 {
+								*selected = r.index
+							}
+						},
+						func() { info := r.modelInfo; m.info = &info })
+				})
+			})
+		})
+	}, func() {
+		ui.Show(func() bool { m.observe(); return *tab == 0 }, func() {
+			ui.Dynamic(func() {
+				kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, "local_models_empty"), Card: true})
+			})
+		})
+	})
+}
+
+func mountModelDetails(c *ui.Context, m *Model, models func() []preview.LocalModel) {
+	type detail struct {
+		info, removal    modelInfo
+		open, confirming bool
+	}
+	current := ui.NewMemo(func() detail {
+		m.observe()
+		var d detail
+		if m.info != nil {
+			m.followModel(models())
+			d.info, d.open = *m.info, true
+		}
+		if m.dropping != nil {
+			d.removal, d.confirming = *m.dropping, true
+		}
+		return d
+	})
+	ui.Dynamic(func() {
+		if d := current.Get(); d.open || d.confirming {
+			modelDetails(c, m)
+		}
+	})
 }
 
 // LocalModelLibrary renders the current model settings and their Installed and
@@ -79,11 +131,20 @@ func LocalModelLibrary(c *ui.Context, m *Model, lm *LocalModels, title, label, e
 			settingsTargetStatus(c, m.LocalModelsStatus)
 			return
 		}
-		ui.Dynamic(func() {
+		type controls struct {
+			enabled, locked, decision, unavailable bool
+		}
+		state := ui.NewMemo(func() controls {
 			m.observe()
-			installed := lm.Installed()
-			locked := lm.Enabled.Pending
-			decision := lm.Kind == ModelsDecision
+			return controls{lm.Enabled.Draft, lm.Enabled.Pending, lm.Kind == ModelsDecision, lm.Unavailable}
+		})
+		installed := ui.NewMemoFunc(func() []preview.LocalModel {
+			m.observe()
+			return lm.Installed()
+		}, slices.Equal[[]preview.LocalModel])
+		ui.Dynamic(func() {
+			v := state.Get()
+			locked, decision := v.locked, v.decision
 			save := func() {
 				if m.Live && m.ModelActions != nil {
 					m.ModelActions.Save(lm.Kind)
@@ -97,27 +158,36 @@ func LocalModelLibrary(c *ui.Context, m *Model, lm *LocalModels, title, label, e
 					// The model select names a model by its place among the
 					// installed ones, which is what lm.Model holds: -1 for none,
 					// and the place after the last for the one that is Missing.
-					models := make([]kit.ModelOption, len(installed))
-					for i, x := range installed {
-						models[i] = kit.ModelOption{ID: strconv.Itoa(i), Name: x.Name}
-					}
-					chosen := ""
-					if lm.Model >= 0 {
-						chosen = strconv.Itoa(lm.Model)
-					}
+					options := ui.NewMemoFunc(func() []kit.ModelOption {
+						models := make([]kit.ModelOption, len(installed.Get()))
+						for i, x := range installed.Get() {
+							models[i] = kit.ModelOption{ID: strconv.Itoa(i), Name: x.Name}
+						}
+						return models
+					}, func(a, b []kit.ModelOption) bool {
+						return slices.EqualFunc(a, b, func(x, y kit.ModelOption) bool { return x.ID == y.ID && x.Name == y.Name })
+					})
 					t := i18n.T(c, label)
 					kit.WideRow(c, "model", t, "", func() {
-						kit.ModelSelect(c, kit.ModelSelectProps{Placement: "local-model", Label: t, None: i18n.T(c, none), Models: models, Model: chosen,
-							Stored: lm.Missing, Disabled: locked || !decision && !lm.Enabled.Draft,
-							OnChange: func(id, _ string) {
-								if lm.Model = -1; id != "" {
-									lm.Model, _ = strconv.Atoi(id)
-								}
-								save()
-								m.Refresh()
-							}}).Key("select").Style(style.Width(style.Fill), style.MinWidth(0))
+						kit.ModelSelectBound(c, func() kit.ModelSelectProps {
+							m.observe()
+							chosen := ""
+							if lm.Model >= 0 {
+								chosen = strconv.Itoa(lm.Model)
+							}
+							return kit.ModelSelectProps{Placement: "local-model", Label: t, None: i18n.T(c, none), Models: options.Get(), Model: chosen,
+								Stored: lm.Missing, Disabled: locked || !decision && !v.enabled,
+								OnChange: func(id, _ string) {
+									lm.Model = -1
+									if id != "" {
+										lm.Model, _ = strconv.Atoi(id)
+									}
+									save()
+									m.Refresh()
+								}}
+						}).Key("select").Style(style.Width(style.Fill), style.MinWidth(0))
 					})
-					if lm.Unavailable && !decision {
+					if v.unavailable && !decision {
 						kit.Row(c, "status", i18n.T(c, "local_models_status"), "", func() {
 							kit.Badge(c, i18n.T(c, "local_models_unavailable"), kit.Neutral)
 						})
@@ -129,49 +199,33 @@ func LocalModelLibrary(c *ui.Context, m *Model, lm *LocalModels, title, label, e
 			ui.DynamicOn(func() int { m.observe(); return lm.Tab }, func(int) {
 				libraryBar(c, m, lm.Kind, i18n.T(c, title), &lm.Tab, &lm.Query)
 			})
-			ui.Dynamic(func() {
-				m.observe()
-				locked := lm.Enabled.Pending
-				installed := lm.Installed()
+			modelRows(c, m, &lm.Tab, &lm.Model, func() []libraryRow {
+				var rows []libraryRow
 				if lm.Tab == 1 {
-					// The result list may update before the toolbar on a tab change.
-					// Establish the kind before starting the first page's load.
-					m.showLibrary(lm.Kind, lm.Query)
-					// Available: the recommended models the query matches, then
-					// the hub's others.
-					var list []preview.LocalModel
-					repos := map[string]bool{}
 					q := strings.ToLower(strings.TrimSpace(lm.Query))
-					for _, x := range lm.Catalog {
-						repos[x.Repo] = true
-						if q == "" || strings.Contains(strings.ToLower(x.Name+" "+x.Repo), q) {
-							list = append(list, x)
+					for i, x := range lm.Catalog {
+						if matchesModel(x, q) {
+							rows = append(rows, libraryRow{modelInfo{x.Name, lm.Kind, x}, -1 - i, false, lm.Enabled.Pending})
 						}
 					}
-					if len(list) > 0 {
-						kit.Card(c, func() {
-							for i := range list {
-								x := list[i]
-								modelRow(c, m, lm.Kind, &x, x.Name, false, locked, func() {}, func() { m.info = &modelInfo{x.Name, lm.Kind, x} })
-							}
-						})
+				} else {
+					for i, x := range installed.Get() {
+						rows = append(rows, libraryRow{modelInfo{x.Name, lm.Kind, x}, i, i == lm.Model, lm.Enabled.Pending})
 					}
-					hubModels(c, m, repos)
-					return
 				}
-				if len(installed) == 0 {
-					kit.Result(c, kit.ResultProps{Icon: icons.Cpu, Title: i18n.T(c, "local_models_empty"), Card: true})
-					return
+				return rows
+			})
+			hubModels(c, m, &lm.Tab, func() map[string]bool {
+				// Results can update before the toolbar on a tab change.
+				m.showLibrary(lm.Kind, lm.Query)
+				repos := map[string]bool{}
+				for _, x := range lm.Catalog {
+					repos[x.Repo] = true
 				}
-				kit.Card(c, func() {
-					for i := range installed {
-						x := installed[i]
-						modelRow(c, m, lm.Kind, &x, x.Name, i == lm.Model, locked, func() { lm.Model = i }, func() { m.info = &modelInfo{x.Name, lm.Kind, x} })
-					}
-				})
+				return repos
 			})
 		})
-		ui.Dynamic(func() { m.observe(); m.followModel(lm.Models); modelDetails(c, m) })
+		mountModelDetails(c, m, func() []preview.LocalModel { return lm.Models })
 	})
 }
 
