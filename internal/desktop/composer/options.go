@@ -435,6 +435,36 @@ func (s *State) projectButton(c *ui.Context, ctx *Context, actions Actions, form
 	}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart})
 }
 
+func (s *State) workspaceProjectMenu(c *ui.Context, ctx *Context) {
+	type choice struct{ id, name string }
+	type menu struct {
+		show           bool
+		node, selected string
+		choices        []choice
+	}
+	current := ui.NewMemoFunc(func() menu {
+		s.observe(LocationPart)
+		picker := ctx.WorkspaceProject
+		if picker == nil {
+			return menu{}
+		}
+		v := menu{show: true, node: picker.Node, selected: picker.Selected}
+		for _, p := range ctx.Projects {
+			if p.Host == picker.Node {
+				v.choices = append(v.choices, choice{p.ID, p.Name})
+			}
+		}
+		return v
+	}, func(a, b menu) bool {
+		return a.show == b.show && a.node == b.node && a.selected == b.selected && slices.Equal(a.choices, b.choices)
+	})
+	ui.Dynamic(func() {
+		if current.Get().show {
+			s.workspaceProjectButton(c, ctx)
+		}
+	})
+}
+
 // workspaceProjectButton changes only what the caller's workspace shows.
 func (s *State) workspaceProjectButton(c *ui.Context, ctx *Context) {
 	picker := ctx.WorkspaceProject
@@ -450,6 +480,11 @@ func (s *State) workspaceProjectButton(c *ui.Context, ctx *Context) {
 		b.Key("workspace-project")
 		ContextButton(c, b, icon, label, false, true)
 	}, func(m *kit.Menu) {
+		// Equal choices can arrive with a new navigation callback.
+		picker := ctx.WorkspaceProject
+		if picker == nil {
+			return
+		}
 		if m.Item(noProject).Icon(icons.Inbox).Checked(picker.Selected == "").Chosen() && picker.Selected != "" {
 			picker.Select("")
 			s.Refresh(LocationPart)
@@ -470,33 +505,57 @@ func (s *State) workspaceProjectButton(c *ui.Context, ctx *Context) {
 // hostButton sits beside the location choice for a projectless chat. A
 // project's host is captured by the project and cannot be chosen separately.
 func (s *State) hostButton(c *ui.Context, ctx *Context, form controlForm) {
-	if s.Project != "" || len(ctx.Hosts) < 2 {
-		return
+	type choice struct {
+		label, platform, selected string
+		fixed, locked             bool
 	}
-	label, platform := ctx.Hosts[0].Name, ctx.Hosts[0].Platform
-	for _, host := range ctx.Hosts {
-		if host.ID == s.Host {
-			label, platform = host.Name, host.Platform
-			break
+	type menu struct {
+		choice
+		hosts []Host
+	}
+	current := ui.NewMemoFunc(func() menu {
+		s.observe(LocationPart)
+		if s.Project != "" || len(ctx.Hosts) < 2 {
+			return menu{}
 		}
-	}
-	locked := ctx.Readonly || ctx.LocationLocked || len(s.Attachments) > 0
-	if ctx.LocationLocked && form == toolbarForm {
-		kit.Tooltip(c, ContextLabel(c, icons.Platform(platform), label).Key("host"), i18n.T(c, "composer_execution_host"))
-		return
-	}
-	kit.MenuButton(c, s.menuID("host"), func(b ui.Element) {
-		b.Key("host")
-		button := contextButton(c, b.Disabled(locked), icons.Platform(platform), label, form)
-		kit.Tooltip(c, button, i18n.T(c, "composer_execution_host"))
-	}, func(m *kit.Menu) {
-		for i, host := range ctx.Hosts {
-			selected := host.ID == s.Host || s.Host == "" && i == 0
-			if m.Item(host.Name).Icon(icons.Platform(host.Platform)).Checked(selected).Disabled(host.Offline).Chosen() {
-				s.chooseLocation(ctx, host.ID, "", "")
+		active := ctx.Hosts[0]
+		for _, host := range ctx.Hosts {
+			if host.ID == s.Host {
+				active = host
+				break
 			}
 		}
-	}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart})
+		v := choice{label: active.Name, platform: active.Platform, fixed: ctx.LocationLocked && form == toolbarForm}
+		if v.fixed {
+			return menu{choice: v}
+		}
+		s.observe(AttachmentsPart)
+		v.selected = s.Host
+		v.locked = ctx.Readonly || ctx.LocationLocked || len(s.Attachments) > 0
+		return menu{v, slices.Clone(ctx.Hosts)}
+	}, func(a, b menu) bool { return a.choice == b.choice && slices.Equal(a.hosts, b.hosts) })
+	ui.Dynamic(func() {
+		v := current.Get()
+		if v.fixed {
+			kit.Tooltip(c, ContextLabel(c, icons.Platform(v.platform), v.label).Key("host"), i18n.T(c, "composer_execution_host"))
+			return
+		}
+		if len(v.hosts) == 0 {
+			return
+		}
+		kit.MenuButton(c, s.menuID("host"), func(b ui.Element) {
+			b.Key("host")
+			button := contextButton(c, b.Disabled(v.locked), icons.Platform(v.platform), v.label, form)
+			kit.Tooltip(c, button, i18n.T(c, "composer_execution_host"))
+		}, func(m *kit.Menu) {
+			for i, host := range v.hosts {
+				selected := host.ID == v.selected || v.selected == "" && i == 0
+				if m.Item(host.Name).Icon(icons.Platform(host.Platform)).Checked(selected).Disabled(host.Offline).Chosen() {
+					s.chooseLocation(ctx, host.ID, "", "")
+				}
+			}
+		}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart})
+	})
 }
 
 // branchLabel is the worktree's branch as the inspection reads it: the

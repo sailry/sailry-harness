@@ -52,7 +52,7 @@ func (s *State) controlContext(ctx *Context, actions Actions) ControlContext {
 	return controls
 }
 
-func (s *State) endControls(c *ui.Context, ctx *Context, actions Actions) {
+func (s *State) endControls(c *ui.Context, ctx *Context, actions Actions, captions bool) {
 	// The shell publishes the ordered renderers copy-on-write, including
 	// replacements under the same ID. Audio samples have their own binding.
 	type panel struct {
@@ -64,6 +64,12 @@ func (s *State) endControls(c *ui.Context, ctx *Context, actions Actions) {
 		s.observe(ToolbarPart)
 		s.observe(RunPart)
 		s.observe(NoticePart)
+		if captions {
+			s.observe(VoiceCaptionPart)
+			if s.Dictation.Chat == nil {
+				return panel{}
+			}
+		}
 		if len(ctx.EndControls) == 0 {
 			return panel{}
 		}
@@ -75,10 +81,17 @@ func (s *State) endControls(c *ui.Context, ctx *Context, actions Actions) {
 			a.Preparation == b.Preparation && a.ChatStatus == b.ChatStatus && a.ChatCaption == b.ChatCaption
 	})
 	ui.Dynamic(func() {
-		controls := current.Get().ControlContext
+		v := current.Get()
+		if v.count == 0 {
+			return
+		}
 		for _, item := range ctx.EndControls {
-			if item.Render != nil {
-				item.Render(c, controls)
+			render := item.Render
+			if captions {
+				render = item.Caption
+			}
+			if render != nil {
+				render(c, v.ControlContext)
 			}
 		}
 	})
@@ -88,15 +101,3 @@ const (
 	DictationID = "speech.dictation"
 	VoiceChatID = "speech.chat"
 )
-
-func (s *State) endCaptions(c *ui.Context, ctx *Context, actions Actions) {
-	if s.Dictation.Chat == nil {
-		return
-	}
-	s.observe(VoiceCaptionPart)
-	for _, item := range ctx.EndControls {
-		if item.Caption != nil {
-			item.Caption(c, s.controlContext(ctx, actions))
-		}
-	}
-}

@@ -640,7 +640,7 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 			ctx.TopSlot(c)
 		}
 		s.attachments(c, actions)
-		ui.Dynamic(func() { s.observe(RunPart); s.endCaptions(c, ctx, actions) })
+		s.endControls(c, ctx, actions, true)
 		s.input(c, ctx, actions, submit)
 		s.toolbar(c, ctx, actions, submit)
 	})
@@ -1020,9 +1020,14 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 						}
 					})
 				}
-				ui.Dynamic(func() {
+				destination := ui.NewMemo(func() bool {
 					observe()
-					if ctx.OutputDestination != nil && !ctx.Readonly && !ctx.Child && !ctx.DiscussionOnly && !ctx.Docked {
+					return ctx.OutputDestination != nil && !ctx.Readonly && !ctx.Child && !ctx.DiscussionOnly && !ctx.Docked
+				})
+				ui.Dynamic(func() {
+					if destination.Get() {
+						// A supplied renderer can capture a new host snapshot.
+						observe()
 						ctx.OutputDestination(c)
 					}
 				})
@@ -1087,7 +1092,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 					s.mountProfileMenu(c, ctx)
 				}
 				s.mountMeter(c, true, true, func() bool { return ctx.Docked && ctx.HideModelPicker })
-				s.endControls(c, ctx, actions)
+				s.endControls(c, ctx, actions, false)
 				s.sendButton(c, ctx, submit, func() { actions.Stop() })
 			})
 		})
@@ -1263,23 +1268,28 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 			}
 			location.Children(func() {
 				if l.docked {
-					ui.Dynamic(func() { s.observe(LocationPart); s.workspaceProjectButton(c, ctx) })
+					s.workspaceProjectMenu(c, ctx)
 				} else {
 					s.projectMenu(c, ctx, actions)
-					ui.Dynamic(func() { s.observe(LocationPart); s.hostButton(c, ctx, toolbarForm) })
+					s.hostButton(c, ctx, toolbarForm)
 					s.worktreeMenu(c, ctx, actions, toolbarForm)
-					checkout := ui.NewMemo(func() any {
+					type checkoutSlot struct {
+						show bool
+						key  any
+					}
+					checkout := ui.NewMemo(func() checkoutSlot {
 						s.observe(LocationPart)
-						if ctx.CheckoutControl == nil || ctx.CheckoutKey == nil {
-							return nil
+						slot := checkoutSlot{show: ctx.CheckoutControl != nil}
+						if slot.show && ctx.CheckoutKey != nil {
+							slot.key = ctx.CheckoutKey()
 						}
-						return ctx.CheckoutKey()
+						return slot
 					})
 					ui.Dynamic(func() {
-						if checkout.Get() == nil {
-							s.observe(LocationPart)
-						}
-						if ctx.CheckoutControl != nil {
+						if slot := checkout.Get(); slot.show {
+							if slot.key == nil {
+								s.observe(LocationPart)
+							}
 							ctx.CheckoutControl(c, false)
 						}
 					})

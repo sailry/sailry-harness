@@ -165,7 +165,8 @@ func (s *State) syncReferences() {
 // Native ranges share the editor's rune offsets, wrapping and horizontal
 // padding, so a chip is drawn and hit-tested with the text even while scrolling.
 func (s *State) chips(c *ui.Context, area *ui.TextAreaElement, selection *ui.Signal[[2]int], settled *ui.Signal[uint64]) {
-	area.TextRanges(func() []ui.TextRange {
+	// MyGo reapplies and repaints ranges on every publication, even nil.
+	area.TextRanges(ui.NewMemoFunc(func() []ui.TextRange {
 		settled.Get()
 		sel := selection.Get()
 		if len(s.References) == 0 {
@@ -181,7 +182,7 @@ func (s *State) chips(c *ui.Context, area *ui.TextAreaElement, selection *ui.Sig
 			ranges = append(ranges, ui.TextRange{Start: start, End: end, Color: link, Background: link.Alpha(fill), BorderColor: link.Alpha(stroke), BorderWidth: 1, Radius: 6, PaddingX: 3})
 		})
 		return ranges
-	})
+	}, slices.Equal[[]ui.TextRange]))
 	area.Style(style.Dynamic(func() style.Attr {
 		sel := selection.Get()
 		settled.Get()
