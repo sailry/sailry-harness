@@ -18,8 +18,8 @@ type replyBinding struct {
 	cache  *turnCache
 }
 
-// A direct projection can replay tool and child batches without a feed
-// revision. Only bind self-contained work: an opaque resource or loader
+// A direct projection can replay plain text and work without a feed
+// revision. Only bind self-contained blocks: an opaque resource or loader
 // may change its target without changing any displayed text.
 func (m *sessionMount) dataReply(t *Turn) bool {
 	s, r := m.session, &t.Reply
@@ -29,12 +29,12 @@ func (m *sessionMount) dataReply(t *Turn) bool {
 		len(s.MarkdownBlocks) != 0 || len(m.state.MarkdownBlocks) != 0 {
 		return false
 	}
-	work := false
+	bind := false
 	for i := range r.Blocks {
 		b := &r.Blocks[i]
 		switch b.Kind {
-		case ChildrenBlock, ToolsBlock, RetryBlock:
-			work = true
+		case ChildrenBlock, ToolsBlock, RetryBlock, QuestionBlock:
+			bind = true
 			for j := range b.Calls {
 				call := &b.Calls[j]
 				if call.Load != nil || call.BackgroundDetail != nil || call.Output != nil && (call.Output.Copy != nil || call.Output.AttachCards != nil) {
@@ -45,12 +45,18 @@ func (m *sessionMount) dataReply(t *Turn) bool {
 			if !inlineReply(b.Text) {
 				return false
 			}
+			// A dialog or toolbar can republish identical text without
+			// appending anything. The append-only fast path cannot retain
+			// that row when there is no feed revision.
+			if !unversionedResources(*b) {
+				bind = true
+			}
 		case ReasoningBlock, ProgressBlock:
 		default:
 			return false
 		}
 	}
-	return work
+	return bind
 }
 
 // A standalone transcript has no feed revision. Finished retries, errors
@@ -82,7 +88,7 @@ func (m *sessionMount) directHistory(t *Turn, prev *publishedRow) bool {
 			if unversionedResources(*b) {
 				return false
 			}
-		case ReasoningBlock, ProgressBlock, RetryBlock, SearchBlock, ErrorBlock, LimitBlock, CompactionBlock:
+		case ReasoningBlock, ProgressBlock, RetryBlock, QuestionBlock, SearchBlock, ErrorBlock, LimitBlock, CompactionBlock:
 		default:
 			return false
 		}

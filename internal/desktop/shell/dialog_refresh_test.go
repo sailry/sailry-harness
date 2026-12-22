@@ -1,6 +1,7 @@
 package shell
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -45,18 +46,30 @@ func pressDialogAcrossUpdates(t *testing.T, a *App, tt *ui.Tester, title, label 
 	tt.Press(point, 0)
 	tt.Frame()
 	before := mount.version.Peek()
+	// Use a multi-row answer so a replacement would also tear down
+	// table cells, text selections and the visible question history.
 	cv.Turns[len(cv.Turns)-1].Reply = conversation.Reply{
 		Status: conversation.Running, Phase: conversation.Generating,
-		Blocks: []conversation.Block{{Text: "Streaming behind the dialog"}},
+		Blocks: []conversation.Block{{Text: "|Column|Status|\n|---|---|\n" + strings.Repeat("|Markdown|Ready|\n", 32)}},
 	}
 	a.NotifySession(id)
 	tt.Frame()
 	if mount.version.Peek() == before || !a.Composer(id).Running {
 		t.Fatal("session notification was not delivered")
 	}
+	beforeRefresh := len(tt.Remakes())
 	for range 3 {
 		a.Notify()
 		tt.Frame()
+	}
+	if !tt.HasText("Ready") {
+		t.Fatal("missing table behind the dialog")
+	}
+	for _, rec := range tt.Remakes()[beforeRefresh:] {
+		if rec.Remade() && strings.Contains(rec.At, "/conversation/transcript_list.go:") && rec.Retired != 0 {
+			t.Errorf("background transcript replaced during a dialog press: %+v", rec)
+			break
+		}
 	}
 	tt.Release(point)
 	tt.Frame()
