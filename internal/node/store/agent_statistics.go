@@ -24,30 +24,33 @@ func ReadAgentStatistics(ctx context.Context, db *sql.Conn, session protocol.Ses
 // Frozen execution sources override the original turn's provider for helper
 // requests. Inherited turns keep their original capture, never the fork's model.
 // Ranges come from exact own and delegated membership in the same snapshot.
-// Unlocked Anthropic cache-write pricing needs the original TTL split.
+// The canonical predicate controls membership, including legacy events
+// without a usage record. Prefer indexed facts when available. The trimmed
+// provider object still includes the TTL split for Anthropic cache writes.
 const agentStatisticsUsageRows = `WITH selected AS (
  SELECT json_extract(value,'$.turn') AS turn,json_extract(value,'$.after') AS start_seq FROM json_each(?1)),
- responses AS (
- SELECT coalesce(json_extract(e.body,'$.usage'),json_extract(e.body,'$.summary.usage')) AS usage,
- coalesce(json_extract(e.body,'$.metadata.execution.source.model'),
-  CASE WHEN json_extract(e.body,'$.metadata.execution.media') IS NULL OR m.value IS NULL
-   THEN json_extract(coalesce(t.config_override,r.config),'$.model') ELSE json_extract(m.value,'$.model') END) AS model,
- coalesce(json_extract(e.body,'$.metadata.execution.source'),
-  CASE WHEN json_extract(e.body,'$.metadata.execution.media') IS NULL OR m.value IS NULL
-   THEN a.provider ELSE json_extract(m.value,'$.provider') END) AS provider,
- json_extract(e.body,'$.metadata.execution.timing.elapsed_us') AS elapsed,
- json_extract(e.body,'$.metadata.execution.timing.first_token_us') AS first,
- coalesce(json_extract(e.body,'$.metadata.execution.observation.attempts[0].reasoning_streamed'),0) AS reasoning_streamed,
- json_extract(e.body,'$.metadata.execution.media') AS media,
- a.provider AS captured,json_extract(m.value,'$.provider') AS assigned,json_extract(u.source,'$.pricing') AS basis
+ usage_rows AS (
+ SELECT e.turn,
+ coalesce(u.usage,json_extract(e.body,'$.usage'),json_extract(e.body,'$.summary.usage')) AS usage,
+ CASE WHEN u.sequence IS NOT NULL THEN u.source ELSE json_extract(e.body,'$.metadata.execution.source') END AS origin,
+ CASE WHEN u.sequence IS NOT NULL THEN u.elapsed_us ELSE json_extract(e.body,'$.metadata.execution.timing.elapsed_us') END AS elapsed,
+ CASE WHEN u.sequence IS NOT NULL THEN u.first_token_us ELSE json_extract(e.body,'$.metadata.execution.timing.first_token_us') END AS first,
+ coalesce(u.reasoning_streamed,json_extract(e.body,'$.metadata.execution.observation.attempts[0].reasoning_streamed'),0) AS reasoning_streamed,
+ CASE WHEN u.sequence IS NOT NULL THEN u.media ELSE json_extract(e.body,'$.metadata.execution.media') END AS media,
+ json_extract(u.source,'$.pricing') AS basis
  FROM selected h CROSS JOIN agent_events e ON e.turn=h.turn AND e.sequence>h.start_seq
- JOIN turns t ON t.id=e.turn JOIN agent_runs a ON a.turn=t.id
+ LEFT JOIN agent_usage_records u ON u.sequence=e.sequence
+ WHERE ` + agentReportableUsage + `),
+ responses AS (
+ SELECT u.usage,
+ coalesce(json_extract(u.origin,'$.model'),CASE WHEN m.value IS NULL THEN json_extract(coalesce(t.config_override,r.config),'$.model') ELSE json_extract(m.value,'$.model') END) AS model,
+ coalesce(u.origin,CASE WHEN m.value IS NULL THEN a.provider ELSE json_extract(m.value,'$.provider') END) AS provider,
+ u.elapsed,u.first,u.reasoning_streamed,u.media,
+ a.provider AS captured,json_extract(m.value,'$.provider') AS assigned,u.basis
+ FROM usage_rows u JOIN turns t ON t.id=u.turn JOIN agent_runs a ON a.turn=t.id
  JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision
- LEFT JOIN agent_usage_records u ON u.sequence=CASE
-  WHEN coalesce(json_type(e.body,'$.usage.pricing.estimate'),json_type(e.body,'$.summary.usage.pricing.estimate'))='null' THEN e.sequence END
  LEFT JOIN session_media media ON media.session=t.session
- LEFT JOIN json_each(media.body) m ON m.key=json_extract(e.body,'$.metadata.execution.media')
- WHERE ` + agentReportableUsage + `)
+ LEFT JOIN json_each(media.body) m ON m.key=u.media)
  SELECT CASE WHEN json_extract(provider,'$.api') IN ('anthropic','bedrock') AND json_extract(usage,'$.cache_write')>0
   AND json_extract(usage,'$.pricing.estimate') IS NULL
   THEN usage ELSE json_remove(usage,'$.provider') END,model,json_extract(provider,'$.api'),elapsed,first,reasoning_streamed,media,
@@ -139,10 +142,12 @@ func (usage *agentStatisticsUsage) extend(ctx context.Context, db *sql.Conn, ran
 	if err != nil {
 		return err
 	}
-	var records []row
+	// Price lookups use the same connection after these rows close. Keep the
+	// scanned rows themselves without repeatedly copying their full structs.
+	var records []*row
 	for rows.Next() {
 		var value row
-		var body []byte
+		var body sql.RawBytes
 		if err = rows.Scan(&body, &value.model, &value.api, &value.elapsed, &value.first, &value.reasoningStreamed, &value.media, &value.provider, &value.preset, &value.billingRateBps); err != nil {
 			rows.Close()
 			return err
@@ -151,7 +156,7 @@ func (usage *agentStatisticsUsage) extend(ctx context.Context, db *sql.Conn, ran
 			rows.Close()
 			return err
 		}
-		records = append(records, value)
+		records = append(records, &value)
 	}
 	if err = errors.Join(rows.Err(), rows.Close()); err != nil {
 		return err

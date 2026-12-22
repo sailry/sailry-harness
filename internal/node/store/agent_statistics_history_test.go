@@ -498,3 +498,51 @@ func TestAgentStatisticsSharedCapturesKeepTurnFacts(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestAgentStatisticsMixedUsageIndex(t *testing.T) {
+	t.Parallel()
+	storage, _, session, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		for i := range 4 {
+			message := canonical.NewMessage(canonical.Assistant, canonical.Text(0, "Answer"))
+			message.Usage = &canonical.Usage{Input: ptr(uint64(100 + i)), Output: ptr(uint64(20 + i)), Reasoning: ptr(uint64(i)), CacheRead: ptr(uint64(2))}
+			record := canonical.NewRecord(turn, "message", &message, now)
+			record.Provenance.Author = "assistant"
+			record.Metadata.Execution = &canonical.Execution{Timing: &canonical.Timing{ElapsedUs: ptr(uint64(800 + i)), FirstTokenUs: ptr(uint64(30 + i))}}
+			if _, _, err := AppendCanonical(ctx, db, session.ID, record); err != nil {
+				return err
+			}
+		}
+		indexed, err := ReadAgentStatistics(ctx, db, session.ID)
+		if err != nil {
+			return err
+		}
+		if indexed.Responses != 4 || indexed.Observations.Reasoning == nil || *indexed.Observations.Reasoning != 6 {
+			return fmt.Errorf("missing indexed responses or reasoning")
+		}
+		for _, leave := range []int{2, 0} {
+			if _, err := db.ExecContext(ctx, "DELETE FROM agent_usage_records WHERE sequence IN (SELECT sequence FROM agent_usage_records WHERE turn=?1 ORDER BY sequence LIMIT 2)", turn.String()); err != nil {
+				return err
+			}
+			var n int
+			if err := db.QueryRowContext(ctx, "SELECT count(*) FROM agent_usage_records WHERE turn=?1", turn.String()).Scan(&n); err != nil {
+				return err
+			}
+			if n != leave {
+				return fmt.Errorf("expected %d indexed usage rows, got %d", leave, n)
+			}
+			got, err := ReadAgentStatistics(ctx, db, session.ID)
+			if err != nil {
+				return err
+			}
+			if !reflect.DeepEqual(got, indexed) {
+				return fmt.Errorf("statistics changed with %d indexed rows", leave)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

@@ -11,7 +11,6 @@ import (
 	"math/bits"
 	"slices"
 
-	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -109,7 +108,7 @@ func readAgentStatisticCalls(ctx context.Context, db *sql.Conn, session protocol
 	var observedTurns, callTurns []string
 	for rows.Next() {
 		var sequence uint64
-		var body []byte
+		var body sql.RawBytes
 		var turn string
 		if err = rows.Scan(&sequence, &body, &turn); err != nil {
 			rows.Close()
@@ -257,18 +256,20 @@ func (totals *agentStatisticEventTotals) extend(ctx context.Context, db *sql.Con
 	for rows.Next() {
 		work.eventRows++
 		var turn string
-		var body []byte
+		var body sql.RawBytes
 		var visible bool
 		if err = rows.Scan(&turn, &body, &visible); err != nil {
 			rows.Close()
 			return err
 		}
 		var event struct {
-			Kind     string                                  `json:"kind"`
-			Phases   *protocol.ConversationObservationPhases `json:"phases"`
-			Usage    *canonical.Usage                        `json:"usage"`
-			HasReply int                                     `json:"has_reply"`
-			Tools    []string                                `json:"tools"`
+			Kind   string                                  `json:"kind"`
+			Phases *protocol.ConversationObservationPhases `json:"phases"`
+			Usage  *struct {
+				Reasoning *uint64 `json:"reasoning"`
+			} `json:"usage"`
+			HasReply int      `json:"has_reply"`
+			Tools    []string `json:"tools"`
 		}
 		if err = json.Unmarshal(body, &event); err != nil {
 			rows.Close()
