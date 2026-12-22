@@ -96,7 +96,27 @@ func (a *App) header(c *ui.Context, f frame) {
 				lead.Children(func() { a.activityBand(c, a.band) })
 			}, func() {
 				a.band = band{}
-				ui.Dynamic(func() { a.Observe(); a.pageTabs(c) })
+				// Files and Git own their document rows. Keep their scroll and
+				// shortcut scope while the same workspace remains mounted.
+				type owner struct {
+					page     Page
+					project  *panel.Project
+					resource ResourceTarget
+				}
+				strip := ui.NewMemo(func() owner {
+					a.Observe()
+					if a.documentPage() {
+						return owner{a.Page, a.project(), a.ResourceTarget()}
+					}
+					return owner{}
+				})
+				ui.Dynamic(func() {
+					o := strip.Get()
+					if o.page == "" {
+						a.Observe()
+					}
+					a.pageTabs(c, o.project)
+				})
 			})
 			ui.Show(func() bool { a.Observe(); return a.Preview && !a.Demo() }, func() {
 				tag := ui.Row().Key("preview").Style(style.Radius(999), style.Shrink(0), style.Background(func() style.Color { return theme.Of(c).Background }))
@@ -163,7 +183,7 @@ func (a *App) documentPage() bool {
 
 // pageTabs keeps project selection and document tabs in one scrollable
 // region between the window controls. The project switcher stays visible.
-func (a *App) pageTabs(c *ui.Context) {
+func (a *App) pageTabs(c *ui.Context, pr *panel.Project) {
 	slots := a.workspaceSlots()
 	documents := a.documentPage()
 	if !documents && slots.Tabs == nil && (slots.HideHeader || slots.ConversationHeader) {
@@ -191,14 +211,33 @@ func (a *App) pageTabs(c *ui.Context) {
 			}
 			return
 		}
-		a.projectSwitcher(c, a.ResourceProject())
-		if pr := a.project(); pr != nil {
+		selectable := ui.NewMemo(func() bool {
+			a.Observe()
+			return a.ResourceTarget().Project != "" || len(a.Data.Projects) > 0
+		})
+		ui.Dynamic(func() { a.projectSwitcher(c, selectable.Get()) })
+		if pr != nil {
 			k := a.paged()
-			if k == panel.Files {
-				pr.Files.Show(pr.Files.File())
-			} else {
-				pr.Git.Show(pr.Git.Change())
+			// Resource list actions can open a passing tab through the shell
+			// without publishing a project update themselves.
+			type selection struct {
+				shown string
+				open  []string
 			}
+			ui.WatchFunc(func() selection {
+				a.Observe()
+				if k == panel.Files {
+					return selection{pr.Files.File(), slices.Clone(pr.Files.Open())}
+				}
+				return selection{pr.Git.Change(), slices.Clone(pr.Git.Open())}
+			}, func(next, _ selection) {
+				if k == panel.Files {
+					pr.Files.Show(next.shown)
+				} else {
+					pr.Git.Show(next.shown)
+				}
+				pr.Refresh()
+			}, func(x, y selection) bool { return x.shown == y.shown && slices.Equal(x.open, y.open) })
 			pr.DocumentTabs(c, k)
 		}
 	})
@@ -665,16 +704,20 @@ func headerDivider(c *ui.Context, edge style.Attr) ui.Element {
 }
 
 // projectSwitcher selects a Files and Git workspace without moving the chat.
-func (a *App) projectSwitcher(c *ui.Context, current *preview.Project) {
+func (a *App) projectSwitcher(c *ui.Context, selectable bool) {
 	p := theme.Of(c)
 	target := a.ResourceTarget()
-	shown := i18n.T(c, "shell_sessions")
-	if current != nil {
-		shown = current.Name
-	} else if target.Project != "" {
-		shown = i18n.T(c, "unavailable")
-	}
-	if target.Project == "" && len(a.Data.Projects) == 0 {
+	shown := ui.NewMemo(func() string {
+		a.Observe()
+		if current := a.ResourceProject(); current != nil {
+			return current.Name
+		}
+		if target.Project != "" {
+			return i18n.T(c, "unavailable")
+		}
+		return i18n.T(c, "shell_sessions")
+	})
+	if !selectable {
 		ui.Text(shown).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.PaddingX(6), style.Shrink(1), style.TextColor(p.MutedForeground))
 		return
 	}
@@ -685,39 +728,57 @@ func (a *App) projectSwitcher(c *ui.Context, current *preview.Project) {
 			ui.Icon(icons.ChevronDown).Style(style.FontSize(kit.IconFont), style.Shrink(0), style.TextColor(p.MutedForeground))
 		})
 	}, func(m *kit.Menu) {
-		if m.Item(i18n.T(c, "resource_follow_conversation")).Checked(target.Project == "").Chosen() {
-			a.SetResourceTarget(ResourceTarget{})
-			a.Notify()
+		// Keep the choices current while the popup is open. The menu
+		// dispatches by row number, so include the target in every row.
+		type choice struct {
+			target     ResourceTarget
+			name, host string
 		}
-		if len(a.Data.Projects) > 0 {
-			m.Separator()
-		}
-		for _, project := range a.Data.Projects {
-			active := target.Node == project.Host && target.Project == project.ID
-			item := m.Item(project.Name).Checked(active)
-			hostName := project.Host[:min(len(project.Host), 8)]
-			for _, host := range a.Data.Hosts {
-				if host.ID == project.Host && host.Name != "" {
-					hostName = a.hostName(c, host.Name)
-					break
+		choices := ui.NewMemoFunc(func() []choice {
+			a.Observe()
+			remote := a.RemoteHostsEnabled()
+			names := make(map[string]string)
+			if remote {
+				for _, host := range a.Data.Hosts {
+					if host.Name != "" {
+						names[host.ID] = a.hostName(c, host.Name)
+					}
 				}
 			}
-			if !a.RemoteHostsEnabled() {
-				hostName = ""
-			}
-			if project.Offline {
-				if hostName != "" {
-					hostName += " · "
+			rows := make([]choice, 0, len(a.Data.Projects))
+			for _, project := range a.Data.Projects {
+				hostName := names[project.Host]
+				if remote && hostName == "" {
+					hostName = project.Host[:min(len(project.Host), 8)]
 				}
-				hostName += i18n.T(c, "resource_offline")
+				if project.Offline {
+					if hostName != "" {
+						hostName += " · "
+					}
+					hostName += i18n.T(c, "resource_offline")
+				}
+				rows = append(rows, choice{ResourceTarget{Node: project.Host, Project: project.ID}, project.Name, hostName})
 			}
-			if hostName != "" {
-				item.Trailing(hostName)
-			}
-			if item.Chosen() && !active {
-				a.SetResourceTarget(ResourceTarget{Node: project.Host, Project: project.ID})
+			return rows
+		}, slices.Equal[[]choice])
+		m.DynamicTail(func(items *kit.Menu) {
+			if items.Item(i18n.T(c, "resource_follow_conversation")).Checked(target.Project == "").Chosen() {
+				a.SetResourceTarget(ResourceTarget{})
 				a.Notify()
+				return
 			}
-		}
+			rows := choices.Get()
+			if len(rows) > 0 {
+				items.Separator()
+			}
+			for _, row := range rows {
+				active := target.Node == row.target.Node && target.Project == row.target.Project
+				if items.Item(row.name).Checked(active).Trailing(row.host).Chosen() && !active {
+					a.SetResourceTarget(row.target)
+					a.Notify()
+					return
+				}
+			}
+		})
 	}, kit.MenuOptions{At: style.AnchorBottomStart, Self: style.AnchorTopStart, MaxHeight: 320})
 }

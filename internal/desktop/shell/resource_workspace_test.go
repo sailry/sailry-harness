@@ -166,3 +166,49 @@ func TestResourceWorkspaceDetails(t *testing.T) {
 		}
 	}
 }
+
+func TestDocumentTabsSurviveWindowNotifications(t *testing.T) {
+	for _, page := range []Page{FilesPage, GitPage} {
+		t.Run(string(page), func(t *testing.T) {
+			a, tt := newFastTester(t)
+			defer checkShellSignals(t, tt)
+			a.Navigate(page)
+			a.Notify()
+			still(tt)
+			trigger, ok := tt.AccessByRole(ui.RoleMenuButton, i18n.In("en", "projects"))
+			if !ok {
+				t.Fatalf("missing project switcher: %v", tt.Texts())
+			}
+			point := trigger.Bounds.Center()
+			tt.ClickAt(point)
+			still(tt)
+			follow := i18n.In("en", "resource_follow_conversation")
+			if !tt.HasText(follow) {
+				t.Fatal("project selection did not open")
+			}
+			before := a.workspaceTabsPane
+			for range 3 {
+				a.Notify()
+				tt.Frame()
+			}
+			if a.workspaceTabsPane != before {
+				t.Error("window updates replaced the document strip")
+			}
+			still(tt)
+			if !tt.HasText(follow) {
+				t.Fatalf("window updates interrupted project selection: %v", tt.Texts())
+			}
+			added := &preview.Project{ID: "fresh", Host: "build-host", Name: "New workspace"}
+			a.Data.Projects = append([]*preview.Project{added}, a.Data.Projects...)
+			a.Notify()
+			still(tt)
+			if !tt.HasText(added.Name) {
+				t.Fatalf("the open menu missed a new workspace: %v", tt.Texts())
+			}
+			clickItem(t, tt, added.Name)
+			if got := a.ResourceTarget(); got.Project != added.ID || got.Node != added.Host {
+				t.Fatalf("wrong workspace after menu reorder: %+v", got)
+			}
+		})
+	}
+}
