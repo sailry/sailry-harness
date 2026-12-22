@@ -803,6 +803,10 @@ func TestBrandSearchRetainsMatchingChoices(t *testing.T) {
 	}
 	view.ClickAt(search.Bounds.Center())
 	first := len(view.Remakes())
+	for _, width := range []float32{930, 900, 710, 680, 900} {
+		view.Resize(width, 760)
+		view.Frame()
+	}
 	for _, part := range []string{"s", "e", "r", "v", "i", "c", "e", "-", "0"} {
 		view.Type(part)
 		view.Frame()
@@ -852,6 +856,10 @@ func TestChannelModelSearchAndDefaultRetainRows(t *testing.T) {
 	}
 	view.ClickAt(field.Bounds.Center())
 	first := len(view.Remakes())
+	for _, width := range []float32{1050, 980, 930, 1080} {
+		view.Resize(width, 740)
+		view.Frame()
+	}
 	for _, part := range []string{"s", "e", "r", "vice", "-", "0"} {
 		view.Type(part)
 		view.Frame()

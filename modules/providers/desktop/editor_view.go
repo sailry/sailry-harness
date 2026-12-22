@@ -59,20 +59,25 @@ func renderEditor(c *ui.Context, m *Controller) {
 			m.updateEditor()
 		}, e.saving)
 	}
-	size := c.Size().Get()
-	w, h := size.Width, size.Height
-	width := min(w-48, float32(520))
+	size := c.Size()
+	limit := float32(520)
 	showModels := e.step == stepConfigure && (!e.login() || e.editing != "")
 	if e.step == stepBrand {
-		width = min(w-48, providerPickerWidth)
+		limit = providerPickerWidth
 	} else if showModels {
-		width = min(w-48, 942)
+		limit = 942
 	}
-	split := showModels && width >= 780
+	width := func() float32 { return min(size.Get().Width-48, limit) }
+	split := ui.NewMemo(func() bool { return showModels && width() >= 780 })
 	kit.Dialog(c, draft(&e.open, m.updateEditor), func(dialog ui.Element) {
 		dialog.Key("provider-editor").Style(style.Width(width)).Label(func() string { return t(title) })
-		if split {
-			dialog.Style(style.Height(min(h-48, 620)))
+		if showModels {
+			dialog.Style(style.Dynamic(func() style.Attr {
+				if split.Get() {
+					return style.Height(min(size.Get().Height-48, 620))
+				}
+				return style.Height(style.Auto)
+			}))
 		}
 		brandQuery := draft(&e.brandQuery)
 		if e.step == stepBrand {
@@ -84,7 +89,7 @@ func renderEditor(c *ui.Context, m *Controller) {
 			})
 			dialog.Style(style.Dynamic(func() style.Attr {
 				if brandQuery.Get() != "" && height > 0 {
-					return style.Height(min(height, h-48))
+					return style.Height(min(height, size.Get().Height-48))
 				}
 				return style.Height(style.Auto)
 			}))
@@ -99,7 +104,7 @@ func renderEditor(c *ui.Context, m *Controller) {
 						ui.Text(t(title)).Style(style.FontSize(kit.DialogTitleFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 						if e.step == stepBrand {
 							search := t("provider_picker_search")
-							ui.SearchField(brandQuery).Key("provider-search").Label(search).Placeholder(search).Style(style.Width(min(212, width*.43)))
+							ui.SearchField(brandQuery).Key("provider-search").Label(search).Placeholder(search).Style(style.Width(func() float32 { return min(212, width()*.43) }))
 						}
 					}).Style(style.Padding(0, 32, 0, 0), style.Height(32))
 				})
@@ -116,7 +121,7 @@ func renderEditor(c *ui.Context, m *Controller) {
 				return
 			}
 			form := func() { providerForm(c, m, e) }
-			if split {
+			if split.Get() {
 				ui.Row().Key("panes").Style(style.Reverse(true), style.Width(style.Fill), style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Align(style.Stretch)).Children(func() {
 					ui.Column().Key("primary").Style(style.Basis(0), style.Grow(54), style.MinWidth(0)).Children(func() {
 						header()
@@ -232,10 +237,6 @@ func brandPicker(c *ui.Context, m *Controller, node string, catalog func() []pre
 	if before != nil {
 		picker.Style(style.Gap(22), style.Padding(10, 12, 28, 12))
 	}
-	var width float32
-	if before == nil {
-		width = min(providerPickerWidth, c.Size().Get().Width-48) - 2*kit.DialogInset
-	}
 	group := func(key string, count func() int, fill func()) {
 		ui.Column().Key(key).Style(style.Gap(7), style.Width(style.Fill)).Children(func() {
 			title := func() string { return i18n.T(c, key) }
@@ -254,8 +255,12 @@ func brandPicker(c *ui.Context, m *Controller, node string, catalog func() []pre
 			}
 			// Reserve the same columns even when a section or search has a single match.
 			const gap float32 = 4
-			cols := max(1, min(4, int((width+gap)/144)))
-			ui.Box().Style(style.Columns(style.Repeat(cols, style.Fr(1))), style.Gap(gap), style.Width(style.Fill)).Children(fill)
+			size := c.Size()
+			ui.Box().Style(style.Dynamic(func() style.Attr {
+				width := min(providerPickerWidth, size.Get().Width-48) - 2*kit.DialogInset
+				cols := max(1, min(4, int((width+gap)/144)))
+				return style.Columns(style.Repeat(cols, style.Fr(1)))
+			}), style.Gap(gap), style.Width(style.Fill)).Children(fill)
 		})
 	}
 	type choice struct {
