@@ -35,3 +35,32 @@ func TestConnectionAndShortcutLabels(t *testing.T) {
 		t.Fatalf("mounts=%d untracked=%v writes=%v", mounts, tt.Untracked(), tt.OwnedWrites())
 	}
 }
+
+func TestConnectionStatusRetainsPulse(t *testing.T) {
+	tick := ui.NewSignal(0)
+	state := Reconnecting
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		i18n.Bind(c, nil)
+		ConnectionStatus(c, func() Connection { tick.Get(); return state })
+	}, 300, 60)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Frame()
+	start := len(tt.Remakes())
+	for i := range 4 {
+		tick.Set(i + 1)
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[start:] {
+		if r.Remade() && r.Retired > 0 {
+			t.Fatalf("unchanged connection restarted the pulse: %+v", r)
+		}
+	}
+	state = Online
+	tick.Set(5)
+	tt.Frame()
+	if !tt.HasExactText(i18n.In("en", "live_connected")) {
+		t.Fatalf("status: %v", tt.Texts())
+	}
+}

@@ -23,9 +23,9 @@ func ConnectionStatus(c *ui.Context, state func() Connection) {
 		return i18n.T(c, key)
 	}
 	ui.Row().Role(ui.RoleStatus).Label(label).Style(s.NoShrink(true), s.AlignSelf(s.Center), s.Align(s.Center), s.Gap(8)).Children(func() {
-		ui.Dynamic(func() {
+		ui.DynamicOn(state, func(current Connection) {
 			dot := ui.Box().Style(s.Size(8), s.Radius(4))
-			switch state() {
+			switch current {
 			case Online:
 				dot.Style(s.Background(s.Palette.Success))
 			case Offline:
