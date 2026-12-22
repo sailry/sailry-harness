@@ -337,25 +337,9 @@ func (r *Runtime) skillReferencesHash(snapshot protocol.Snapshot) uint64 {
 			continue
 		}
 		ref := protocol.PluginReference{Name: installed.Name, Digest: installed.Digest, SettingsRevision: installed.SettingsRevision}
-		info, ok := r.teams.skills[ref]
-		h = catalogMixBool(h, ok)
-		if !ok {
-			continue
-		}
-		h = catalogMixString(h, info.Summary.Name)
-		h = catalogMixString(h, info.Summary.Digest)
-		h = catalogMixU64(h, info.Summary.SettingsRevision)
-		if info.Extension != nil {
-			h = catalogMixBool(h, true)
-			h = catalogMixString(h, string(info.Extension.Scope))
-		} else {
-			h = catalogMixBool(h, false)
-		}
-		h = catalogMixU64(h, uint64(len(info.Skills)))
-		for j := range info.Skills {
-			h = catalogMixString(h, info.Skills[j].Name)
-			h = catalogMixString(h, info.Skills[j].Description)
-		}
+		// The snapshot key already covers which packages are enabled and
+		// their exact versions. Track only reads for those versions here.
+		h = catalogMixU64(h, r.teams.skills[ref].revision)
 	}
 	return h
 }

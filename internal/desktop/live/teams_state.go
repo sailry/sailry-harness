@@ -25,7 +25,7 @@ type teamState struct {
 	composers       map[string]*teamComposer
 	childParents    map[string]protocol.SessionID
 	childScopes     liveChildScopes
-	skills          map[protocol.PluginReference]protocol.PluginInfo
+	skills          map[protocol.PluginReference]loadedSkillPackage
 	skillReads      map[protocol.PluginReference]bool
 	skillFailures   map[protocol.PluginReference]bool
 	locale          string
@@ -37,7 +37,7 @@ func (r *Runtime) initTeams() {
 }
 
 func newTeamState() *teamState {
-	return &teamState{roles: map[string]protocol.RoleProfile{}, teams: map[string]protocol.TeamProfile{}, creates: map[string]protocol.Command{}, composers: map[string]*teamComposer{}, childParents: map[string]protocol.SessionID{}, skills: map[protocol.PluginReference]protocol.PluginInfo{}, skillReads: map[protocol.PluginReference]bool{}, skillFailures: map[protocol.PluginReference]bool{}}
+	return &teamState{roles: map[string]protocol.RoleProfile{}, teams: map[string]protocol.TeamProfile{}, creates: map[string]protocol.Command{}, composers: map[string]*teamComposer{}, childParents: map[string]protocol.SessionID{}, skills: map[protocol.PluginReference]loadedSkillPackage{}, skillReads: map[protocol.PluginReference]bool{}, skillFailures: map[protocol.PluginReference]bool{}}
 }
 
 func profileKey(id string, revision uint64) string { return fmt.Sprintf("%s/%d", id, revision) }

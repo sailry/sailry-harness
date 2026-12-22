@@ -10,6 +10,18 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// Each accepted package result replaces the entire immutable skill list.
+// Revision zero is the pending or missing entry for this exact package.
+type loadedSkillPackage struct {
+	revision uint64
+	info     protocol.PluginInfo
+}
+
+func (state *teamState) storeSkillPackage(info protocol.PluginInfo) {
+	ref := packageReference(info.Summary)
+	state.skills[ref] = loadedSkillPackage{revision: state.skills[ref].revision + 1, info: info}
+}
+
 func skillPackages(snapshot protocol.Snapshot) []protocol.PluginReference {
 	var packages []protocol.PluginReference
 	for _, installed := range snapshot.Plugins {
@@ -65,8 +77,8 @@ func (r *Runtime) skillReferences(cv *viewmodel.Conversation) []composer.Referen
 	installedPackages := map[string]bool{}
 	for _, reference := range skillPackages(snap) {
 		installedPackages[reference.Name] = true
-		if info, ok := r.teams.skills[reference]; ok {
-			rows = append(rows, skillRows(reference, info, r.teams.locale)...)
+		if pkg, ok := r.teams.skills[reference]; ok {
+			rows = append(rows, skillRows(reference, pkg.info, r.teams.locale)...)
 			continue
 		}
 		if r.teams.skillReads[reference] {
@@ -86,7 +98,7 @@ func (r *Runtime) skillReferences(cv *viewmodel.Conversation) []composer.Referen
 					return
 				}
 				delete(r.teams.skillFailures, reference)
-				r.teams.skills[reference] = info
+				r.teams.storeSkillPackage(info)
 			})
 		})
 	}
