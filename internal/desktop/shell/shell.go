@@ -194,6 +194,7 @@ type App struct {
 	// sidebar and detail-panel transitions; moving never rewraps its rows.
 	mainLayoutWidth float32
 	band            band
+	sessionHeader   *ui.Signal[sessionHeader] // owned by the standalone conversation header
 	keyed           string
 	Panel           *panel.State
 	// Projects keeps each project's Files and Git state, shared by their

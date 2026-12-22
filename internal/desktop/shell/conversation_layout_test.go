@@ -352,3 +352,56 @@ func TestConversationWidthDuringPreviewToggle(t *testing.T) {
 		}
 	}
 }
+
+func TestWelcomeHeaderFollowsSessionProjection(t *testing.T) {
+	cv := &viewmodel.Conversation{ID: "project", Session: conversation.Session{Loading: true}}
+	a := NewLive(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{cv}, Workspace: &viewmodel.Workspace{}})
+	a.Sidebar.Selected = cv.ID
+	a.Hooks.Conversation = func(c *ui.Context, cv *viewmodel.Conversation, comp *composer.State) (*composer.Context, ConversationActions) {
+		a.TrackSession(cv.Node, cv.ID, cv)
+		// The first projection resolves the session after the header mounts.
+		cv.Session.Loading, cv.Session.Connection = false, conversation.Connected
+		return &composer.Context{}, &actions{a: a, c: c, cv: cv, comp: comp}
+	}
+	tt := uitest.Fast(a.View, 1440, 1000, "en")
+	defer tt.Close()
+	defer checkShellSignals(t, tt)
+	field := func() ui.Rect {
+		t.Helper()
+		still(tt)
+		input, ok := tt.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
+		if !ok || !tt.HasText(i18n.In("en", "welcome_title")) {
+			t.Fatalf("missing welcome composer: %v", tt.Texts())
+		}
+		return input.Bounds
+	}
+	first := field()
+	a.Notify()
+	if next := field(); next != first {
+		t.Errorf("the window update moved the welcome composer from %v to %v", first, next)
+	}
+	before := a.changes.Peek()
+	cv.Turns = []conversation.Turn{{ID: "first", User: "Draft", Reply: conversation.Reply{Status: conversation.Completed}}}
+	a.NotifySession(cv.ID)
+	still(tt)
+	button, ok := mainHeaderButton(tt, i18n.In("en", "chat_search"))
+	if !ok {
+		t.Fatal("the first turn did not restore header actions")
+	}
+	point := button.Bounds.Center()
+	tt.Press(point, 0)
+	cv.Title = "Published title"
+	a.NotifySession(cv.ID)
+	tt.Frame()
+	if _, ok := mainHeaderTitle(tt, cv.Title, RailWidth+NavWidth); !ok {
+		t.Fatal("the title did not follow a session-only update")
+	}
+	if a.changes.Peek() != before {
+		t.Error("a session update refreshed the entire window")
+	}
+	tt.Release(point)
+	tt.Frame()
+	if !a.Messages.SearchOpenIn(cv.ID) {
+		t.Fatal("the session title update interrupted the search press")
+	}
+}

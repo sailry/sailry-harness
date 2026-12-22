@@ -452,9 +452,32 @@ func HeaderInsets(bar ui.TitleBar) float32 { return 12 + bar.Right }
 
 const mainHeaderHeight = kit.PanelHeaderHeight
 
+// The controller can finish loading a session during its first projection,
+// after the header has mounted, or in a later session-only update.
+type sessionHeader struct {
+	title             string
+	hidden, available bool
+}
+
+func projectedHeader(cv *preview.Conversation) sessionHeader {
+	return sessionHeader{title: cv.Title, hidden: showsWelcome(cv) && cv.Title == "", available: hasActions(cv)}
+}
+
 // mainHeader keeps conversation controls in the card. Each split
 // pane has a separate header and owns the commands for its own session.
 func (a *App) mainHeader(c *ui.Context) {
+	var projected *ui.Signal[sessionHeader]
+	if a.standsAlone() {
+		if cv := a.SelectedConversation(); cv != nil {
+			projected = ui.NewSignal(projectedHeader(cv))
+			a.sessionHeader = projected
+			ui.OnCleanup(func() {
+				if a.sessionHeader == projected {
+					a.sessionHeader = nil
+				}
+			})
+		}
+	}
 	// A session publication can change its title or overview without
 	// replacing the active pointer target in the header.
 	type actions struct {
@@ -472,18 +495,27 @@ func (a *App) mainHeader(c *ui.Context) {
 		if cv == nil {
 			return actions{}
 		}
+		var state sessionHeader
+		if projected != nil {
+			state = projected.Get()
+		} else {
+			state = projectedHeader(cv)
+		}
 		return actions{
-			standard: true, hidden: slots.HideHeader || showsWelcome(cv) && cv.Title == "",
-			available: hasActions(cv), searching: a.Messages.SearchOpenIn(cv.ID),
+			standard: true, hidden: slots.HideHeader || state.hidden,
+			available: state.available, searching: a.Messages.SearchOpenIn(cv.ID),
 			node: cv.Node, id: cv.ID, shortcut: a.hint("conversation.find"), host: a.CapturePanelHost(cv.ID),
 		}
 	})
 	ui.Dynamic(func() {
-		standard := key.Get().standard
-		if !standard {
+		state := key.Get()
+		if state.hidden {
+			return
+		}
+		if !state.standard {
 			a.Observe()
 		}
-		a.mainHeaderContent(c, standard)
+		a.mainHeaderContent(c, state.standard)
 	})
 }
 
@@ -492,7 +524,7 @@ func (a *App) mainHeaderContent(c *ui.Context, standard bool) {
 	if slots.HideHeader || (a.Page != ConversationPage && !slots.ConversationHeader) {
 		return
 	}
-	if a.standsAlone() {
+	if !standard && a.standsAlone() {
 		if cv := a.SelectedConversation(); showsWelcome(cv) && cv.Title == "" {
 			return
 		}
@@ -510,6 +542,9 @@ func (a *App) mainHeaderContent(c *ui.Context, standard bool) {
 			type heading struct{ title, project, name string }
 			label := ui.NewMemo(func() heading {
 				a.Observe()
+				if a.sessionHeader != nil {
+					a.sessionHeader.Get()
+				}
 				cv := a.SelectedConversation()
 				if cv == nil {
 					return heading{}

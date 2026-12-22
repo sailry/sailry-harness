@@ -249,6 +249,9 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 			transcript = sample
 		}
 		welcome.Set(showsWelcome(cv))
+		if focus == a.mainPane && a.sessionHeader != nil {
+			a.sessionHeader.Set(projectedHeader(cv))
+		}
 		if !first {
 			a.Messages.UpdateSession(id, cv.Turns, &cv.Session, transcript)
 			if !feedOnly {
