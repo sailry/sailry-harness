@@ -222,6 +222,31 @@ func supportsOptionalKey(api protocol.ConversationModelApi) bool {
 	return api == protocol.ConversationModelApiResponses || api == protocol.ConversationModelApiChatCompletions || api == protocol.ConversationModelApiAnthropic
 }
 
+type providerMark struct {
+	svg     string
+	release func()
+}
+
+func (r *Runtime) syncProviderMarks(marks map[string]string) {
+	for id, old := range r.providerMarks {
+		if svg, ok := marks[id]; !ok || svg != old.svg {
+			old.release()
+			delete(r.providerMarks, id)
+		}
+	}
+	for id, svg := range marks {
+		if _, ok := r.providerMarks[id]; ok {
+			continue
+		}
+		if mark, err := ui.ParseSVG([]byte(svg)); err == nil {
+			if r.providerMarks == nil {
+				r.providerMarks = map[string]providerMark{}
+			}
+			r.providerMarks[id] = providerMark{svg: svg, release: icons.Declare(id, mark)}
+		}
+	}
+}
+
 // applyPresets projects the Node's preset directory as the brands the
 // editor and the family filter offer. An entry is one method of its brand,
 // and its routes (protocol, product, region) are that method's variants,
@@ -236,17 +261,14 @@ func (r *Runtime) applyPresets(listing protocol.ConversationPresetsListing) {
 	r.providerBrands = map[string]string{}
 	node := r.controller.Target().String()
 	bases := map[string]protocol.PluginDesktopNavigation{}
+	marks := map[string]string{}
 	for _, entry := range listing.Entries {
 		p := entry.Preset
 		brand := presetBrand(entry)
 		key := providerBrandKey(node, entry)
 		if p.BrandDisplay != nil && p.BrandDisplay.Icon != nil && p.BrandDisplay.Icon.Kind == "Svg" {
-			// The package's own mark, for a brand the collection lacks.
-			var value protocol.PluginDesktopIconSvgPayload
-			if body, err := json.Marshal(p.BrandDisplay.Icon); err == nil && json.Unmarshal(body, &value) == nil {
-				if mark, err := ui.ParseSVG([]byte(value.Svg)); err == nil {
-					icons.Declare(key, mark)
-				}
+			if value, ok := detail[protocol.PluginDesktopIconSvgPayload](p.BrandDisplay.Icon.Data); ok {
+				marks[key] = value.Svg
 			}
 		}
 		base := brand
@@ -260,6 +282,7 @@ func (r *Runtime) applyPresets(listing protocol.ConversationPresetsListing) {
 			}
 		}
 	}
+	r.syncProviderMarks(marks)
 	var brands []viewmodel.Brand
 	for _, entry := range listing.Entries {
 		p := entry.Preset

@@ -166,6 +166,7 @@ type Runtime struct {
 	conversationCreations      map[string]*conversationCreation
 	conversationCreating       map[string]bool
 	providerPresets            map[string]protocol.ConversationPresetsEntry
+	providerMarks              map[string]providerMark
 	providerBrands             map[string]string // brand names by presetBrand, offered or not
 	providerCatalogBrands      []viewmodel.Brand
 	providerPresetsLoaded      bool
@@ -561,6 +562,7 @@ func (r *Runtime) Close() error {
 	windowErr := r.closeNativeWindow()
 	r.closeDocuments()
 	r.closePluginViews()
+	r.syncProviderMarks(nil)
 	r.closePluginStatus()
 	r.closePluginCards()
 	r.closePluginMemory()

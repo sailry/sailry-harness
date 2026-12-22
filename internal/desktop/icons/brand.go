@@ -1,6 +1,7 @@
 package icons
 
 import (
+	"slices"
 	"strings"
 	"sync"
 
@@ -85,15 +86,31 @@ func logo(slug string, variant ailogo.Variant) *ui.SVG {
 	return mark
 }
 
-// declared are the marks packages declare for their own brands, by slug.
-var declared sync.Map
+// Package marks are scoped to their full catalog IDs. Separate windows
+// can own the same catalog, and can close in either order.
+var declared = map[string][]*ui.SVG{}
 
-// Declare gives a brand the mark its package declares. It shows only where
-// the collection has no mark for that brand.
-func Declare(id string, mark *ui.SVG) {
-	if id != "" && mark != nil {
-		declared.Store(BrandSlug(id), mark)
+// Declare installs one catalog's fallback until its owner releases it.
+func Declare(id string, mark *ui.SVG) func() {
+	if id == "" || mark == nil {
+		return func() {}
 	}
+	logosMu.Lock()
+	declared[id] = append(declared[id], mark)
+	logosMu.Unlock()
+	return sync.OnceFunc(func() {
+		logosMu.Lock()
+		defer logosMu.Unlock()
+		marks := declared[id]
+		if i := slices.Index(marks, mark); i >= 0 {
+			marks = slices.Delete(marks, i, i+1)
+			if len(marks) == 0 {
+				delete(declared, id)
+			} else {
+				declared[id] = marks
+			}
+		}
+	})
 }
 
 // Brand is the mark of a catalogue identifier for ui.Icon, which draws it in
@@ -106,8 +123,10 @@ func Brand(id string) *ui.SVG {
 	if mark := logo(BrandSlug(id), ailogo.Mono); mark != nil {
 		return mark
 	}
-	if mark, found := declared.Load(BrandSlug(id)); found {
-		return mark.(*ui.SVG)
+	logosMu.Lock()
+	defer logosMu.Unlock()
+	if marks := declared[id]; len(marks) > 0 {
+		return marks[len(marks)-1]
 	}
 	return nil
 }

@@ -48,9 +48,28 @@ func TestPackageBrandMark(t *testing.T) {
 	if brands[0].Locales["fr"] != "Marque" || brands[0].Methods[0].Locales["fr"] != "Accès international" {
 		t.Fatal("preset and brand translations must remain distinct")
 	}
+	mark := icons.Brand(qualified)
+	if icons.Brand(key) != nil || icons.Brand((protocol.NodeID{2}).String()+"/"+key) != nil {
+		t.Fatal("a package mark escaped its Node")
+	}
+	r.applyPresets(protocol.ConversationPresetsListing{Entries: []protocol.ConversationPresetsEntry{entry}})
+	if icons.Brand(qualified) != mark {
+		t.Fatal("unchanged package mark was parsed again")
+	}
+	// A second window on this Node must retain its own registration.
+	other := &Runtime{App: &shell.App{Settings: settings.New()}, controller: controller}
+	other.applyPresets(protocol.ConversationPresetsListing{Entries: []protocol.ConversationPresetsEntry{entry}})
+	other.applyPresets(protocol.ConversationPresetsListing{})
+	if icons.Brand(qualified) != mark {
+		t.Fatal("another window discarded the original catalog's mark")
+	}
+	r.applyPresets(protocol.ConversationPresetsListing{})
+	if icons.Brand(qualified) != nil {
+		t.Fatal("removed package retained its registered mark")
+	}
 	// The collection's own mark is not replaced by a declared one.
 	before := icons.Brand("openai")
-	icons.Declare("openai", icons.Brand(key))
+	t.Cleanup(icons.Declare("openai", mark))
 	if icons.Brand("openai") != before {
 		t.Fatal("a declared mark replaced the collection's")
 	}
