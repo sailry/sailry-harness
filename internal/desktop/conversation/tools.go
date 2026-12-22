@@ -654,8 +654,7 @@ func (s *State) callOutput(c *ui.Context, call Call, card func(*ui.Context), vis
 	}
 	paths := pathList(call)
 	if call.Output != nil && (paths || !bare(call)) {
-		generated := call.Name == "generate_image" && call.EarlyPreview
-		s.renderOutput(c, call.Output, paths, generated)
+		s.renderOutput(c, call, paths)
 	}
 	if card != nil {
 		card(c)
@@ -675,7 +674,9 @@ func (s *State) notice(c *ui.Context, text string, tone style.Color) {
 	s.span(ui.Text(text).Style(style.FontSize(textSize(c)), style.Padding(8, 12), style.TextColor(tone)), 0, 8, 12)
 }
 
-func (s *State) renderOutput(c *ui.Context, o *Output, paths, generated bool) {
+func (s *State) renderOutput(c *ui.Context, call Call, paths bool) {
+	o := call.Output
+	generated := call.Name == "generate_image"
 	p := theme.Of(c)
 	size := textSize(c)
 	box := ui.Column().Style(style.Gap(4))
@@ -697,27 +698,39 @@ func (s *State) renderOutput(c *ui.Context, o *Output, paths, generated bool) {
 			s.diff(c, o.Diff)
 		}
 		if !paths && o.Text != "" {
-			text := o.Text
-			if o.Command {
-				text, _ = lastLines(text)
-			}
-			lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
-			full := ui.NewSignal(false)
-			shown := func() string { lines, _ := previewText(lines, full.Get(), o.Command); return strings.Join(lines, "\n") }
 			// Long lines wrap within a recessed surface rather than sitting raw on the canvas.
 			frame := ui.Column().Key("text-frame").Style(style.Width(style.Fill), style.Background(p.Surface), style.BorderWidth(1), style.BorderColor(p.Separator()), style.Radius(p.Radius), style.Padding(8, 10))
-			frame.Children(func() {
-				el := ui.Text(shown).Style(style.Font("monospace"), style.FontSize(size), style.LineHeight(1.5), style.TextColor(p.MutedForeground), style.PaddingEnd(24))
-				s.span(el, 0, 0, 0)
-			})
-			_, hidden := previewText(lines, true, o.Command)
-			s.previewToggle(c, "text-more", full, len(lines), hidden)
+			const leading = 1.5
+			appearance := style.Of(style.Font("monospace"), style.FontSize(size), style.LineHeight(leading), style.TextColor(p.MutedForeground), style.PaddingEnd(24))
+			if generated {
+				frame.Children(func() {
+					body := ui.Text(strings.TrimSuffix(o.Text, "\n")).Style(appearance)
+					s.span(body, 0, 0, 0)
+					s.imagePromptFold(c, call.ID, body, size*leading)
+				})
+			} else {
+				text := o.Text
+				if o.Command {
+					text, _ = lastLines(text)
+				}
+				lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+				full := ui.NewSignal(false)
+				frame.Children(func() {
+					body := ui.Text(func() string {
+						shown, _ := previewText(lines, full.Get(), o.Command)
+						return strings.Join(shown, "\n")
+					}).Style(appearance)
+					s.span(body, 0, 0, 0)
+				})
+				_, hidden := previewText(lines, true, o.Command)
+				s.previewToggle(c, "text-more", full, len(lines), hidden)
+			}
 		}
 		if len(o.Publications) > 0 {
 			s.publicationLinks(c, o.Publications)
 		}
 		if len(o.Images) > 0 {
-			s.imageList(c, "output-images", o.Images, false, generated)
+			s.imageList(c, "output-images", o.Images, false, generated && call.EarlyPreview)
 		}
 		for _, n := range o.Notices {
 			s.notice(c, n, p.MutedForeground)
@@ -742,6 +755,39 @@ func (s *State) renderOutput(c *ui.Context, o *Output, paths, generated bool) {
 			}
 			s.copyText(c, copyOf(o))
 		})
+	})
+}
+
+// Image prompts are often one long paragraph. Keep its text and the image
+// gallery mounted while the label and line clamp follow this call alone.
+func (s *State) imagePromptFold(c *ui.Context, id string, body ui.Element, line float32) {
+	const lines = 3
+	key, session := "image-prompt-"+id, s.renderSession
+	open := ui.NewSignal(s.opened(key))
+	body.Style(style.Shrink(0), style.When(func() bool { return !open.Get() }, style.MaxLines(lines), style.Ellipsis("…")))
+	cut, size := body.Truncated(), body.Size()
+	// The expanded paragraph no longer reports truncation. Its measured
+	// height also tells us when a wider pane fits the whole prompt.
+	fits := func() bool { return !cut.Get() && size.Get().Height <= (lines+0.5)*line }
+	label := func() string {
+		if open.Get() {
+			return i18n.T(c, "message_collapse")
+		}
+		return i18n.T(c, "message_expand")
+	}
+	button := ui.ButtonBase().Key("prompt-fold").Label(label).Expanded(open).Hidden(fits)
+	quiet(c, kit.GhostLook(c, button, false)).Style(style.AlignSelf(style.Start), style.Height(28), style.PaddingX(8), style.Gap(4)).Children(func() {
+		ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+		ui.Icon(func() *ui.SVG {
+			if open.Get() {
+				return icons.ChevronUp
+			}
+			return icons.ChevronDown
+		}).Style(style.FontSize(kit.IconFont))
+	}).OnClick(func() {
+		next := !open.Peek()
+		s.setOpen(session, key, next)
+		open.Set(next)
 	})
 }
 

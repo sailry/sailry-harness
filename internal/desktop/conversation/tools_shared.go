@@ -210,7 +210,7 @@ func bare(call Call) bool {
 // output builds a call's result. A path list uses the file links in place
 // of the aggregate preview, while retaining other parts of the result.
 func (s *State) output(c *ui.Context, o *Output, paths bool) {
-	s.renderOutput(c, o, paths, false)
+	s.renderOutput(c, Call{Output: o}, paths)
 }
 
 func (s *State) cancelCopy() {
