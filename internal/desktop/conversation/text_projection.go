@@ -55,7 +55,7 @@ type textPresentation struct {
 
 func (m *sessionMount) completedText(i int, prev *textProjection) *textProjection {
 	s := m.session
-	if i < 0 || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil {
+	if i < 0 || s == nil || s.Loading || m.opaqueTurnDetails(s) {
 		return nil
 	}
 	t := &m.turns[i]
@@ -357,7 +357,7 @@ type publishedRow struct {
 func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *publishedRow) *publishedRow {
 	host, ok := m.actions.(publishedTranscript)
 	s := m.session
-	if i < 0 || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil || !reflect.ValueOf(m.actions).Comparable() {
+	if i < 0 || s == nil || s.Loading || m.opaqueTurnDetails(s) || !reflect.ValueOf(m.actions).Comparable() {
 		return nil
 	}
 	t := &m.turns[i]

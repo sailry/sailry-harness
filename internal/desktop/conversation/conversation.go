@@ -590,6 +590,9 @@ func (m *sessionMount) withSession(build func()) {
 	if sess != nil {
 		s.defaultSpeaker, s.defaultSpeakerAvatar = sess.DefaultSpeaker, sess.DefaultSpeakerAvatar
 		s.hideTurnMenus, s.hideTurnChanges, s.replyFooter = sess.HideTurnMenus, sess.HideTurnChanges, sess.ReplyFooter
+		if s.replyFooter != nil && !m.opaqueTurnDetails(sess) {
+			s.replyFooter = m.dockedFooter
+		}
 		s.resolveImage, s.resolveVideo = sess.ResolveImage, sess.ResolveVideo
 	} else {
 		s.defaultSpeaker, s.defaultSpeakerAvatar = "", nil

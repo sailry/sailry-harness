@@ -6,6 +6,11 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// Contact avatars and footer metadata follow host updates, not message
+// deltas. Inline results already have their own per-card bindings.
+func (x *conversationActions) ObserveDockedDetails()  { x.r.App.Observe() }
+func (a *dockedHistoryActions) ObserveDockedDetails() { a.live.ObserveDockedDetails() }
+
 // DockedResourceRevision identifies the resources retained by this mounted
 // feed. The same session may also be mounted in another panel with its own
 // file actions. A missing or provisional binding cannot authorize reuse.

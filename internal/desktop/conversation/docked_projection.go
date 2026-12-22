@@ -17,9 +17,24 @@ type dockedResources interface {
 	DockedResourceRevision() (uint64, string)
 }
 
+// Window mounts bind their own result cards and refresh secondary metadata
+// separately from the stream. Other hosts may pass opaque draw callbacks.
+type dockedDetails interface {
+	ObserveDockedDetails()
+}
+
+func (m *sessionMount) opaqueTurnDetails(s *Session) bool {
+	if s.RenderTurnResult == nil && s.ReplyFooter == nil {
+		return false
+	}
+	_, bound := m.actions.(dockedDetails)
+	return m.slot == m.id || !bound
+}
+
 type dockedIdentity struct {
 	scope, fallback  string
 	avatar, readonly bool
+	footer, results  bool
 }
 
 type dockedProjection struct {
@@ -38,6 +53,7 @@ func (m *sessionMount) dockedPublication() dockedProjection {
 	if p.generation == 0 {
 		return dockedProjection{}
 	}
+	p.identity.footer, p.identity.results = s.ReplyFooter != nil, s.RenderTurnResult != nil
 	if host, ok := feed.(dockedResources); ok {
 		p.resource, p.identity.scope = host.DockedResourceRevision()
 	}
@@ -53,7 +69,7 @@ func (m *sessionMount) dockedPublication() dockedProjection {
 
 func (m *sessionMount) dockedProjection(t *Turn) dockedProjection {
 	s, r := m.session, &t.Reply
-	if s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil || len(t.Segments) != 0 || r.Changes != nil {
+	if s == nil || s.Loading || m.opaqueTurnDetails(s) || len(t.Segments) != 0 || r.Changes != nil {
 		return dockedProjection{}
 	}
 	p := m.dockedPublication()
@@ -80,9 +96,24 @@ func (m *sessionMount) dockedProjection(t *Turn) dockedProjection {
 func (m *sessionMount) dockedAvatar(c *ui.Context, size float32) {
 	motion := kit.BotMotionOf(c)
 	ui.Dynamic(func() {
-		m.revision.Get()
+		if host, ok := m.actions.(dockedDetails); ok {
+			host.ObserveDockedDetails()
+		} else {
+			m.revision.Get()
+		}
 		if s := m.session; s != nil && s.DefaultSpeakerAvatar != nil {
 			kit.WithBotMotion(c, motion, func() { s.DefaultSpeakerAvatar(c, size) })
+		}
+	})
+}
+
+func (m *sessionMount) dockedFooter(c *ui.Context, id string, finished bool) {
+	ui.Dynamic(func() {
+		if host, ok := m.actions.(dockedDetails); ok {
+			host.ObserveDockedDetails()
+		}
+		if s := m.session; s != nil && s.ReplyFooter != nil {
+			s.ReplyFooter(c, id, finished)
 		}
 	})
 }

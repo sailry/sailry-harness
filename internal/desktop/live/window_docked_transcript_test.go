@@ -23,7 +23,7 @@ func TestWindowDockedTranscriptDuringOutput(t *testing.T) {
 	}{
 		{"bot", true, true, false}, {"group", true, false, false},
 		{"history", true, true, true}, {"task", false, false, true},
-		{"database", false, false, false},
+		{"database", false, false, false}, {"footer", false, false, false}, {"footer-history", false, false, true},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			id, node, turn := protocol.SessionID{1}, protocol.NodeID{1}, protocol.TurnID{2}
@@ -40,9 +40,21 @@ func TestWindowDockedTranscriptDuringOutput(t *testing.T) {
 			m := &windowDockedConversation{runtime: r, session: id, readOnlyHistory: test.readonly, spec: view.ConversationSpec{
 				Session: id, ReadOnly: test.readonly, HideTurnMenus: true, HideTurnChanges: test.bot,
 			}}
+			avatarDraws, footerDraws := 0, 0
 			if test.bot {
 				m.spec.DefaultSpeaker = func() view.ConversationIdentity {
-					return view.ConversationIdentity{Name: "Desk", Avatar: func(*ui.Context, float32) { ui.Text("D") }}
+					return view.ConversationIdentity{Name: "Desk", Avatar: func(*ui.Context, float32) { avatarDraws++; ui.Text("D") }}
+				}
+			}
+			footer := ui.NewSignal("Usage pending")
+			if strings.HasPrefix(test.name, "footer") {
+				m.spec.ReplyFooter = func(_ *ui.Context, _ string, _ bool) {
+					footerDraws++
+					ui.Text(footer.Get())
+				}
+				m.spec.Tools = &view.ConversationToolObserver{
+					Publish: func(view.ConversationToolHistory) {},
+					Present: func(view.ConversationToolCall) *view.ActionCard { return nil },
 				}
 			}
 			if test.name == "database" {
@@ -120,9 +132,23 @@ func TestWindowDockedTranscriptDuringOutput(t *testing.T) {
 			frame()
 			tt.Release(point)
 			frame()
+			avatars, footers := avatarDraws, footerDraws
 			for range 8 {
 				publish(" next")
 				frame()
+			}
+			if avatarDraws != avatars || footerDraws != footers {
+				t.Fatalf("unrelated stream redrew %d avatars and %d footers", avatarDraws-avatars, footerDraws-footers)
+			}
+			if m.spec.ReplyFooter != nil {
+				if footers == 0 || !tt.HasText("Usage pending") {
+					t.Fatal("missing usage footer")
+				}
+				footer.Set("Usage available")
+				frame()
+				if !tt.HasText("Usage available") || tt.HasText("Usage pending") {
+					t.Fatal("footer ignored its own update")
+				}
 			}
 			button, ok = tt.AccessByRole(ui.RoleButton, label)
 			if !ok || !button.Expanded || !tt.HasText("Start here"+strings.Repeat(" next", 9)) {
