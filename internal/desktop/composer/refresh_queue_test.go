@@ -2,6 +2,7 @@ package composer_test
 
 import (
 	"bytes"
+	"image"
 	"strings"
 	"testing"
 
@@ -96,5 +97,58 @@ func TestQueueRefreshKeepsPressSelectionAndCurrentCallbacks(t *testing.T) {
 	settle(tt)
 	if !tt.HasText(ctx.Queue[0].Text) || tt.HasText("Queued") {
 		t.Fatalf("an actual queue update was suppressed: %q", tt.Texts())
+	}
+}
+
+func TestQueueEditorRetainsAttachmentPressAcrossDeliveries(t *testing.T) {
+	uitest.Parallel(t)
+	state := composer.New("")
+	var opened *composer.Attachment
+	state.SetAttachmentCallbacks(&composer.AttachmentCallbacks{ViewerImage: func(a *composer.Attachment) ui.ImageSource {
+		opened = a
+		return a.Image
+	}})
+	picture := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 32, 32)))
+	queue := func() []composer.Queued {
+		return []composer.Queued{{ID: "q", Text: "Queued", Attachments: []*composer.Attachment{
+			{ID: "pic", Name: "diagram.png", Image: picture, Status: composer.Ready},
+			{ID: "file", Name: "notes.md", Status: composer.Ready},
+		}}}
+	}
+	ctx := &composer.Context{Queue: queue()}
+	tt := trayOf(state, &owner{}, "en", func() *composer.Context { return ctx })
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	settle(tt)
+	if err := tt.Click(i18n.In("en", "queue_edit")); err != nil {
+		t.Fatal(err)
+	}
+	settle(tt)
+	card, ok := tt.AccessNamed("diagram.png")
+	if !ok || !tt.HasText("notes.md") {
+		t.Fatalf("missing queue attachments: %q", tt.Texts())
+	}
+	point := card.Bounds.Center()
+	tt.Press(point, 0)
+	tt.Frame()
+	before := len(tt.Remakes())
+	for range 4 {
+		ctx.Queue = queue() // The live projection creates fresh descriptors.
+		state.Refresh(composer.QueuePart)
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && strings.Contains(r.At, "/composer/queue.go:") {
+			t.Errorf("unchanged queue remade %d nodes at %s", r.Made, r.At)
+			break
+		}
+	}
+	ctx.Queue[0].Attachments[1].Name = "latest.md"
+	state.Refresh(composer.QueuePart)
+	tt.Frame()
+	tt.Release(point)
+	settle(tt)
+	if !tt.HasText("latest.md") || opened != ctx.Queue[0].Attachments[0] {
+		t.Fatalf("lost the press or showed stale attachments: opened=%p, want=%p, texts=%q", opened, ctx.Queue[0].Attachments[0], tt.Texts())
 	}
 }

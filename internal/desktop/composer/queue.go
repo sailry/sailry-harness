@@ -495,6 +495,45 @@ func after(list []Queued, id string) string {
 	return ""
 }
 
+// queueBody already tracks the item and attachment count. Keep each card
+// mounted across fresh descriptors, and open the current gallery on release.
+func (s *State) queueAttachments(c *ui.Context, ctx *Context, item *Queued) ui.Element {
+	id := item.ID
+	type card struct {
+		id       string
+		display  attachmentDisplay
+		progress float32
+	}
+	files := func() []*Attachment {
+		if q := queuedItem(ctx, id); q != nil {
+			return q.Attachments
+		}
+		return nil
+	}
+	return attachmentStrip(c, func() {
+		for i := range item.Attachments {
+			key := ui.NewMemo(func() card {
+				s.observe(QueuePart)
+				if list := files(); i < len(list) {
+					a := list[i]
+					return card{a.ID, a.display(), a.Progress}
+				}
+				return card{}
+			})
+			ui.Dynamic(func() {
+				shown := key.Get()
+				if list := files(); i < len(list) {
+					s.card(c, list[i], func() {
+						if current := files(); i < len(current) && current[i].ID == shown.id && current[i].Image == shown.display.image {
+							s.showImage(current[i], current)
+						}
+					}, nil)
+				}
+			})
+		}
+	})
+}
+
 // queueEditor is the message in a text area, then Reload when the queued
 // message changed meanwhile, Cancel and Save, then the message's files as the
 // draft's cards, without their actions, at the text's inset. Enter saves,
@@ -553,12 +592,7 @@ func (s *State) queueEditor(c *ui.Context, ctx *Context, actions Actions) {
 		// the room they have, then the actions at the end.
 		ui.Row().Key("queue-actions").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
 			if len(item.Attachments) > 0 {
-				ui.Dynamic(func() {
-					s.observe(QueuePart)
-					if latest := queuedItem(ctx, q.editing); latest != nil {
-						s.strip(c, latest.Attachments, nil).Style(style.Shrink(1), style.MinWidth(0), style.PaddingX(4))
-					}
-				})
+				s.queueAttachments(c, ctx, item).Style(style.Shrink(1), style.MinWidth(0), style.PaddingX(4))
 			}
 			ui.Spacer()
 			button := func(key, label string) ui.Element {

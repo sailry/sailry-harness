@@ -215,6 +215,20 @@ func (s *State) viewerImage(a *Attachment) ui.ImageSource {
 	return a.Image
 }
 
+// attachmentDisplay captures the fields that determine a card's contents.
+// Progress has separate bindings on the draft, and the queue receives
+// fresh attachment records even on unrelated deliveries.
+type attachmentDisplay struct {
+	name, mime, path, err, revision string
+	size                            int64
+	status                          AttachmentStatus
+	image                           ui.ImageSource
+}
+
+func (a *Attachment) display() attachmentDisplay {
+	return attachmentDisplay{a.Name, a.Mime, a.Path, a.Error, a.ImageRevision, a.Size, a.Status, a.Image}
+}
+
 // attachments is Kit's AttachmentGroup, a row of cards scrolling sideways,
 // its ends fading into the surface.
 func (s *State) attachments(c *ui.Context, actions Actions) {
@@ -243,15 +257,10 @@ func (s *State) attachments(c *ui.Context, actions Actions) {
 		}
 		return list
 	}
-	// Snapshot the fields used to build each card. Progress has its own
-	// bindings and opening the viewer reads the current gallery.
 	type card struct {
-		file                            *Attachment
-		name, mime, path, err, revision string
-		size                            int64
-		status                          AttachmentStatus
-		image                           ui.ImageSource
-		locked                          bool
+		file    *Attachment
+		display attachmentDisplay
+		locked  bool
 	}
 	cards := func() []card {
 		s.observe(AttachmentsPart)
@@ -259,10 +268,7 @@ func (s *State) attachments(c *ui.Context, actions Actions) {
 		items := make([]card, 0, len(s.Attachments))
 		for _, a := range s.Attachments {
 			if a.Chip == "" {
-				items = append(items, card{
-					file: a, name: a.Name, mime: a.Mime, path: a.Path, err: a.Error,
-					revision: a.ImageRevision, size: a.Size, status: a.Status, image: a.Image, locked: locked,
-				})
+				items = append(items, card{a, a.display(), locked})
 			}
 		}
 		return items
@@ -278,7 +284,7 @@ func (s *State) attachments(c *ui.Context, actions Actions) {
 					if item.locked {
 						edits = nil
 					}
-					ui.Dynamic(func() { s.card(c, item.file, visible, edits) })
+					ui.Dynamic(func() { s.card(c, item.file, func() { s.showImage(item.file, visible()) }, edits) })
 				})
 			}).Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(8, 2, 2, 2))
 		})
@@ -290,7 +296,7 @@ func (s *State) attachments(c *ui.Context, actions Actions) {
 func (s *State) strip(c *ui.Context, list []*Attachment, actions Actions) ui.Element {
 	return attachmentStrip(c, func() {
 		for _, a := range list {
-			s.card(c, a, func() []*Attachment { return list }, actions)
+			s.card(c, a, func() { s.showImage(a, list) }, actions)
 		}
 	})
 }
@@ -309,9 +315,9 @@ func attachmentStrip(c *ui.Context, body func()) ui.Element {
 // its icon tile beside its name and kind and size. A card shows its
 // transfer's state: a spinner or the progress over the media, a red
 // border with Retry once failed; Remove shows on hover. A picture opens
-// the viewer over list's pictures; with actions nil the card has neither
+// the viewer over the current gallery; with actions nil the card has neither
 // Retry nor Remove.
-func (s *State) card(c *ui.Context, a *Attachment, list func() []*Attachment, actions Actions) {
+func (s *State) card(c *ui.Context, a *Attachment, open func(), actions Actions) {
 	p := theme.Of(c)
 	failed := a.Status == Failed || a.Status == Uncertain
 	busy := a.Status == Preparing || a.Status == Sending || a.Status == Publishing || a.Status == Removing
@@ -334,7 +340,7 @@ func (s *State) card(c *ui.Context, a *Attachment, list func() []*Attachment, ac
 	media := func(w, h float32) {
 		ui.Box().Style(style.Width(w), style.Height(h), style.NoShrink(true), style.Radius(p.RadiusLg), style.Background(p.Muted), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if a.Image != nil {
-				kit.Image(c, a.Image, kit.ImageProps{Width: w, Height: h, Variant: kit.ImageBorderless, Alt: a.Name, OnOpen: func() { s.showImage(a, list()) }})
+				kit.Image(c, a.Image, kit.ImageProps{Width: w, Height: h, Variant: kit.ImageBorderless, Alt: a.Name, OnOpen: open})
 			} else {
 				ui.Image(icons.FileTypeIcon(cmp.Or(a.Path, a.Name))).Fit(ui.Contain).Style(style.Width(24), style.Height(24))
 			}
