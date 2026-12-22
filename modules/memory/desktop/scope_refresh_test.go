@@ -114,6 +114,18 @@ func TestMemoryScopeMenuDuringCatalogLoad(t *testing.T) {
 	}
 	s.Refresh()
 	tt.Advance(250 * time.Millisecond)
+	m.Projects[2].Name = "Renamed Mars"
+	s.Refresh()
+	tt.Frame()
+	if !tt.HasText("Renamed Mars") {
+		t.Fatal("stale selected project name")
+	}
+	m.Scope = "orbit"
+	s.Refresh()
+	tt.Frame()
+	if !tt.HasText("Orbit") || tt.HasText("Renamed Mars") {
+		t.Fatal("stale external scope selection")
+	}
 	edit, ok := tt.AccessByRole(ui.RoleButton, label("settings_edit"))
 	if !ok {
 		t.Fatal("missing edit action")
@@ -133,5 +145,95 @@ func TestMemoryScopeMenuDuringCatalogLoad(t *testing.T) {
 	tt.Frame()
 	if loaded != "0" {
 		t.Fatalf("editing a sibling row interrupted the first entry's press: %q", loaded)
+	}
+}
+
+func TestMemoryBotMenuDuringOwnerLoad(t *testing.T) {
+	assembly := shell.Assemble(Register)
+	catalog := i18n.New(assembly.Locales...)
+	s := settings.NewLive()
+	s.SetNativePages(assembly.SettingsPages)
+	s.Open(settings.Memory)
+	m := &s.MemorySettings
+	m.Loaded, m.Connected, m.Bot = true, true, "first"
+	m.Bots = []settings.MemoryBotOption{{ID: "first", Name: "First"}}
+	m.Entries = []settings.MemoryEntryItem{{ID: "row", Title: "Initial", Kind: "user"}}
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
+		i18n.Bind(c, catalog)
+		settings.Page(c, s, nil, settings.Look{})
+	}, 1300, 950, ui.TesterOptions{})
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.SetLocale("en")
+	tt.Frame()
+	trigger, ok := tt.AccessByRole(ui.RoleMenuButton, "Bot")
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	at := trigger.Bounds.Center()
+	tt.Press(at, 0)
+	m.Bots[0].Name = "Updated"
+	m.Bots = append(m.Bots, settings.MemoryBotOption{ID: "second", Name: "Second"})
+	s.Refresh()
+	tt.Frame()
+	if !tt.HasText("Updated") || tt.HasText("First") {
+		t.Fatal("stale selected Bot label")
+	}
+	tt.Release(at)
+	tt.Advance(250 * time.Millisecond)
+	item := func(name string) ui.Point {
+		t.Helper()
+		for _, row := range tt.AccessAll() {
+			if row.Name == name && (row.Role == ui.RoleMenuItem || row.Role == ui.RoleMenuItemCheckBox) {
+				return row.Bounds.Center()
+			}
+		}
+		t.Fatalf("missing %q in Bot menu: %q", name, tt.Texts())
+		return ui.Point{}
+	}
+	point := item("All Bots")
+	tt.Press(point, 0)
+	m.Entries[0].Bot = "former"
+	s.Refresh()
+	tt.Frame()
+	item("Bot deleted (former)")
+	var selected string
+	s.MemoryActions = &settings.MemoryActions{Refresh: func() { selected = "owner=" + m.Bot }}
+	tt.Release(point)
+	tt.Advance(250 * time.Millisecond)
+	if selected != "owner=" {
+		t.Fatalf("lost owner reset during catalog load: %q", selected)
+	}
+	s.Refresh()
+	tt.Frame()
+	tt.ClickAt(at)
+	tt.Advance(250 * time.Millisecond)
+	point = item("Second")
+	tt.Press(point, 0)
+	// Neither a changed avatar nor a duplicate reference to a missing
+	// owner changes the filter's list of names.
+	m.Bots[0].Avatar = "changed"
+	m.Entries = append(m.Entries, settings.MemoryEntryItem{ID: "other", Title: "Another", Kind: "user", Bot: "former"})
+	s.Refresh()
+	tt.Frame()
+	tt.Release(point)
+	tt.Frame()
+	if selected != "owner=second" {
+		t.Fatalf("lost Bot press during unrelated update: %q", selected)
+	}
+	s.Refresh()
+	tt.Advance(250 * time.Millisecond)
+	m.Bot = "former"
+	s.Refresh()
+	tt.Frame()
+	if !tt.HasText("Bot deleted (former)") {
+		t.Fatal("stale external Bot selection")
+	}
+	m.Bots = append(m.Bots, settings.MemoryBotOption{ID: "former", Name: "Restored"})
+	s.Refresh()
+	tt.Frame()
+	if !tt.HasText("Restored") || tt.HasText("Bot deleted (former)") {
+		t.Fatal("selected Bot label did not follow owner recovery")
 	}
 }

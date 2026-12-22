@@ -367,94 +367,82 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 				m.Query = query.Peek()
 				refresh()
 			}).Placeholder(t("memory_search")).Key("memory-search").Label(t("memory_search")).Style(style.Grow(1), style.Shrink(1), style.MinWidth(120))
-			type filter struct {
-				value   string
-				visible bool
-			}
-			scope := settings.ObserveValue(s.Model, func() filter {
-				return filter{m.Scope, IsScopeRegistered("project")}
-			})
+			projectVisible := settings.ObserveValue(s.Model, func() bool { return IsScopeRegistered("project") })
 			ui.Dynamic(func() {
-				if f := scope(); f.visible {
-					renderScopeFilter(c, s, m, f.value, refresh)
+				if !projectVisible() {
+					return
 				}
+				projects := settings.ObserveRowsBy(s.Model, func() []settings.MemoryProjectOption { return m.Projects },
+					func(p settings.MemoryProjectOption) kit.SelectOption {
+						return kit.SelectOption{Value: p.ID, Label: p.Name}
+					})
+				renderOwnerFilter(c, s, "memory-scope", &m.Scope, kit.SelectProps{
+					Label: t("memory_scope"), Placeholder: t("memory_all"),
+					Options: []kit.SelectOption{{Value: "all", Label: t("memory_all")}, {Value: "global", Label: t("memory_global")}},
+				}, projects, refresh)
 			})
-			current := settings.ObserveValue(s.Model, func() filter {
-				return filter{m.Bot, IsScopeRegistered("bot")}
-			})
-			bots := settings.ObserveRows(s.Model, func() []settings.MemoryBotOption { return m.Bots })
-			// Deleted owners still appear in this filter. Title edits do not
-			// change the list of owners.
-			owners := settings.ObserveRowsBy(s.Model, func() []settings.MemoryEntryItem { return m.Entries }, func(e settings.MemoryEntryItem) string { return e.Bot })
+			botVisible := settings.ObserveValue(s.Model, func() bool { return IsScopeRegistered("bot") })
 			ui.Dynamic(func() {
-				f := current()
-				if f.visible {
+				if !botVisible() {
+					return
+				}
+				bots := settings.ObserveRowsBy(s.Model, func() []settings.MemoryBotOption { return m.Bots },
+					func(b settings.MemoryBotOption) kit.SelectOption { return kit.SelectOption{Value: b.ID, Label: b.Name} })
+				owners := settings.ObserveRowsBy(s.Model, func() []settings.MemoryEntryItem { return m.Entries }, func(e settings.MemoryEntryItem) string { return e.Bot })
+				selected := settings.ObserveValue(s.Model, func() string { return m.Bot })
+				// Several entries can refer to the same deleted Bot. Refresh
+				// the menu only if its actual list of choices changed.
+				options := ui.NewMemoFunc(func() []kit.SelectOption {
 					bots()
 					owners()
-					bot := f.value
-					choice := ui.NewSignal(bot)
-					botField := kit.SelectField(c, "memory-bot-filter", choice, kit.SelectProps{
-						Label: t("memory_bot"), Options: botOptions(c, m, bot, "memory_all_bots"),
-					})
-					botField.Style(style.Width(180), style.Shrink(0))
-					ui.Watch(choice.Get, func(value, _ string) {
-						if value == bot {
-							return
-						}
-						bot = value
-						m.Bot = bot
-						refresh()
-					})
-				}
+					return botOptions(c, m, selected(), "memory_all_bots")[1:]
+				}, slices.Equal)
+				renderOwnerFilter(c, s, "memory-bot-filter", &m.Bot, kit.SelectProps{
+					Label: t("memory_bot"), Options: []kit.SelectOption{{Label: t("memory_all_bots")}},
+				}, options.Get, refresh)
 			})
 		})
 	})
 }
 
-// The project list may arrive after the menu has opened. Keep the trigger
-// and the two fixed choices mounted while only the project rows change.
-func renderScopeFilter(c *ui.Context, s *settings.State, m *settings.MemorySettingsState, scope string, refresh func()) {
-	const id = "memory-scope"
-	all, global := i18n.T(c, "memory_all"), i18n.T(c, "memory_global")
-	projects := settings.ObserveRows(s.Model, func() []settings.MemoryProjectOption { return m.Projects })
-	choice := ui.NewSignal(scope)
-	shown := func() string {
-		value := choice.Get()
-		switch value {
-		case "global":
-			return global
-		case "all":
-			return all
+// Owner data can arrive after a menu opens. Retain the field and the
+// fixed options while only the project or Bot choices change.
+func renderOwnerFilter(c *ui.Context, s *settings.State, id string, value *string, props kit.SelectProps, choices func() []kit.SelectOption, refresh func()) {
+	choice := ui.NewSignal(*value)
+	ui.Watch(func() string { settings.Title(c, s); return *value }, func(v, _ string) { choice.Set(v) })
+	shown := ui.NewMemo(func() string {
+		current := choice.Get()
+		for _, option := range props.Options {
+			if option.Value == current {
+				return option.Label
+			}
 		}
-		for _, project := range projects() {
-			if project.ID == value {
-				return project.Name
+		for _, option := range choices() {
+			if option.Value == current {
+				return option.Label
 			}
 		}
 		return ""
-	}
-	option := func(menu *kit.Menu, value, label string) {
-		if menu.Item(label).Checked(value == choice.Peek()).Chosen() && value != choice.Peek() {
-			choice.Set(value)
-			m.Scope = value
-			refresh()
+	})
+	rows := func(menu *kit.Menu, options []kit.SelectOption) {
+		for _, option := range options {
+			if menu.Item(option.Label).Checked(option.Value == choice.Peek()).Chosen() && option.Value != choice.Peek() {
+				*value = option.Value
+				choice.Set(option.Value)
+				refresh()
+			}
 		}
 	}
 	kit.MenuButton(c, id, func(b ui.Element) {
-		kit.SelectTrigger(c, b.Label(i18n.T(c, "memory_scope")), func() string {
-			if label := shown(); label != "" {
+		kit.SelectTrigger(c, b.Label(props.Label), func() string {
+			if label := shown.Get(); label != "" {
 				return label
 			}
-			return all
-		}, func() bool { return shown() == "" }, func() bool { return kit.MenuOpen(c, id) })
+			return props.Placeholder
+		}, func() bool { return shown.Get() == "" }, func() bool { return kit.MenuOpen(c, id) })
 	}, func(menu *kit.Menu) {
-		option(menu, "all", all)
-		option(menu, "global", global)
-		menu.DynamicTail(func(items *kit.Menu) {
-			for _, project := range projects() {
-				option(items, project.ID, project.Name)
-			}
-		})
+		rows(menu, props.Options)
+		menu.DynamicTail(func(items *kit.Menu) { rows(items, choices()) })
 	}, kit.MenuOptions{MaxHeight: 320, Match: true}).Style(style.Width(180), style.Shrink(0))
 }
 
