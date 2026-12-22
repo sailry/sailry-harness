@@ -1017,10 +1017,7 @@ func (a *App) page(c *ui.Context) {
 		a.hostView(c)
 		return
 	case ProjectPage:
-		ui.DynamicOn(func() *viewmodel.Project {
-			a.Observe()
-			return a.overviewProject()
-		}, func(*viewmodel.Project) { a.projectView(c, a.Observe) })
+		a.projectView(c)
 		return
 	}
 	if a.split(c) {

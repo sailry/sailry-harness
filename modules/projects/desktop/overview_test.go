@@ -55,3 +55,35 @@ func TestProjectOverviewCenteredInMainPane(t *testing.T) {
 		})
 	}
 }
+
+func TestOverviewPressSurvivesEquivalentDeliveryAndOpensLatestSession(t *testing.T) {
+	session := viewmodel.Conversation{ID: "s", Title: "Original"}
+	current := &viewmodel.Project{Name: "Project", Conversations: []*viewmodel.Conversation{&session}}
+	var opened *viewmodel.Conversation
+	state := &shell.ProjectOverview{Actions: shell.ProjectActions{OpenSession: func(cv *viewmodel.Conversation, done func(bool)) { opened = cv; done(true) }}}
+	rev := ui.NewSignal(0)
+	tt := uitest.Fast(func(c *ui.Context) {
+		renderOverview(c, state, shell.ProjectView{Project: current, Current: func() *viewmodel.Project { return current }, Observe: func() { rev.Get() }})
+	}, 900, 650, "en")
+	t.Cleanup(tt.Close)
+	bounds, ok := tt.Find("Original")
+	if !ok {
+		t.Fatal("missing row")
+	}
+	tt.Press(bounds.Center(), 0)
+	next := session
+	current = &viewmodel.Project{Name: "Project", Conversations: []*viewmodel.Conversation{&next}}
+	rev.Set(1)
+	tt.Frame()
+	tt.Release(bounds.Center())
+	tt.Frame()
+	if opened != &next {
+		t.Fatalf("opened %p, want latest session %p", opened, &next)
+	}
+	next.Title = "Updated"
+	rev.Set(2)
+	tt.Frame()
+	if _, ok := tt.Find("Updated"); !ok {
+		t.Fatal("rename did not reach row")
+	}
+}

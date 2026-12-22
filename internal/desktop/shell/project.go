@@ -38,6 +38,7 @@ type ProjectTerminal = sidebar.Terminal
 // ProjectView is resolved from the current window on each frame.
 type ProjectView struct {
 	Project          *viewmodel.Project
+	Current          func() *viewmodel.Project
 	HostName         string
 	Sampled          bool
 	BatchSessionMenu func(*ui.Context, *ui.Menu, []*viewmodel.Conversation)
@@ -87,20 +88,35 @@ func (a *App) overviewProject() *viewmodel.Project {
 	return nil
 }
 
-func (a *App) projectView(c *ui.Context, observe func()) {
-	project := a.overviewProject()
-	if project == nil || a.projectRenderer == nil {
-		a.unavailable(c)
-		return
+// A delivery may replace the entire project graph. Only the overview owner
+// and displayed header fields determine the lifetime of the page.
+func (a *App) projectView(c *ui.Context) {
+	type header struct {
+		owner                                 *ProjectOverview
+		name, path, branch, icon, color, host string
+		offline, sampled                      bool
 	}
-	data := ProjectView{Project: project, Sampled: a.sampled(), BatchSessionMenu: a.Sidebar.BatchSessionMenu, Observe: observe}
-	if a.RemoteHostsEnabled() {
-		for _, host := range a.Data.Hosts {
-			if host.ID == project.Host {
-				data.HostName = a.hostName(c, host.Name)
-				break
+	ui.DynamicOn(func() header {
+		a.Observe()
+		p := a.overviewProject()
+		if p == nil {
+			return header{}
+		}
+		h := header{owner: a.overview, name: p.Name, path: p.Path, branch: p.Branch, icon: p.Icon, color: p.Color, offline: p.Offline, sampled: a.sampled()}
+		if a.RemoteHostsEnabled() {
+			for _, host := range a.Data.Hosts {
+				if host.ID == p.Host {
+					h.host = a.hostName(c, host.Name)
+					break
+				}
 			}
 		}
-	}
-	a.projectRenderer(c, a.overview, data)
+		return h
+	}, func(h header) {
+		if h.owner == nil || a.projectRenderer == nil {
+			a.unavailable(c)
+			return
+		}
+		a.projectRenderer(c, h.owner, ProjectView{Project: a.overviewProject(), Current: a.overviewProject, Sampled: h.sampled, HostName: h.host, BatchSessionMenu: a.Sidebar.BatchSessionMenu, Observe: a.Observe})
+	})
 }
