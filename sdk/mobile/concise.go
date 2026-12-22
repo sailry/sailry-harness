@@ -3,6 +3,8 @@ package mobile
 import (
 	"strings"
 	"unicode/utf8"
+
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // Activity is a single counter in a compact group of adjacent calls.
@@ -121,6 +123,13 @@ func (w *workSummary) flush(messages []Message, turn string) []Message {
 		}
 		tally.Count++
 	}
+	// Count distinct package keys before shortening generated names for display.
+	for i := range result.Activity {
+		a := &result.Activity[i]
+		if a.Skill != "" {
+			a.Skill = protocol.SkillDisplayName(a.Skill)
+		}
+	}
 	w.group = w.group[:0]
 	return append(messages, result)
 }
@@ -152,21 +161,33 @@ func (w *workSummary) summary(call Object) Object {
 }
 
 func skillName(value string) string {
-	if len(value) > 128 {
+	if len(value) > 64+1+64*utf8.UTFMax {
 		return ""
 	}
-	pkg, name, ok := strings.Cut(value, ":")
-	if !ok || pkg == "" || name == "" {
+	pkg, name, qualified := strings.Cut(value, ":")
+	if !qualified {
+		if protocol.ValidSkillName(value) {
+			return value
+		}
 		return ""
 	}
-	for _, v := range []string{pkg, name} {
-		for _, r := range v {
-			if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.') {
-				return ""
-			}
+	if !legacySkillPart(pkg) {
+		return ""
+	}
+	if len(pkg) <= 64 && protocol.ValidSkillName(name) || len(value) <= 128 && legacySkillPart(name) {
+		return value
+	}
+	return ""
+}
+
+// Older qualified keys allowed ASCII capitals, underscores and periods.
+func legacySkillPart(value string) bool {
+	for _, r := range value {
+		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '_' || r == '-' || r == '.') {
+			return false
 		}
 	}
-	return value
+	return value != ""
 }
 
 // Retain the display declaration, not arbitrary fields from the observation.
