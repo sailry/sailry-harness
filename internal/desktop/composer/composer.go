@@ -66,7 +66,7 @@ type WelcomeStrip struct {
 // popovers show.
 type State struct {
 	parts             [partCount]*ui.Signal[uint64]
-	pluginControls    func(*ui.Context, string, ControlPlace)
+	pluginControls    *pluginControls
 	pluginCommand     func(Reference) (string, bool)
 	statusCallbacks   *StatusCallbacks
 	ActivityCallbacks *ActivityCallbacks
@@ -968,6 +968,13 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 		if !l.inline {
 			bar.Style(style.Wrap(true))
 		}
+		plugins := ui.NewMemo(func() *pluginControls {
+			observe()
+			if ctx.HideDevelopment {
+				return nil
+			}
+			return s.pluginControls
+		})
 		bar.Children(func() {
 			start := ui.Row().Style(style.Gap(4), style.Align(style.Center))
 			if !l.inline {
@@ -1001,11 +1008,20 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 							Style(style.NoShrink(true)).Disabled(!a.local).OnClick(func() { s.openFiles(c, ctx) })
 					}
 				})
+				if l.inline {
+					compactSlot := ui.NewMemo(func() bool {
+						observe()
+						return s.inlineToolbarCompact() && ctx.ToolbarCompactSlot != nil
+					})
+					ui.Dynamic(func() {
+						compactSlot.Get()
+						if slot := currentSlot(); slot != nil {
+							slot(c)
+						}
+					})
+				}
 				ui.Dynamic(func() {
 					observe()
-					if slot := currentSlot(); slot != nil {
-						slot(c)
-					}
 					if ctx.OutputDestination != nil && !ctx.Readonly && !ctx.Child && !ctx.DiscussionOnly && !ctx.Docked {
 						ctx.OutputDestination(c)
 					}
@@ -1034,8 +1050,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 				})
 				s.indicators(c, ctx, true)
 				ui.Dynamic(func() {
-					observe()
-					if !ctx.HideDevelopment {
+					if plugins.Get() != nil {
 						s.renderPluginControls(c, "composer", ControlStart)
 					}
 				})
@@ -1048,8 +1063,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 			}
 			end.Children(func() {
 				ui.Dynamic(func() {
-					observe()
-					if !ctx.HideDevelopment {
+					if plugins.Get() != nil {
 						s.renderPluginControls(c, "composer", ControlEnd)
 						s.renderPluginControls(c, "model", ControlStart)
 					}
@@ -1259,7 +1273,12 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 						if ctx.CheckoutControl != nil {
 							ctx.CheckoutControl(c, false)
 						}
-						s.renderPluginControls(c, "context", ControlStart)
+					})
+					scope := ui.NewMemo(func() *pluginControls { s.observe(LocationPart); return s.pluginControls })
+					ui.Dynamic(func() {
+						if scope.Get() != nil {
+							s.renderPluginControls(c, "context", ControlStart)
+						}
 					})
 				}
 			})

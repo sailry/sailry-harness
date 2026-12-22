@@ -77,11 +77,17 @@ const (
 func (r *Runtime) projectPluginComposer(view *ui.Context, cv *viewmodel.Conversation, comp *composer.State, context *composer.Context) {
 	scope := composerPluginScope(r, cv, comp)
 	registry := r.pluginRegistry(scope, cv.ID)
-	comp.SetPluginControls(func(view *ui.Context, slot string, place composer.ControlPlace) {
-		if registry != nil {
-			r.renderPluginControls(view, registry, protocol.PluginUiSlot(slot), place)
+	if registry == nil {
+		comp.SetPluginControls(nil)
+	} else {
+		type owner struct {
+			runtime  *Runtime
+			registry *plugins.Registry
 		}
-	})
+		composer.BindPluginControls(comp, owner{r, registry}, func(view *ui.Context, slot string, place composer.ControlPlace) {
+			r.renderPluginControls(view, registry, protocol.PluginUiSlot(slot), place)
+		})
+	}
 	// Indicators and figures report a running conversation: a draft has no
 	// usage yet.
 	comp.Metrics = nil

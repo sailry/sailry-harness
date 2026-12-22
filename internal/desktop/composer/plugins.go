@@ -21,8 +21,25 @@ const (
 	ControlMenu
 )
 
+type pluginControls struct {
+	scope  any
+	render func(*ui.Context, string, ControlPlace)
+}
+
 func (state *State) SetPluginControls(render func(*ui.Context, string, ControlPlace)) {
-	state.pluginControls = render
+	state.pluginControls = nil
+	if render != nil {
+		state.pluginControls = &pluginControls{render: render}
+	}
+}
+
+// BindPluginControls keeps the slot mounted while its owner and registry
+// match. Each slot tracks changes to its own entries inside the renderer.
+func BindPluginControls[K comparable](state *State, scope K, render func(*ui.Context, string, ControlPlace)) {
+	if current := state.pluginControls; current != nil && current.scope == any(scope) {
+		return
+	}
+	state.pluginControls = &pluginControls{scope: scope, render: render}
 }
 
 func (state *State) SetPluginCommand(command func(Reference) (string, bool)) {
@@ -35,6 +52,6 @@ func (state *State) SetStatusCallbacks(callbacks *StatusCallbacks) {
 
 func (state *State) renderPluginControls(view *ui.Context, slot string, place ControlPlace) {
 	if state.pluginControls != nil {
-		state.pluginControls(view, slot, place)
+		state.pluginControls.render(view, slot, place)
 	}
 }
