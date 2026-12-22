@@ -45,7 +45,7 @@ func newSDK(_ context.Context, config transportConfig) (fantasy.LanguageModel, e
 }
 
 func (model *sdkModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
-	body, err := requestJSON(model.config, call)
+	body, err := streamRequest(model.config, call)
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +63,11 @@ func (model *sdkModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 		if raw, err = sourceRequestBytes(model.config, call, body); err != nil {
 			return nil, err
 		}
+	}
+	streamEnabled := body["stream"] == true
+	if model.config.Kind != "google" && !compactWindow && persistentOptions(call) == nil {
+		// The other transports consume only the encoded request.
+		body = nil
 	}
 	return func(yield func(fantasy.StreamPart) bool) {
 		owner, cancel := context.WithCancel(ctx)
@@ -88,7 +93,7 @@ func (model *sdkModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 				model.compactResponses(owner, body, call, emitter)
 				return
 			}
-			model.streamResponses(owner, raw, body["stream"] == true, call, emitter)
+			model.streamResponses(owner, raw, streamEnabled, call, emitter)
 		default:
 			model.streamChat(owner, raw, call, emitter)
 		}

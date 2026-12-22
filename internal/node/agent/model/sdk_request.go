@@ -45,6 +45,16 @@ func checkReplayImages(items []any) {
 }
 
 func requestJSON(config transportConfig, call fantasy.Call) (map[string]any, error) {
+	return requestLayout(config, call, false)
+}
+
+func streamRequest(config transportConfig, call fantasy.Call) (map[string]any, error) {
+	// Native compaction and persistent replay inspect the complete JSON body.
+	inline := config.Kind == "responses" && nativeRequest(call) == nil && persistentOptions(call) == nil
+	return requestLayout(config, call, inline)
+}
+
+func requestLayout(config transportConfig, call fantasy.Call, inline bool) (map[string]any, error) {
 	body := map[string]any{"model": config.Model, "stream": true}
 	var generatedResponsesInput []any
 	var persistentInput []any
@@ -195,7 +205,7 @@ func requestJSON(config transportConfig, call fantasy.Call) (map[string]any, err
 					value, _ := fantasy.AsMessagePart[fantasy.FilePart](part)
 					var content map[string]any
 					if strings.HasPrefix(value.MediaType, "image/") {
-						content = map[string]any{"type": "input_image", "detail": "auto", "image_url": dataURL(value)}
+						content = map[string]any{"type": "input_image", "detail": "auto", "image_url": responseImage(value, inline)}
 					} else {
 						content = openAIFileData(value)
 						content["type"] = "input_file"
@@ -222,7 +232,7 @@ func requestJSON(config transportConfig, call fantasy.Call) (map[string]any, err
 							parts = append(parts, map[string]any{"type": "input_text", "text": output})
 						}
 						for _, file := range files {
-							parts = append(parts, map[string]any{"type": "input_image", "detail": "auto", "image_url": dataURL(file)})
+							parts = append(parts, map[string]any{"type": "input_image", "detail": "auto", "image_url": responseImage(file, inline)})
 						}
 						output = parts
 					}

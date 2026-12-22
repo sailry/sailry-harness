@@ -85,7 +85,7 @@ type sourceResponsePart struct {
 	Type                  string          `json:"type"`
 	Text                  *string         `json:"text,omitempty"`
 	Detail                string          `json:"detail,omitempty"`
-	ImageURL              string          `json:"image_url,omitempty"`
+	ImageURL              sourceImageURL  `json:"image_url,omitzero"`
 	Filename              string          `json:"filename,omitempty"`
 	FileData              string          `json:"file_data,omitempty"`
 	Annotations           json.RawMessage `json:"annotations,omitempty"`
@@ -235,11 +235,21 @@ func directResponseItem(item map[string]any, dst *sourceResponseItem) bool {
 			block.Text = &text
 		case "input_image":
 			detail, hasDetail := part["detail"].(string)
-			url, hasURL := part["image_url"].(string)
-			if len(part) != 3 || !hasDetail || !hasURL || !utf8.ValidString(url) || !utf8.ValidString(detail) {
+			if len(part) != 3 || !hasDetail || !utf8.ValidString(detail) {
 				return false
 			}
-			block.Detail, block.ImageURL = detail, url
+			switch url := part["image_url"].(type) {
+			case string:
+				if !utf8.ValidString(url) {
+					return false
+				}
+				block.ImageURL.value = url
+			case sourceImageURL:
+				block.ImageURL = url
+			default:
+				return false
+			}
+			block.Detail = detail
 		case "input_file":
 			name, hasName := part["filename"].(string)
 			data, hasData := part["file_data"].(string)
@@ -295,6 +305,9 @@ func stringMapParts(parts []any) bool {
 			return false
 		}
 		for key, value := range part {
+			if _, ok := value.(sourceImageURL); ok && key == "image_url" {
+				continue
+			}
 			s, ok := value.(string)
 			if !ok || !utf8.ValidString(key) || !utf8.ValidString(s) {
 				return false
@@ -354,6 +367,7 @@ func sourceRequestBytes(config transportConfig, call fantasy.Call, body map[stri
 // Every value is marshaled by encoding/json; this does not parse or repair JSON.
 func encodeSourceFields(kind string, body map[string]any, order []string, call fantasy.Call) ([]byte, error) {
 	var output bytes.Buffer
+	var images responseImages
 	output.WriteByte('{')
 	written := map[string]bool{}
 	separator := ""
@@ -379,7 +393,7 @@ func encodeSourceFields(kind string, body map[string]any, order []string, call f
 		writeClaudeJSON(&output, key)
 		output.WriteByte(':')
 		if items, ok := prepared.([]sourceResponseItem); ok && len(items) > 0 {
-			if err := writeResponseItems(&output, items); err != nil {
+			if err := writeResponseItems(&output, items, &images); err != nil {
 				return nil, err
 			}
 		} else {
@@ -387,12 +401,13 @@ func encodeSourceFields(kind string, body map[string]any, order []string, call f
 		}
 	}
 	output.WriteByte('}')
-	return output.Bytes(), nil
+	return images.finish(output.Bytes())
 }
 
 // Count the large fields before writing. Missing even one image or a long
 // message can cause the buffer to double near the end of a request.
-func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem) error {
+func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem, images *responseImages) error {
+	var inline bool
 	var size, media int
 	for i := range items {
 		item := &items[i]
@@ -407,7 +422,8 @@ func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem) error {
 			if part.Text != nil {
 				size += len(*part.Text)
 			}
-			media += len(part.ImageURL) + len(part.FileData)
+			inline = inline || part.ImageURL.file != nil
+			media += len(part.ImageURL.value) + len(part.FileData)
 		}
 		switch output := item.Output.(type) {
 		case string:
@@ -416,6 +432,8 @@ func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem) error {
 			for _, raw := range output {
 				part, _ := raw.(map[string]any)
 				text, _ := part["text"].(string)
+				_, pending := part["image_url"].(sourceImageURL)
+				inline = inline || pending
 				image, _ := part["image_url"].(string)
 				size += len(text)
 				media += len(image)
@@ -424,10 +442,13 @@ func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem) error {
 	}
 	// Allow for common escapes, field names and punctuation.
 	size += size/8 + 64*len(items) + media
-	if media >= 64<<10 {
+	if inline || media >= 64<<10 {
 		// Stream large media into the destination. The streaming encoder
 		// maintains 25% spare capacity in a bytes.Buffer, including its prefix.
 		out.Grow(size + (size+out.Len())/4 + 512)
+		if inline {
+			return images.write(out, items)
+		}
 		return jsonv2.MarshalWrite(out, items, json.DefaultOptionsV1(), jsontext.EscapeForHTML(false))
 	}
 	// Encode ordinary histories one item at a time to keep scratch space

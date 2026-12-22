@@ -78,7 +78,7 @@ func BenchmarkResponsesToolImage(b *testing.B) {
 	b.ReportAllocs()
 	b.SetBytes(int64(len(file.Data)))
 	for b.Loop() {
-		body, err := requestJSON(config, call)
+		body, err := streamRequest(config, call)
 		if err != nil {
 			b.Fatal(err)
 		}
@@ -283,5 +283,55 @@ func BenchmarkResponseHistoryWire(b *testing.B) {
 		if _, err := encodeSourceFields("responses", body, []string{"input", "stream"}, fantasy.Call{}); err != nil {
 			b.Fatal(err)
 		}
+	}
+}
+
+func TestResponsesDeferredImageWire(t *testing.T) {
+	t.Parallel()
+	file := func(mime string, n int) fantasy.FilePart {
+		data := make([]byte, n)
+		for i := range data {
+			data[i] = byte(i * 31)
+		}
+		return fantasy.FilePart{MediaType: mime, Data: data}
+	}
+	large := file("image/png", 1<<20)
+	other := file("image/jpeg", 65537)
+	quoted := file("image/test\"mime", 65538)
+	small := file("image/gif", 8)
+	text := fantasy.TextPart{Text: "data:image/png;base64, <&> \"image_url\"\n\u2028\u2029"}
+	capture := fantasy.ToolResultPart{ToolCallID: "id", Output: fantasy.ToolResultOutputContentText{Text: "Image \"description\" <&>\n\u2028"}}
+	for name, input := range map[string]fantasy.Prompt{
+		"user":  {{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{text, large}}},
+		"tool":  {{Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{capture, large, other}}},
+		"mixed": {{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{text, other, small, quoted}}, {Role: fantasy.MessageRoleTool, Content: []fantasy.MessagePart{capture, small, large, other}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			for _, options := range []map[string]any{nil, {"prompt_cache_options": map[string]any{"mode": "explicit"}}, {"input": []any{map[string]any{"role": "user", "type": "message", "content": "override"}}}} {
+				call := fantasy.Call{Prompt: input}
+				config := transportConfig{Kind: "responses", Model: "fixture", JSON: options}
+				full, err := requestJSON(config, call)
+				if err != nil {
+					t.Fatal(err)
+				}
+				want, err := sourceRequestBytes(config, call, full)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body, err := streamRequest(config, call)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for range 2 {
+					got, err := sourceRequestBytes(config, call, body)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if !bytes.Equal(got, want) {
+						t.Fatalf("image wire changed: got %d bytes, want %d", len(got), len(want))
+					}
+				}
+			}
+		})
 	}
 }
