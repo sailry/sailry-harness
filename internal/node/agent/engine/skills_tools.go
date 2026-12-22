@@ -64,7 +64,7 @@ func (r *Runtime) captureResources(x *execution) error {
 			if err != nil {
 				return err
 			}
-			x.rolePolicy += "\n\nSelected skill " + key + "\nDirectory: " + text.Directory + "\n" + text.Content
+			x.rolePolicy += "\n\nSelected skill " + x.resources.SkillLabel(key) + "\nDirectory: " + text.Directory + "\n" + text.Content
 		}
 	}
 	return nil
@@ -74,7 +74,7 @@ func (r *Runtime) skillTools(x *execution) []Tool {
 	if !skillsEnabled {
 		return nil
 	}
-	if x.resources == nil || len(x.resources.Skills()) == 0 || x.inv.Turn.Config.Resource != nil && x.inv.Turn.Config.Assistant == nil {
+	if x.resources == nil || len(x.resources.SkillKeys()) == 0 || x.inv.Turn.Config.Resource != nil && x.inv.Turn.Config.Assistant == nil {
 		return nil
 	}
 	// The turn catalog already lists every key. Keep the declaration stable;
@@ -83,9 +83,9 @@ func (r *Runtime) skillTools(x *execution) []Tool {
 	readSchema := `{"type":"object","additionalProperties":false,"required":["skill","path"],"properties":{"skill":{"type":"string"},"path":{"type":"string"}}}`
 	var tools []Tool
 	for _, resource := range []bool{false, true} {
-		name, description, schema := "load_skill", "Load the complete SKILL.md. Copy the exact package:skill key from this turn's catalog. The execution Node prepares required Python dependencies and returns python beside directory when available, otherwise null. Run Python scripts with \"$SAILRY_PYTHON\" and absolute script paths; the most recently loaded skill with an available Python interpreter selects it for this turn. Read referenced documents with read_skill_resource. Skill loading grants no command permission.", loadSchema
+		name, description, schema := "load_skill", "Load the complete SKILL.md. Copy the skill name exactly as listed in this turn's catalog, including any package prefix. The execution Node prepares required Python dependencies and returns python beside directory when available, otherwise null. Run Python scripts with \"$SAILRY_PYTHON\" and absolute script paths; the most recently loaded skill with an available Python interpreter selects it for this turn. Read referenced documents with read_skill_resource. Skill loading grants no command permission.", loadSchema
 		if resource {
-			name, description, schema = "read_skill_resource", "Read complete UTF-8 text from a file relative to an available skill's directory. Use package:skill and a normalized relative path. Binary or oversized resources report an error, not a partial file.", readSchema
+			name, description, schema = "read_skill_resource", "Read complete UTF-8 text from a file relative to an available skill's directory. Use the skill name from this turn's catalog or load_skill and a normalized relative path. Binary or oversized resources report an error, not a partial file.", readSchema
 		}
 		tool := jsonTool(name, description, schema, true, resource, func(ctx context.Context, call canonical.ToolRequest) ToolResult {
 			if ctx.Err() != nil || x.ctx.Err() != nil {
@@ -101,14 +101,18 @@ func (r *Runtime) skillTools(x *execution) []Tool {
 			if !resource {
 				args.Path = "SKILL.md"
 			}
-			value, err := x.resources.Read(ctx, args.Skill, args.Path)
+			key, label, err := x.resources.ResolveSkill(args.Skill)
 			if err != nil {
 				return toolFault(err)
 			}
-			out := map[string]any{"skill": args.Skill, "path": args.Path, "content": value.Content, "directory": value.Directory}
+			value, err := x.resources.Read(ctx, key, args.Path)
+			if err != nil {
+				return toolFault(err)
+			}
+			out := map[string]any{"skill": label, "path": args.Path, "content": value.Content, "directory": value.Directory}
 			if !resource {
 				out["python"] = nil
-				ready, err := x.resources.Python(ctx, args.Skill, r.python)
+				ready, err := x.resources.Python(ctx, key, r.python)
 				if err != nil {
 					return toolFault(err)
 				}

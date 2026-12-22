@@ -76,9 +76,22 @@ func TestSkillDeclarationDoesNotDuplicateCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, key := range keys {
-		if !strings.Contains(catalog, key+" — ") {
-			t.Fatal("missing catalog entry")
+	for i, key := range keys {
+		label := key
+		if i > 0 {
+			label = fmt.Sprintf("skill-%08x:inspect", i-1)
+			if strings.Contains(catalog, key) {
+				t.Fatal("generated package ID leaked into the catalog")
+			}
+		}
+		if !strings.Contains(catalog, label+" — ") {
+			t.Fatalf("missing catalog entry for %q", label)
+		}
+		for _, input := range []string{key, label} {
+			gotKey, gotLabel, err := x.resources.ResolveSkill(input)
+			if err != nil || gotKey != key || gotLabel != label {
+				t.Fatalf("resolve %q: %q, %q, %v", input, gotKey, gotLabel, err)
+			}
 		}
 	}
 	for _, key := range []string{keys[1], "wrong:inspect", "fixture:unknown", "", "fixture:../inspect"} {

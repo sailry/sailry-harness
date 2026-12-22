@@ -55,6 +55,7 @@ func (r *Resources) AddNativeSkills(packages []NativeSkillPackage) {
 	if r == nil {
 		return
 	}
+	before := len(r.packages)
 	for _, entry := range packages {
 		if entry.Package == "" || len(entry.Skills) == 0 || entry.Tree == nil {
 			continue
@@ -70,11 +71,16 @@ func (r *Resources) AddNativeSkills(packages []NativeSkillPackage) {
 			tree:      entry.Tree,
 		})
 	}
+	if len(r.packages) != before {
+		r.indexSkills()
+	}
 }
 
 type Resources struct {
-	profile  string
-	packages []Package
+	profile     string
+	packages    []Package
+	skillLabels map[string]string // captured package:skill -> catalog label
+	skillKeys   map[string]string // exact label or legacy key -> captured package:skill
 }
 
 type SkillText struct{ Content, Directory string }
@@ -93,7 +99,7 @@ func CaptureResources(ctx context.Context, profile string, references []protocol
 			return nil, err
 		}
 		captured := Package{Reference: reference, Requirements: info.Requirements, directory: directory, standalone: info.Skill != nil}
-		if plugins.SkillsEnabled {
+		if plugins.SkillsEnabled && (info.Extension == nil || info.Extension.Scope != protocol.PluginScopeDesktop) {
 			captured.Skills = info.Skills
 		}
 		captured.read = func(ctx context.Context, name string, limit int) ([]byte, error) {
@@ -107,6 +113,7 @@ func CaptureResources(ctx context.Context, profile string, references []protocol
 		}
 		value.packages = append(value.packages, captured)
 	}
+	value.indexSkills()
 	return value, nil
 }
 
@@ -126,6 +133,9 @@ func (r *Resources) Skills() map[string]protocol.PluginSkill {
 func (r *Resources) Python(ctx context.Context, key string, manager *python.Manager) (*python.Ready, error) {
 	if !plugins.SkillsEnabled {
 		return nil, plugins.SkillsUnavailable()
+	}
+	if r.SkillLabel(key) == "" {
+		return nil, resourceFault(protocol.ErrorCodeInvalidRequest, "skill is not listed in this turn's catalog")
 	}
 	owner, _, _ := strings.Cut(key, ":")
 	index := slices.IndexFunc(r.packages, func(value Package) bool { return value.Reference.Name == owner })
@@ -166,7 +176,7 @@ func (r *Resources) Catalog(child bool) (string, error) {
 	}
 	var lines []string
 	for key, skill := range r.Skills() {
-		lines = append(lines, key+" — "+skill.Description)
+		lines = append(lines, r.skillLabels[key]+" — "+skill.Description)
 	}
 	slices.Sort(lines)
 	text := strings.Join(lines, "\n")
@@ -180,7 +190,7 @@ func (r *Resources) Catalog(child bool) (string, error) {
 	if child {
 		selection = "the parent assigns or whose descriptions clearly match the delegated scope"
 	}
-	return "Review this turn's skills (package:skill). Select the smallest set " + selection + ".\nBefore substantive work, use load_skill unless already supplied with full instructions. Follow relevant workflows within turn permissions; skills grant no tool permissions. Read relevant references with read_skill_resource. Resolve relative scripts against the returned skill directory; quote absolute paths in commands (cwd defaults to the session worktree).\nSkills:\n" + text, nil
+	return "Review this turn's skills. Copy each name exactly as listed, including the package prefix when shown. Select the smallest set " + selection + ".\nBefore substantive work, use load_skill unless already supplied with full instructions. Follow relevant workflows within turn permissions; skills grant no tool permissions. Read relevant references with read_skill_resource. Resolve relative scripts against the returned skill directory; quote absolute paths in commands (cwd defaults to the session worktree).\nSkills:\n" + text, nil
 }
 
 func (r *Resources) Read(ctx context.Context, key, relative string) (SkillText, error) {
