@@ -11,6 +11,43 @@ import (
 	"lukechampine.com/blake3"
 )
 
+// ContentVersion describes the bytes offered for delivery. Check the
+// source while hashing, but do not make a later metadata-only change
+// invalidate the delivered content. Mutations still require SourceRevision.
+func (files *Files) ContentVersion(ctx context.Context, relative string) (uint64, string, error) {
+	parent, name, err := files.parent(relative, false)
+	if err != nil {
+		return 0, "", missingFileFault(err)
+	}
+	defer parent.Close()
+	file, err := openRegularFile(parent, name)
+	if err != nil {
+		return 0, "", missingFileFault(err)
+	}
+	defer file.Close()
+	stamp, err := retainedFileRevision(files.root, parent, file, relative)
+	if err != nil {
+		return 0, "", err
+	}
+	info, err := file.Stat()
+	if err != nil {
+		return 0, "", fileIOFault(err)
+	}
+	size := uint64(info.Size())
+	revision, err := fileContentRevision(file, size, fileControl{context: ctx})
+	if err != nil {
+		return 0, "", err
+	}
+	current, err := files.SourceRevision(relative)
+	if err != nil {
+		return 0, "", err
+	}
+	if current != stamp {
+		return 0, "", fileSourceChanged()
+	}
+	return size, revision, nil
+}
+
 func (files *Files) SourceRevision(relative string) (string, error) {
 	parent, name, err := files.parent(relative, false)
 	if err != nil {

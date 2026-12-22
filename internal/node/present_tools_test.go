@@ -1,11 +1,12 @@
 package node
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/sailry/sailry-harness/internal/core"
+	"lukechampine.com/blake3"
 )
 
 // Presented files carry their worktree path, media type, size and revision,
@@ -29,11 +30,6 @@ func TestPresentFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	confined, err := core.OpenFiles(root, core.RestrictedFiles)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer confined.Close()
 	want := []struct {
 		path, mime string
 		size       uint64
@@ -46,7 +42,8 @@ func TestPresentFiles(t *testing.T) {
 		t.Fatalf("presented %+v", files)
 	}
 	for index, file := range files {
-		revision, err := confined.SourceRevision(want[index].path)
+		data, err := os.ReadFile(filepath.Join(root, want[index].path))
+		revision := fmt.Sprintf("%x", blake3.Sum256(data))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -58,6 +55,51 @@ func TestPresentFiles(t *testing.T) {
 		files, err := presentFiles(t.Context(), root, paths)
 		if err == nil || files != nil {
 			t.Fatalf("%v presented %+v, %v", paths, files, err)
+		}
+	}
+}
+
+// macOS changes file status metadata when another application attaches
+// attributes to a file. This must not invalidate a delivered copy.
+func TestPresentFilesUsesContentVersion(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"交付.html", "images.zip"} {
+		path := filepath.Join(root, name)
+		if err := os.WriteFile(path, []byte("before"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		present := func() string {
+			f, err := presentFiles(t.Context(), root, []string{name})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return *f[0].Revision
+		}
+		original := present()
+		if err := os.Chmod(path, 0400); err != nil {
+			t.Fatal(err)
+		}
+		if present() != original {
+			t.Fatal("metadata invalidated a delivered file")
+		}
+		if err := os.Chmod(path, 0600); err != nil {
+			t.Fatal(err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte("after!"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Chtimes(path, info.ModTime(), info.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+		if present() == original {
+			t.Fatal("same-size rewrite retained the delivered version")
 		}
 	}
 }

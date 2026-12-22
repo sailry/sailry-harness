@@ -79,16 +79,7 @@ func presentFiles(ctx context.Context, root string, paths []string) ([]protocol.
 			continue
 		}
 		seen[relative] = true
-		file, err := confined.Open(relative)
-		if err != nil {
-			return nil, err
-		}
-		info, err := file.Stat()
-		file.Close()
-		if err != nil {
-			return nil, err
-		}
-		revision, err := confined.SourceRevision(relative)
+		size, revision, err := confined.ContentVersion(ctx, relative)
 		if err != nil {
 			return nil, err
 		}
@@ -97,7 +88,6 @@ func presentFiles(ctx context.Context, root string, paths []string) ([]protocol.
 			media = "application/octet-stream"
 		}
 		media, _, _ = strings.Cut(media, ";")
-		size := uint64(info.Size())
 		files = append(files, protocol.ToolContentFile{Path: relative, Mime: media, Size: &size, Revision: &revision})
 	}
 	return files, nil
