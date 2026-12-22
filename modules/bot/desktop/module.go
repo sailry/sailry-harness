@@ -865,6 +865,7 @@ func (p *controller) slots() shell.WorkspaceSlots {
 		PreferenceKey:       "bot-workspace",
 		HideHeader:          draft,
 		ConversationHeader:  true,
+		HeaderKey:           p.panelScope(),
 		MinNavigationWidth:  minNavigation,
 		MinDetailsWidth:     360,
 		DefaultDetailsRatio: 0.35,
@@ -873,27 +874,45 @@ func (p *controller) slots() shell.WorkspaceSlots {
 			p.renderSidebar(c)
 		},
 		Title: func(c *ui.Context) {
-			ui.Dynamic(func() {
+			title := ui.NewMemoFunc(func() ContactView {
 				p.observe()
-				if ct, ok := p.selectedContact(); ok {
+				ct, _ := p.selectedContact()
+				return ContactView{Key: ct.Key, Name: ct.Name, Kind: ct.Kind, ID: ct.ID, Icon: ct.Icon, MemberAvatars: slices.Clone(ct.MemberAvatars)}
+			}, func(a, b ContactView) bool {
+				return a.Key == b.Key && a.Name == b.Name && a.Kind == b.Kind && a.ID == b.ID && a.Icon == b.Icon && slices.Equal(a.MemberAvatars, b.MemberAvatars)
+			})
+			ui.Dynamic(func() {
+				if ct := title.Get(); ct.Key != "" {
 					renderContactTitle(c, ct)
 				}
 			})
 		},
 		Header: func(c *ui.Context) {
-			ui.Dynamic(func() {
+			type owner struct {
+				key     convKey
+				mounted bool
+			}
+			ui.DynamicOn(func() owner {
 				p.observe()
-				contact, ok := p.selectedContact()
-				if !ok {
+				ct, _ := p.selectedContact()
+				key := convKey{ct.Node, ct.Key}
+				return owner{key, p.conversations[key].Header != nil}
+			}, func(o owner) {
+				if o.key.key == "" {
 					return
 				}
 				ui.Row().Key("bot-header").Style(style.Shrink(0), style.Align(style.Center), style.Gap(6)).Children(func() {
-					sctx := p.slotContext(contact)
-					for _, action := range p.cfg.headerActions {
-						action(c, sctx)
+					if len(p.cfg.headerActions) != 0 {
+						ui.Dynamic(func() {
+							ct, _ := p.selectedContact()
+							sctx := p.slotContext(ct)
+							for _, action := range p.cfg.headerActions {
+								action(c, sctx)
+							}
+						})
 					}
-					if conv, ok := p.conversations[convKey{node: contact.Node, key: contact.Key}]; ok && conv.Header != nil {
-						conv.Header(c, "")
+					if draw := p.conversations[o.key].Header; draw != nil {
+						draw(c, "")
 					}
 				})
 			})

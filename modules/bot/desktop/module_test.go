@@ -1151,3 +1151,42 @@ func TestContactInspectorUsesMountedSession(t *testing.T) {
 		t.Fatalf("draft leaked the previous session: %v", tt.Texts())
 	}
 }
+
+func TestContactHeaderKeepsPressWhenDisplayNameChanges(t *testing.T) {
+	p := newController(t.Context(), viewapi.Services{}, func() bool { return true }, defaultConfig(), nil)
+	defer p.close()
+	ct := ContactView{Node: protocol.NodeID{2}, Key: "role:a", Kind: "bot", ID: "a", Name: "Alpha"}
+	p.selectedKey = ct.Key
+	p.contactByKey = map[string]ContactView{ct.Key: ct}
+	mounts, clicks := 0, 0
+	p.conversations[convKey{ct.Node, ct.Key}] = viewapi.Conversation{Header: func(*ui.Context, string) {
+		mounts++
+		ui.Button("History").OnClick(func() { clicks++ })
+	}}
+	slots := p.slots()
+	tt := uitest.Fast(func(c *ui.Context) {
+		ui.Column().Children(func() { slots.Title(c); slots.Header(c) })
+	}, 420, 240, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	b, ok := tt.AccessByRole(ui.RoleButton, "History")
+	if !ok {
+		t.Fatal("missing header")
+	}
+	at := b.Bounds.Center()
+	tt.Press(at, 0)
+	for range 8 {
+		p.publish()
+		tt.Frame()
+	}
+	ct.Name = "Renamed"
+	p.contactByKey[ct.Key] = ct
+	p.publish()
+	tt.Frame()
+	tt.Release(at)
+	tt.Frame()
+	if mounts != 1 || clicks != 1 || !tt.HasText("Renamed") {
+		t.Fatalf("mounted %d, clicks %d, %v", mounts, clicks, tt.Texts())
+	}
+}

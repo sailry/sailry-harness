@@ -433,9 +433,12 @@ type WorkspaceSlots struct {
 	// Tabs follow the page title in the window strip.
 	// Conversations keep their title and actions with the messages.
 	ConversationHeader bool
-	Tabs               func(*ui.Context)
-	Title              func(*ui.Context)
-	Header             func(*ui.Context)
+	// A nonempty HeaderKey owns a reactive conversation title and actions
+	// until the module replaces the key. Unkeyed slots remain snapshots.
+	HeaderKey string
+	Tabs      func(*ui.Context)
+	Title     func(*ui.Context)
+	Header    func(*ui.Context)
 	// HideHeader lets a full-page draft use the entire content card.
 	HideHeader bool
 	// WideDetails lets the details or a scoped right panel (PanelScope) share

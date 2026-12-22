@@ -28,33 +28,75 @@ func (mounted *windowDockedConversation) header(c *ui.Context, heading string) {
 		var history dockedSessionHistory
 		version := ui.NewSignal(uint64(0))
 		key.runtime.App.OnSession(key.id, func() { version.Set(version.Peek() + 1) })
-		ui.Dynamic(func() { version.Get(); mounted.headerControls(c, heading, &history) })
+		current := ui.NewMemoFunc(func() dockedHeader {
+			version.Get()
+			if !mounted.available() {
+				return dockedHeader{}
+			}
+			h := dockedHeader{available: true, selected: mounted.session, readOnly: mounted.readOnlyHistory}
+			h.scope, h.overview = mounted.overview(c)
+			if mounted.spec.Session == (protocol.SessionID{}) {
+				h.target = mounted.target()
+				h.blocked = mounted.headerBlocked(h.target)
+				if mounted.spec.Identity != nil && (!mounted.spec.HideHistory || !mounted.spec.HideNewSession) {
+					h.identity = mounted.spec.Identity().Name
+				}
+			}
+			return h
+		}, sameDockedHeader)
+		ui.Dynamic(func() {
+			if h := current.Get(); h.available {
+				mounted.headerControls(c, heading, &history, h)
+			}
+		})
 	})
 }
 
-func (mounted *windowDockedConversation) headerControls(c *ui.Context, heading string, history *dockedSessionHistory) {
-	if !mounted.available() {
-		return
+// A history button and its open menu belong to the session, independently
+// of transcript deliveries. Its items observe the current history themselves.
+type dockedHeader struct {
+	available, blocked, readOnly bool
+	selected                     protocol.SessionID
+	scope, identity              string
+	target                       *viewmodel.Conversation
+	overview                     *composer.Overview
+}
+
+func sameDockedHeader(a, b dockedHeader) bool {
+	x, y := a.overview, b.overview
+	a.overview, b.overview = nil, nil
+	if a != b {
+		return false
 	}
+	if x == nil || y == nil {
+		return x == y
+	}
+	// Unkeyed modules supply a snapshot with opaque actions on every update.
+	return x.BodyKey != "" && x.BodyKey == y.BodyKey && x.Title == y.Title && x.Icon == y.Icon &&
+		x.Active == y.Active && x.Badge == y.Badge && x.Attention == y.Attention
+}
+
+func (mounted *windowDockedConversation) headerBlocked(target *viewmodel.Conversation) bool {
+	r := mounted.runtime
+	return !mounted.readOnlyHistory && (target == nil || !r.controller.Connected() || target.Running() || r.draftSubmitted(target))
+}
+
+func (mounted *windowDockedConversation) headerControls(c *ui.Context, heading string, history *dockedSessionHistory, h dockedHeader) {
 	if heading != "" {
 		ui.Text(heading).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 	}
 	r := mounted.runtime
-	overviewKey, overview := mounted.overview(c)
+	overviewKey, overview := h.scope, h.overview
 	if mounted.spec.Session != (protocol.SessionID{}) {
 		if overview != nil {
 			r.App.RenderOverviewButton(c, overviewKey, overview, shell.HeaderButton)
 		}
 		return
 	}
-	target := mounted.target()
-	selected, readOnly := mounted.session, mounted.readOnlyHistory
+	target, selected, readOnly := h.target, h.selected, h.readOnly
 	controls := ui.Row().Key("native-session-controls").Style(style.Gap(4), style.Align(style.Center), style.Shrink(0))
 	retired := false
 	ui.OnCleanup(func() { retired = true })
-	blocked := func() bool {
-		return !readOnly && (target == nil || !r.controller.Connected() || target.Running() || r.draftSubmitted(target))
-	}
 	controls.Children(func() {
 		hideNew := mounted.spec.HideNewSession
 		hideHistory := mounted.spec.HideHistory
@@ -62,12 +104,8 @@ func (mounted *windowDockedConversation) headerControls(c *ui.Context, heading s
 			if mounted.historyPreviews == nil {
 				mounted.historyPreviews = &dockedHistoryPreviewCache{}
 			}
-			var identityName string
-			if mounted.spec.Identity != nil {
-				identityName = mounted.spec.Identity().Name
-			}
-			dockedSessionControls(c, history, blocked(), selected == (protocol.SessionID{}), hideNew, hideHistory, selected, mounted.sessions, func(session *protocol.Session) {
-				if retired || mounted.closed || blocked() || mounted.target() != target || mounted.session != selected || mounted.readOnlyHistory != readOnly {
+			dockedSessionControls(c, history, h.blocked, selected == (protocol.SessionID{}), hideNew, hideHistory, selected, mounted.sessions, func(session *protocol.Session) {
+				if retired || mounted.closed || mounted.headerBlocked(target) || mounted.target() != target || mounted.session != selected || mounted.readOnlyHistory != readOnly {
 					return
 				}
 				if session == nil {
@@ -85,7 +123,7 @@ func (mounted *windowDockedConversation) headerControls(c *ui.Context, heading s
 					return
 				}
 				mounted.focusSession(session.ID)
-			}, dockedHistoryOptions{runtime: r, identityName: identityName, previews: mounted.historyPreviews})
+			}, dockedHistoryOptions{runtime: r, identityName: h.identity, previews: mounted.historyPreviews})
 		}
 		if overview != nil {
 			r.App.RenderOverviewButton(c, overviewKey, overview, shell.HeaderButton)

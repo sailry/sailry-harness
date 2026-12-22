@@ -492,6 +492,8 @@ func (a *App) mainHeader(c *ui.Context) {
 	// replacing the active pointer target in the header.
 	type actions struct {
 		standard, hidden, available, searching bool
+		page                                   Page
+		owner                                  string
 		node, id, shortcut                     string
 		host                                   PanelHost
 	}
@@ -500,6 +502,9 @@ func (a *App) mainHeader(c *ui.Context) {
 		slots := a.workspaceSlots()
 		if slots.HideHeader || (a.Page != ConversationPage && !slots.ConversationHeader) {
 			return actions{hidden: true}
+		}
+		if a.Page != ConversationPage && slots.HeaderKey != "" && slots.Close == nil && slots.Title != nil && slots.Header != nil {
+			return actions{page: a.Page, owner: slots.HeaderKey}
 		}
 		if !a.standsAlone() || slots.Title != nil || slots.Header != nil || slots.Close != nil {
 			return actions{}
@@ -525,7 +530,7 @@ func (a *App) mainHeader(c *ui.Context) {
 		if state.hidden {
 			return
 		}
-		if !state.standard {
+		if !state.standard && state.owner == "" {
 			a.Observe()
 		}
 		a.mainHeaderContent(c, state.standard)

@@ -396,3 +396,32 @@ func TestDockedOverviewSeparatesRetainedBodyOwners(t *testing.T) {
 		t.Fatal("snapshot-only modules must receive replacements")
 	}
 }
+
+func TestDockedHeaderOnlySharesReactiveOwners(t *testing.T) {
+	value := composer.Overview{BodyKey: "pane", Title: "Details", Badge: 1}
+	previous := dockedHeader{available: true, selected: protocol.SessionID{7}, overview: &value}
+	current := previous
+	copy := value
+	current.overview = &copy
+	if !sameDockedHeader(current, previous) {
+		t.Fatal("a fresh publication replaced identical controls")
+	}
+	for _, change := range []func(*dockedHeader){
+		func(h *dockedHeader) { h.blocked = true },
+		func(h *dockedHeader) { h.selected[0]++ },
+		func(h *dockedHeader) { h.overview.BodyKey = "another" },
+		func(h *dockedHeader) { h.overview.Badge++ },
+		func(h *dockedHeader) { h.overview.Attention = true },
+	} {
+		copy = value
+		next := current
+		change(&next)
+		if sameDockedHeader(next, previous) {
+			t.Fatalf("ignored new header %+v", next)
+		}
+	}
+	value.BodyKey = ""
+	if sameDockedHeader(previous, previous) {
+		t.Fatal("unkeyed snapshots lost their callbacks")
+	}
+}
