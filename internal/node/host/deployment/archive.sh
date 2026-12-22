@@ -61,6 +61,34 @@ source "$harness_root/internal/node/telemetry/build-flags.sh"
 telemetry_build_flags "$revision"
 go build -trimpath -ldflags "$flags" -o "$stage/host/sailry-host" "$command"
 
+# The Host uses go build, so MyGo does not stage plugin libraries for it.
+# Use the product's resolved plugin pin only when its Host links a terminal.
+# Offline hosts must be able to open their first terminal with an empty cache.
+terminal_plugin=$(go list -deps -f '{{if eq .ImportPath "github.com/egoist/mygo/plugins/terminal"}}{{.Dir}}{{end}}' "$command")
+if test -n "$terminal_plugin"; then
+  python3 - "$terminal_plugin/mygo-plugin.json" "$platform" "$stage/host" <<'PY'
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+manifest, platform, directory = sys.argv[1:]
+libraries = json.loads(Path(manifest).read_text())["libraries"]
+library, = (lib for lib in libraries if lib["name"] == "libghostty-vt")
+asset = library["files"][platform.replace("/", "-")]
+name = {"linux": "libghostty-vt.so", "darwin": "libghostty-vt.dylib"}[platform.split("/")[0]]
+if asset["name"] != name:
+    raise SystemExit("Unexpected libghostty-vt filename for " + platform)
+path = Path(directory) / name
+subprocess.run(["curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https",
+                "--retry", "3", "--output", str(path), "--", asset["url"]], check=True)
+if hashlib.sha256(path.read_bytes()).hexdigest() != asset["sha256"]:
+    path.unlink()
+    raise SystemExit("libghostty-vt checksum mismatch for " + platform)
+PY
+fi
+
 # macOS: only Sailry's own code is signed. The pinned runtimes keep the bytes
 # their locks record, which the Host verifies outside an application bundle.
 if test "$(uname -s)" = Darwin; then

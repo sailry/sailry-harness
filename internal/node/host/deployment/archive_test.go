@@ -65,6 +65,42 @@ func copyTree(src, dst string) error {
 	})
 }
 
+func TestHostArchiveStagesOnlyLinkedTerminalRuntime(t *testing.T) {
+	t.Parallel()
+	directory, stage, env := hostArchiveFixture(t, "", "0.1.0")
+	const name = "libghostty-vt.so"
+	library := filepath.Join(stage, "host", name)
+	if _, err := os.Stat(library); !os.IsNotExist(err) {
+		t.Fatalf("unexpected runtime in host without terminal: %v", err)
+	}
+	const release = "egoist/mygo/releases/download/libghostty-vt-fixture/libghostty-vt-linux-amd64.so"
+	pinned := []byte("linux amd64 terminal runtime")
+	manifest := fmt.Appendf(nil, `{"libraries":[{"name":"libghostty-vt","files":{"linux-amd64":{"name":%q,"sha256":"%x","url":"https://github.com/%s"}}}]}`, name, sha256.Sum256(pinned), release)
+	writeInstallerFixture(t, filepath.Join(directory, "terminal", "mygo-plugin.json"), manifest)
+	asset := filepath.Join(directory, release)
+	writeInstallerFixture(t, asset, pinned)
+	script, err := filepath.Abs("archive.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run := func() ([]byte, error) {
+		cmd := exec.CommandContext(t.Context(), "/bin/bash", script)
+		cmd.Dir, cmd.Env = filepath.Join(directory, "product"), env
+		return cmd.CombinedOutput()
+	}
+	if output, err := run(); err != nil {
+		t.Fatalf("archive with terminal: %v\n%s", err, output)
+	}
+	if got := readInstallerFixture(t, library); string(got) != string(pinned) {
+		t.Fatalf("packaged terminal runtime = %q", got)
+	}
+	readInstallerFixture(t, filepath.Join(stage, "host", "licenses", "source-notices", "ghostty-MIT.txt"))
+	writeInstallerFixture(t, asset, []byte("changed download"))
+	if output, err := run(); err == nil || !strings.Contains(string(output), "libghostty-vt checksum mismatch") {
+		t.Fatalf("corrupt terminal runtime: %v\n%s", err, output)
+	}
+}
+
 func TestPublishedInstallerDefaultVersion(t *testing.T) {
 	t.Parallel()
 	const builtVersion = "4.5.6-rc.1"

@@ -111,6 +111,9 @@ mkdir -p "$task_output/source-notices"
 cp "$task_root/internal/node/providers/data/LICENSE.models.dev" "$task_output/source-notices/"
 cp "$task_root"/native/agent-desktop{.lock.json,-LICENSE} "$task_root/native/python-runtime.lock.json" "$task_output/source-notices/"
 task_native=$(dirname "$task_output")
+if compgen -G "$task_native/libghostty-vt.*" >/dev/null; then
+  cp "$task_root"/third_party_licenses/ghostty-{MIT.txt,terminal.md} "$task_output/source-notices/"
+fi
 if test -f "$task_native/llama-runtime.json"; then
   cp "$task_root/native/llama-LICENSE" "$task_root/internal/localmodels/decision/llama-runtime.lock.json" "$task_output/source-notices/"
 fi

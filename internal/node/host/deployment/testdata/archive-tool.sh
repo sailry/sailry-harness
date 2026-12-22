@@ -24,7 +24,11 @@ case "${0##*/}" in
         while test "$1" != -o; do shift; done
         cp "$SAILRY_INSTALL_FIXTURE/built-host" "$2"
         ;;
-      list) ;;
+      list)
+        if [[ "$*" == *github.com/egoist/mygo/plugins/terminal* ]] && test -d "$SAILRY_INSTALL_FIXTURE/terminal"; then
+          printf '%s\n' "$SAILRY_INSTALL_FIXTURE/terminal"
+        fi
+        ;;
       *) exit 1 ;;
     esac
     ;;
@@ -52,7 +56,7 @@ case "${0##*/}" in
           : > "$SAILRY_INSTALL_FIXTURE/release-stream-complete"
         fi
         ;;
-      https://github.com/*/*/releases/download/v*)
+      https://github.com/*/*/releases/download/v*|https://github.com/egoist/mygo/releases/download/libghostty-vt-*)
         test -n "$destination"
         cp "$SAILRY_INSTALL_FIXTURE/${url#https://github.com/}" "$destination"
         ;;
