@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/style"
-	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -40,15 +39,14 @@ type contextMeterCache struct {
 	peerKey     uint64
 	comp        *composer.State
 	stats       *conversation.ContextStats
-	indicator   func(*ui.Context)
 }
 
 // projectContextMeter gives a session's composer its context meter. A draft
 // has no session and no meter.
 func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer.State, config protocol.SessionConfig) {
-	comp.Indicator = nil
 	session, exists := r.session(cv.ID)
 	if !exists {
+		comp.SetContextMeter(nil)
 		if catalog := r.composerCatalogs[cv.ID]; catalog != nil {
 			catalog.meter = contextMeterCache{}
 		}
@@ -56,6 +54,7 @@ func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer
 	}
 	history, loaded := r.conversationState(session.ID)
 	if !loaded {
+		comp.SetContextMeter(nil)
 		if catalog := r.composerCatalogs[cv.ID]; catalog != nil {
 			catalog.meter = contextMeterCache{}
 		}
@@ -83,16 +82,12 @@ func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer
 	catalog := r.composerCatalog(cv.ID)
 	cache := &catalog.meter
 	hasChildren, peerKey := r.contextPeersCacheKey(session)
-	if cache.valid && cache.model == config.Model && cache.limit == limit && cache.compacting == compacting && cache.revision == revision && cache.comp == comp && cache.hasChildren == hasChildren && (!hasChildren || cache.peerKey == peerKey) {
-		if cache.statistics == statistics {
-			comp.Indicator = cache.indicator
-			return
-		}
-		if sameComposerStatistics(cache.statistics, statistics) {
-			cache.statistics = statistics
-			comp.Indicator = cache.indicator
-			return
-		}
+	// The page revision is a navigation target, not a meter reading.
+	// Keep the projection and its peer switcher on transcript-only changes.
+	if cache.valid && cache.model == config.Model && cache.limit == limit && cache.compacting == compacting && cache.comp == comp && cache.hasChildren == hasChildren && (!hasChildren || cache.peerKey == peerKey) && sameComposerStatistics(cache.statistics, statistics) {
+		cache.revision, cache.statistics = revision, statistics
+		comp.SetContextMeter(cache.stats)
+		return
 	}
 	stats := contextStats(statistics, config.Model, limit, compacting)
 	if hasChildren {
@@ -102,12 +97,12 @@ func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer
 		sessionID := cv.ID
 		target := *statistics.LastCompaction
 		stats.LastCompaction.Reveal = func() {
-			comp.Meter.Open = false
+			comp.Meter.ClosePopover()
 			if r.App.Messages.Reveal == nil {
 				return
 			}
 			r.App.Messages.Reveal(sessionID, conversation.Match{
-				Turn: -1, Target: target.Turn.String(), TurnSequence: target.TurnSequence, Entry: target.ID, Revision: revision,
+				Turn: -1, Target: target.Turn.String(), TurnSequence: target.TurnSequence, Entry: target.ID, Revision: cache.revision,
 			}, func(index int, found bool) {
 				if found {
 					r.App.Messages.List(sessionID).ScrollTo(index, style.Center)
@@ -115,7 +110,6 @@ func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer
 			})
 		}
 	}
-	indicator := func(c *ui.Context) { conversation.ContextMeter(c, &comp.Meter, stats) }
 	*cache = contextMeterCache{
 		valid:       true,
 		statistics:  statistics,
@@ -127,9 +121,8 @@ func (r *Runtime) projectContextMeter(cv *viewmodel.Conversation, comp *composer
 		peerKey:     peerKey,
 		comp:        comp,
 		stats:       stats,
-		indicator:   indicator,
 	}
-	comp.Indicator = indicator
+	comp.SetContextMeter(stats)
 }
 
 func (r *Runtime) modelWindowLimit(providerID protocol.ProviderID, modelID string) uint32 {

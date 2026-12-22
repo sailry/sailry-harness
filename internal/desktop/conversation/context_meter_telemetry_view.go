@@ -13,36 +13,42 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-func renderComposerTelemetryStrip(c *ui.Context, s *ContextMeterState, d *ContextStats) {
-	var metrics MetricSet
-	if s.Metrics != nil {
-		metrics = s.Metrics(c)
+func renderComposerTelemetryStrip(c *ui.Context, s *ContextMeterState, source meterSource) {
+	type quota struct {
+		chip  quotaChipChoice
+		shown bool
 	}
-	quotaMetrics := collectQuotaMetrics(metrics.Lead)
-	quotaChip, hasQuota := pickPrimaryQuotaChip(quotaMetrics)
-	chipSpeed := d.RecentSpeed
-	if chipSpeed == nil {
-		chipSpeed = d.Speed
-	}
-	hasTPS := !s.Compact && chipSpeed != nil && *chipSpeed > 0
-	hasTurns := !s.Compact && d.Turns != nil && *d.Turns > 0
-
-	if !hasQuota && !hasTPS && !hasTurns {
-		renderContextRingChip(c, s, d)
-		return
-	}
+	primary := ui.NewMemo(func() quota {
+		chip, shown := pickPrimaryQuotaChip(collectQuotaMetrics(source.metrics.Get().Lead))
+		return quota{chip, shown}
+	})
 	ui.Row().Key("telemetry-strip").Style(style.Gap(2), style.Align(style.Center), style.Shrink(0)).Children(func() {
-		if hasQuota {
-			renderQuotaChip(c, s, quotaChip, quotaMetrics)
+		ui.Dynamic(func() {
+			if q := primary.Get(); q.shown {
+				renderQuotaChip(c, s, q.chip, source)
+			}
+		})
+		if !s.Compact {
+			speed := ui.NewMemo(func() float64 {
+				d := source.stats.Get()
+				if d.RecentSpeed != nil {
+					return *d.RecentSpeed
+				}
+				if d.Speed != nil {
+					return *d.Speed
+				}
+				return 0
+			})
+			ui.Show(func() bool { return speed.Get() > 0 }, func() { renderTPSChip(c, s, source, speed.Get) })
+			turns := ui.NewMemo(func() uint64 {
+				if n := source.stats.Get().Turns; n != nil {
+					return *n
+				}
+				return 0
+			})
+			ui.Show(func() bool { return turns.Get() > 0 }, func() { renderTurnsChip(c, s, source, turns.Get) })
 		}
-		if hasTPS {
-			renderTPSChip(c, s, d, *chipSpeed)
-		}
-		if hasTurns {
-			renderTurnsChip(c, s, d)
-		}
-		// Context ring stays pinned at the far right for effortless hover inspection.
-		renderContextRingChip(c, s, d)
+		renderContextRingChip(c, s, source)
 	})
 }
 
@@ -73,8 +79,13 @@ func meterPopover(c *ui.Context, s *ContextMeterState, anchor ui.Element, id str
 			selectChip("")
 		}
 	})
-	hover := style.Background(theme.Of(c).Hover)
-	anchor.HasPopup(ui.PopupDialog).Style(style.Hover(hover), style.When(open.Get, hover)).OnClick(func() {
+	anchor.HasPopup(ui.PopupDialog).Style(style.Dynamic(func() style.Attr {
+		hover := style.Background(theme.Of(c).Hover)
+		if open.Get() {
+			return hover
+		}
+		return style.Hover(hover)
+	})).OnClick(func() {
 		if active.Peek() == id {
 			selectChip("")
 		} else {
@@ -110,7 +121,7 @@ func meterPeerBody(c *ui.Context, s *ContextMeterState, d *ContextStats, panel u
 	})
 }
 
-func renderQuotaChip(c *ui.Context, s *ContextMeterState, chip quotaChipChoice, metrics []Metric) {
+func renderQuotaChip(c *ui.Context, s *ContextMeterState, chip quotaChipChoice, source meterSource) {
 	p := theme.Of(c)
 	pctText := chip.balance
 	label := chip.Provider
@@ -151,6 +162,7 @@ func renderQuotaChip(c *ui.Context, s *ContextMeterState, chip quotaChipChoice, 
 		})
 	})
 	meterPopover(c, s, b, popoverQuota, func(panel ui.Element) {
+		metrics := collectQuotaMetrics(source.metrics.Get().Lead)
 		panel.Style(style.Width(quotaPopoverWidth(metrics)))
 		ui.ScrollView().Key("quota-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.Padding(14, 16)).Children(func() { renderQuotaPopoverBody(c, metrics) })
 	})
@@ -298,19 +310,18 @@ func renderQuotaPopoverBody(c *ui.Context, metrics []Metric) {
 	})
 }
 
-func renderTPSChip(c *ui.Context, s *ContextMeterState, d *ContextStats, chipSpeed float64) {
-	p := theme.Of(c)
-	unit := i18n.T(c, "meter_speed_unit")
-	text := fmt.Sprintf("%.0f %s", chipSpeed, unit)
-	b := ui.ButtonBase().Key("tps-chip").Label(contextTPSLabel+" "+text).Style(style.Height(24), style.PaddingX(7),
+func renderTPSChip(c *ui.Context, s *ContextMeterState, source meterSource, chipSpeed func() float64) {
+	ink := func() style.Color { return theme.Of(c).MutedForeground }
+	text := ui.NewMemo(func() string { return fmt.Sprintf("%.0f %s", chipSpeed(), i18n.T(c, "meter_speed_unit")) })
+	b := ui.ButtonBase().Key("tps-chip").Label(func() string { return contextTPSLabel + " " + text.Get() }).Style(style.Height(24), style.PaddingX(7),
 		style.Gap(4), style.Radius(12), style.Shrink(0), style.Align(style.Center), style.Cursor(style.CursorPointer))
 	b.Children(func() {
-		ui.Icon(icons.Gauge).Key("ico").Style(style.FontSize(14), style.TextColor(p.MutedForeground), style.Shrink(0))
-		ui.Text(text).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(p.MutedForeground))
+		ui.Icon(icons.Gauge).Key("ico").Style(style.FontSize(14), style.TextColor(ink), style.Shrink(0))
+		ui.Text(text.Get).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(ink))
 	})
 	meterPopover(c, s, b, popoverTPS, func(panel ui.Element) {
 		panel.Style(style.Width(300))
-		meterPeerBody(c, s, d, panel, func(stats *ContextStats) {
+		meterPeerBody(c, s, source.stats.Get(), panel, func(stats *ContextStats) {
 			ui.ScrollView().Key("tps-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() { renderTPSPopoverBody(c, stats) })
 		})
 	})
@@ -365,20 +376,20 @@ func renderTelemetryTileRow(c *ui.Context, key string, pair [2][2]string) {
 	})
 }
 
-func renderTurnsChip(c *ui.Context, s *ContextMeterState, d *ContextStats) {
-	p := theme.Of(c)
-	turnsCount := fmt.Sprintf("%d", *d.Turns)
-	turnsLabel := fmt.Sprintf("%d %s", *d.Turns, i18n.T(c, "composer_turns"))
-	b := ui.ButtonBase().Key("turns-chip").Label(turnsLabel).Style(style.Height(24), style.PaddingX(7),
+func renderTurnsChip(c *ui.Context, s *ContextMeterState, source meterSource, turns func() uint64) {
+	ink := func() style.Color { return theme.Of(c).MutedForeground }
+	turnsCount := func() string { return fmt.Sprint(turns()) }
+	turnsLabel := ui.NewMemo(func() string { return fmt.Sprintf("%d %s", turns(), i18n.T(c, "composer_turns")) })
+	b := ui.ButtonBase().Key("turns-chip").Label(turnsLabel.Get).Style(style.Height(24), style.PaddingX(7),
 		style.Gap(4), style.Radius(12), style.Shrink(0), style.Align(style.Center), style.Cursor(style.CursorPointer))
-	kit.Tooltip(c, b, turnsLabel)
+	ui.Dynamic(func() { kit.Tooltip(c, b, turnsLabel.Get()) })
 	b.Children(func() {
-		ui.Icon(icons.MessagesSquare).Key("ico").Style(style.FontSize(14), style.TextColor(p.MutedForeground), style.Shrink(0))
-		ui.Text(turnsCount).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(p.MutedForeground))
+		ui.Icon(icons.MessagesSquare).Key("ico").Style(style.FontSize(14), style.TextColor(ink), style.Shrink(0))
+		ui.Text(turnsCount).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(ink))
 	})
 	meterPopover(c, s, b, popoverTurns, func(panel ui.Element) {
 		panel.Style(style.Width(300))
-		meterPeerBody(c, s, d, panel, func(stats *ContextStats) {
+		meterPeerBody(c, s, source.stats.Get(), panel, func(stats *ContextStats) {
 			ui.ScrollView().Key("turns-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() { renderTurnsPopoverBody(c, stats) })
 		})
 	})

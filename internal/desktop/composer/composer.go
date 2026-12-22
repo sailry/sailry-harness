@@ -93,7 +93,8 @@ type State struct {
 	// Indicator builds the context meter left of the model chip
 	// (conversation ContextMeter), nil for none: a draft has no session.
 	// Packages' rings are Context.Indicators.
-	Indicator func(c *ui.Context)
+	Indicator  func(c *ui.Context)
+	meterStats *conversation.ContextStats
 	// Meter is the context meter's popover state.
 	Meter conversation.ContextMeterState
 
@@ -981,15 +982,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 					}
 				})
 				s.indicators(c, ctx, false)
-				ui.Dynamic(func() {
-					observe()
-					if ctx.Docked && !ctx.HideModelPicker && s.Indicator != nil && s.Meter.SimpleFooter != nil {
-						s.Meter.Metrics = s.Metrics
-						s.Meter.Compact = true
-						s.Meter.Simple = true
-						s.Indicator(c)
-					}
-				})
+				s.mountMeter(c, true, true, func() bool { return ctx.Docked && !ctx.HideModelPicker && s.Meter.SimpleFooter != nil })
 				type modelSlot struct{ custom, hidden bool }
 				ui.DynamicOn(func() modelSlot {
 					observe()
@@ -1044,14 +1037,9 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 				if l.profile {
 					s.mountProfileMenu(c, ctx)
 				}
+				s.mountMeter(c, true, true, func() bool { return ctx.Docked && ctx.HideModelPicker })
 				ui.Dynamic(func() {
 					observe()
-					if ctx.Docked && ctx.HideModelPicker && s.Indicator != nil {
-						s.Meter.Metrics = s.Metrics
-						s.Meter.Compact = true
-						s.Meter.Simple = true
-						s.Indicator(c)
-					}
 					s.endControls(c, ctx, actions)
 				})
 				s.sendButton(c, ctx, submit, func() { actions.Stop() })
@@ -1136,6 +1124,69 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 	})
 }
 
+// SetContextMeter publishes the immutable session projection. A new
+// projection can arrive on a feed-only update while the toolbar stays put.
+func (s *State) SetContextMeter(stats *conversation.ContextStats) {
+	s.meterStats = stats
+	if stats == nil {
+		s.Indicator = nil
+		return
+	}
+	s.Indicator = s.contextMeter
+}
+
+func (s *State) contextMeter(c *ui.Context) {
+	conversation.BindContextMeter(c, &s.Meter, func() *conversation.ContextStats {
+		s.observe(ActivityPart)
+		s.observe(LocationPart)
+		if s.Meter.Simple {
+			s.observe(ToolbarPart)
+		}
+		return s.meterStats
+	})
+}
+
+// Placement controls the lifetime of the buttons, separately from their
+// statistics, quota contributions and any open popover.
+func (s *State) mountMeter(c *ui.Context, simple, compact bool, here func() bool) {
+	part := LocationPart
+	if simple {
+		part = ToolbarPart
+	}
+	type placement struct{ visible, builtin, footer bool }
+	ui.DynamicOn(func() placement {
+		s.observe(part)
+		s.observe(ActivityPart)
+		if s.Indicator == nil || !here() {
+			return placement{}
+		}
+		return placement{true, s.meterStats != nil, simple && s.Meter.SimpleFooter != nil}
+	}, func(slot placement) {
+		if !slot.visible {
+			return
+		}
+		s.Meter.Compact, s.Meter.Simple = compact, simple
+		if !slot.builtin {
+			ui.Dynamic(func() {
+				s.observe(part)
+				s.Meter.Metrics = s.Metrics
+				if s.Indicator != nil {
+					s.Indicator(c)
+				}
+			})
+			return
+		}
+		s.Meter.Metrics = func(view *ui.Context) conversation.MetricSet {
+			s.observe(part)
+			if s.Metrics != nil {
+				return s.Metrics(view)
+			}
+			return conversation.MetricSet{}
+		}
+		s.Indicator(c)
+	})
+}
+
 // contextBar is under the surface, inset to its controls: the project and
 // the worktree, then the context meter at its end. Wide, both wrap; compact, they stay on one line and the usage is one button;
 // below the icon width the execution location moves to settings. A docked
@@ -1182,15 +1233,7 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 			// The telemetry strip (quota, TPS, turns, and context ring pinned at
 			// the far right) renders for standard and docked Bot/Squad chats, unless
 			// the docked toolbar already rendered the compact simple ring.
-			ui.Dynamic(func() {
-				s.observe(LocationPart)
-				if s.Indicator != nil && !(l.docked && (ctx.HideModelPicker || s.Meter.SimpleFooter != nil)) {
-					s.Meter.Metrics = s.Metrics
-					s.Meter.Compact = compact || narrow
-					s.Meter.Simple = false
-					s.Indicator(c)
-				}
-			})
+			s.mountMeter(c, false, compact || narrow, func() bool { return !l.docked || !ctx.HideModelPicker && s.Meter.SimpleFooter == nil })
 		})
 	})
 }

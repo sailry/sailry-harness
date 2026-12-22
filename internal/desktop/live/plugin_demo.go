@@ -76,11 +76,11 @@ func (r *Runtime) demoConversation(_ *ui.Context, cv *viewmodel.Conversation, co
 		stats := contextStats(recorded, comp.Model, 0, false)
 		if record := recorded.LastCompaction; record != nil && stats.LastCompaction != nil {
 			stats.LastCompaction.Reveal = func() {
-				comp.Meter.Open = false
+				comp.Meter.ClosePopover()
 				root.revealDemoTurn(cv.ID, record.Turn)
 			}
 		}
-		comp.Indicator = func(c *ui.Context) { conversation.ContextMeter(c, &comp.Meter, stats) }
+		comp.SetContextMeter(stats)
 	}
 }
 

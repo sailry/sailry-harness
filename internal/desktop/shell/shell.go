@@ -1067,11 +1067,11 @@ func (a *App) projectSession(c *ui.Context, cv *preview.Conversation, comp *comp
 	}
 	// A sample conversation's context meter reads its own usage; the
 	// controller's hook gives a live session's (and the demo's) theirs.
-	comp.Indicator = nil
+	comp.SetContextMeter(nil)
 	var stats *conversation.ContextStats
 	if a.sampled() {
 		stats = conversation.UsageContext(cv.Session.Usage, comp.Chosen(a.Data.Models).Name)
-		comp.Indicator = func(c *ui.Context) { conversation.ContextMeter(c, &comp.Meter, stats) }
+		comp.SetContextMeter(stats)
 	}
 	var act ConversationActions = &actions{a: a, c: c, cv: cv, comp: comp}
 	if a.sampled() {

@@ -2,6 +2,8 @@ package conversation
 
 import (
 	"fmt"
+	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -25,53 +27,118 @@ func ContextMeter(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 	if d == nil {
 		return
 	}
+	BindContextMeter(c, s, func() *ContextStats { return d })
+}
+
+// ClosePopover dismisses a retained meter after a navigation action.
+func (s *ContextMeterState) ClosePopover() {
+	s.Open, s.ActivePopover = false, ""
+	if s.active != nil {
+		s.active.Set("")
+	}
+}
+
+type meterSource struct {
+	stats   *ui.Memo[*ContextStats]
+	metrics *ui.Memo[MetricSet]
+}
+
+// BindContextMeter retains the strip and its active popup across immutable
+// session snapshots. Preview projections are fresh copies; live projections
+// reuse their pointer on transcript-only updates. Share one metrics read
+// between the closed strip and the open summary.
+func BindContextMeter(c *ui.Context, s *ContextMeterState, read func() *ContextStats) {
 	if s.Open {
 		s.ActivePopover = popoverContext
 	} else if s.ActivePopover == popoverContext {
 		s.ActivePopover = ""
 	}
 	s.active = ui.NewSignal(s.ActivePopover)
-	ui.Dynamic(func() {
-		if s.Simple {
-			renderSimpleContextMeter(c, s, d)
-			return
+	source := meterSource{}
+	source.stats = ui.NewMemoFunc(func() *ContextStats {
+		if d := read(); d != nil {
+			return d
 		}
-		renderComposerTelemetryStrip(c, s, d)
-	})
+		return &ContextStats{}
+	}, func(a, b *ContextStats) bool { return a == b || reflect.DeepEqual(a, b) })
+	source.metrics = ui.NewMemoFunc(func() MetricSet {
+		source.stats.Get()
+		if s.Metrics != nil {
+			return s.Metrics(c)
+		}
+		return MetricSet{}
+	}, sameMeterFigures)
+	if s.Simple {
+		renderSimpleContextMeter(c, s, source)
+		return
+	}
+	renderComposerTelemetryStrip(c, s, source)
 }
 
-func renderSimpleContextMeter(c *ui.Context, s *ContextMeterState, d *ContextStats) {
-	key, tone := d.State()
-	if tone == kit.Info {
-		tone = kit.Neutral
+// The meter draws values, icons and quota rows, never the extension's
+// interactive panel. Fresh callback closures must not invalidate the strip.
+func sameMeterFigures(a, b MetricSet) bool {
+	equal := func(a, b Metric) bool {
+		return a.ID == b.ID && a.Label == b.Label && a.Subtitle == b.Subtitle && a.Model == b.Model && a.Primary == b.Primary && a.Icon == b.Icon && a.Value == b.Value && slices.Equal(a.Rows, b.Rows)
 	}
-	pct := d.percent()
-	hint := i18n.T(c, "meter_title") + " · " + i18n.T(c, key)
-	if pct >= 0 && !d.Compacting {
-		hint = i18n.T(c, "meter_title") + " · " + strings.ReplaceAll(i18n.T(c, "meter_used_percent"), "%{value}", percentLabel(pct))
+	return slices.EqualFunc(a.Lead, b.Lead, equal) && slices.EqualFunc(a.Groups, b.Groups, func(x, y []Metric) bool { return slices.EqualFunc(x, y, equal) })
+}
+
+func (source meterSource) ring(c *ui.Context, simple, footer bool) ui.Element {
+	type reading struct {
+		key        string
+		tone       kit.Tone
+		percent    float64
+		compacting bool
 	}
-	if s.SimpleFooter != nil {
-		hint = i18n.T(c, "meter_title")
-	}
-	b := ui.ButtonBase().Key("context-meter").Label(hint).Style(style.Size(32), style.Radius(16), style.Shrink(0),
-		style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer))
-	kit.Tooltip(c, b, hint)
-	b.Children(func() {
-		kit.Ring(c, max(pct, 0), d.Compacting, tone, "")
+	value := ui.NewMemo(func() reading {
+		d := source.stats.Get()
+		key, tone := d.State()
+		if tone == kit.Info {
+			tone = kit.Neutral
+		}
+		return reading{key, tone, d.percent(), d.Compacting}
 	})
-	var quotaMetrics []Metric
-	if s.Metrics != nil {
-		quotaMetrics = collectQuotaMetrics(s.Metrics(c).Lead)
-	}
-	width := float32(320)
-	if s.SimpleFooter != nil {
-		width = 280
-	} else if len(quotaMetrics) > 0 {
-		width = max(width, quotaPopoverWidth(quotaMetrics))
-	}
+	label := ui.NewMemo(func() string {
+		title := i18n.T(c, "meter_title")
+		if footer {
+			return title
+		}
+		v := value.Get()
+		if simple && v.percent >= 0 && !v.compacting {
+			return title + " · " + strings.ReplaceAll(i18n.T(c, "meter_used_percent"), "%{value}", percentLabel(v.percent))
+		}
+		return title + " · " + i18n.T(c, v.key)
+	})
+	b := ui.ButtonBase().Key("context-meter").Label(label.Get).Style(style.Shrink(0), style.Align(style.Center), style.Cursor(style.CursorPointer))
+	ui.Dynamic(func() { kit.Tooltip(c, b, label.Get()) })
+	b.Children(func() {
+		ui.Dynamic(func() {
+			v := value.Get()
+			kit.Ring(c, max(v.percent, 0), v.compacting, v.tone, "")
+			if !simple && v.percent >= 0 {
+				ui.Text(percentLabel(v.percent)).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true), style.TextColor(theme.Of(c).MutedForeground))
+			}
+		})
+	})
+	return b
+}
+
+func renderSimpleContextMeter(c *ui.Context, s *ContextMeterState, source meterSource) {
+	b := source.ring(c, true, s.SimpleFooter != nil).Style(style.Size(32), style.Radius(16), style.Justify(style.Center))
 	meterPopover(c, s, b, popoverContext, func(panel ui.Element) {
+		width := float32(320)
+		var quotaMetrics []Metric
+		if s.SimpleFooter != nil {
+			width = 280
+		} else {
+			quotaMetrics = collectQuotaMetrics(source.metrics.Get().Lead)
+			if len(quotaMetrics) > 0 {
+				width = max(width, quotaPopoverWidth(quotaMetrics))
+			}
+		}
 		panel.Style(style.Width(width))
-		meterPeerBody(c, s, d, panel, func(viewStats *ContextStats) {
+		meterPeerBody(c, s, source.stats.Get(), panel, func(viewStats *ContextStats) {
 			ui.ScrollView().Key("simple-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.Padding(14, 16)).Children(func() { renderSimpleContextBody(c, viewStats, quotaMetrics, s.SimpleFooter) })
 		})
 	})
@@ -161,23 +228,8 @@ func renderSimpleContextBody(c *ui.Context, d *ContextStats, quotaMetrics []Metr
 	})
 }
 
-func renderContextRingChip(c *ui.Context, s *ContextMeterState, d *ContextStats) {
-	key, tone := d.State()
-	if tone == kit.Info {
-		tone = kit.Neutral
-	}
-	hint := i18n.T(c, "meter_title") + " · " + i18n.T(c, key)
-	percent := max(d.percent(), 0)
-	b := ui.ButtonBase().Key("context-meter").Label(hint).Style(style.Height(24), style.PaddingX(8),
-		style.Gap(6), style.Radius(12), style.Shrink(0), style.Align(style.Center), style.Cursor(style.CursorPointer))
-	kit.Tooltip(c, b, hint)
-	b.Children(func() {
-		kit.Ring(c, percent, d.Compacting, tone, "")
-		if d.percent() >= 0 {
-			ui.Text(percentLabel(d.percent())).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"),
-				style.SingleLine(true), style.TextColor(theme.Of(c).MutedForeground))
-		}
-	})
+func renderContextRingChip(c *ui.Context, s *ContextMeterState, source meterSource) {
+	b := source.ring(c, false, false).Style(style.Height(24), style.PaddingX(8), style.Gap(6), style.Radius(12))
 	meterPopover(c, s, b, popoverContext, func(panel ui.Element) {
 		expanded := ui.NewSignal(s.Expanded)
 		panel.Style(style.Width(func() float32 {
@@ -186,13 +238,15 @@ func renderContextRingChip(c *ui.Context, s *ContextMeterState, d *ContextStats)
 			}
 			return 320
 		}))
-		meterPeerBody(c, s, d, panel, func(viewStats *ContextStats) {
-			ui.Dynamic(func() {
-				if expanded.Get() {
-					contextFull(c, s, viewStats)
-					return
-				}
-				ui.ScrollView().Key("summary-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() { contextSummary(c, s, viewStats) })
+		ui.Dynamic(func() {
+			meterPeerBody(c, s, source.stats.Get(), panel, func(viewStats *ContextStats) {
+				ui.Dynamic(func() {
+					if expanded.Get() {
+						contextFull(c, s, viewStats)
+						return
+					}
+					ui.ScrollView().Key("summary-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() { contextSummary(c, source, viewStats) })
+				})
 			})
 		})
 		contextToggle(c, s, expanded)
@@ -202,7 +256,7 @@ func renderContextRingChip(c *ui.Context, s *ContextMeterState, d *ContextStats)
 // contextSummary is the meter's card: the window's share used over its bar
 // with the compaction line and the cache's hit rate, the session's pace in
 // four tiles, then the usage figures (ContextMeterState.Metrics).
-func contextSummary(c *ui.Context, s *ContextMeterState, d *ContextStats) {
+func contextSummary(c *ui.Context, source meterSource, d *ContextStats) {
 	p := theme.Of(c)
 	key, _ := d.State()
 	percent := d.percent()
@@ -233,9 +287,7 @@ func contextSummary(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 			}
 		})
 		contextPace(c, d)
-		if s.Metrics != nil {
-			meterFigures(c, s.Metrics(c))
-		}
+		ui.Dynamic(func() { meterFigures(c, source.metrics.Get()) })
 	})
 }
 

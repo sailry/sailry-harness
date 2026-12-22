@@ -10,7 +10,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
-	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -169,20 +169,17 @@ func TestContextMeterFollowsConversationUpdates(t *testing.T) {
 			theme.Apply(c, "", theme.Dark)
 			cv := r.App.Data.Find(id.String())
 			comp := r.App.Composer(cv.ID)
-			stats := ui.NewSignal[*conversation.ContextStats](nil)
+			available := ui.NewSignal(false)
 			r.App.BindSession(cv.ID, func() {
 				r.beginConversationFrame()
 				r.conversation(c, cv, comp)
-				stats.Set(r.composerCatalog(cv.ID).meter.stats)
+				comp.Refresh(composer.ActivityPart)
+				available.Set(comp.Indicator != nil)
 				r.finishFrame()
 				r.finishConversationFrame()
 			})
 			ui.Column().Style(style.Size(style.Fill), style.Justify(style.End), style.Align(style.End), style.Padding(24)).Children(func() {
-				ui.DynamicOn(stats.Get, func(*conversation.ContextStats) {
-					if comp.Indicator != nil {
-						comp.Indicator(c)
-					}
-				})
+				ui.Show(available, func() { comp.Indicator(c) })
 			})
 		}, 640, 400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 		defer tester.Close()
