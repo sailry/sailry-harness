@@ -13,12 +13,36 @@ import (
 )
 
 // contextFull is every section in a scroll above Show less.
-func contextFull(c *ui.Context, s *ContextMeterState, d *ContextStats) {
+func contextFull(c *ui.Context, s *ContextMeterState, read meterRead) {
 	ui.ScrollView().Key("sections").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(18)).Children(func() {
-		contextOccupancy(c, s, d)
-		contextUsage(c, s, d)
-		contextTiming(c, d)
-		contextConnection(c, d)
+		read.section(func(d *ContextStats) ContextStats {
+			return ContextStats{
+				Model: d.Model, Tokens: d.Tokens, Estimated: d.Estimated,
+				Limit: d.Limit, Threshold: d.Threshold, Reserve: d.Reserve,
+				Compactions: d.Compactions, Steps: d.Steps, Parts: d.Parts,
+				Complete: d.Complete, LastCompaction: d.LastCompaction,
+			}
+		}, func(d *ContextStats) { contextOccupancy(c, s, d, read) })
+		read.section(func(d *ContextStats) ContextStats {
+			return ContextStats{
+				Input: d.Input, Output: d.Output, CurrentCached: d.CurrentCached,
+				CurrentInput: d.CurrentInput, Cached: d.Cached, PreviousCacheRate: d.PreviousCacheRate,
+				PartialTokens: d.PartialTokens, Turns: d.Turns, Cost: d.Cost,
+				Reasoning: d.Reasoning, Tools: d.Tools, ToolCalls: d.ToolCalls,
+				Children: d.Children, Delegated: d.Delegated, RunCount: d.RunCount,
+			}
+		}, func(d *ContextStats) { contextUsage(c, s, d) })
+		read.section(func(d *ContextStats) ContextStats {
+			return ContextStats{Active: d.Active, Phases: d.Phases}
+		}, func(d *ContextStats) { contextTiming(c, d, read) })
+		read.section(func(d *ContextStats) ContextStats {
+			v := ContextStats{Response: d.Response, FirstToken: d.FirstToken, Elapsed: d.Elapsed,
+				PairedResponse: d.PairedResponse, WaitingAfterResponse: d.WaitingAfterResponse}
+			if d.Response == nil {
+				v.Speed = d.Speed
+			}
+			return v
+		}, func(d *ContextStats) { contextConnection(c, d) })
 	})
 }
 
@@ -158,7 +182,7 @@ func contextBar(c *ui.Context, label string, whole float64, parts []barPart) ui.
 // contextOccupancy is the window: the tokens used of it and the percent, a
 // bar with the compaction line and the output reserve, the room left, the
 // history of steps and the categories of the steps, or of the one chosen.
-func contextOccupancy(c *ui.Context, s *ContextMeterState, d *ContextStats) {
+func contextOccupancy(c *ui.Context, s *ContextMeterState, d *ContextStats, read meterRead) {
 	p := theme.Of(c)
 	roomLimit, roomKey := d.Limit, "meter_left"
 	if d.Threshold > 0 {
@@ -256,7 +280,11 @@ func contextOccupancy(c *ui.Context, s *ContextMeterState, d *ContextStats) {
 						return
 					}
 					b := ui.ButtonBase().Key("compaction").Label(label).Style(style.Width(style.Fill), style.Cursor(style.CursorPointer))
-					b.OnClick(record.Reveal).Children(func() { contextRow(c, label, outcome, 0, "") })
+					b.OnClick(func() {
+						if current := read().LastCompaction; current != nil && current.Reveal != nil {
+							current.Reveal()
+						}
+					}).Children(func() { contextRow(c, label, outcome, 0, "") })
 				}
 			})
 		})
@@ -464,7 +492,7 @@ func contextCache(c *ui.Context, d *ContextStats) {
 // contextTiming is the session's active time: a bar of its phases, their
 // legend in pairs and the average speed where the connection shows an API
 // response instead of it.
-func contextTiming(c *ui.Context, d *ContextStats) {
+func contextTiming(c *ui.Context, d *ContextStats, read meterRead) {
 	var phases []ContextPhase
 	for _, phase := range d.Phases {
 		if phase.Micros > 0 {
@@ -509,10 +537,17 @@ func contextTiming(c *ui.Context, d *ContextStats) {
 				})
 			}
 		})
-		if d.Speed != nil && d.Response != nil {
-			ui.Text(fmt.Sprintf("%s %.1f %s", contextTPSLabel, *d.Speed, i18n.T(c, "meter_speed_unit"))).Key("speed").Style(style.FontSize(kit.RowFont),
+		speed := ui.NewMemo(func() string {
+			d := read()
+			if d.Speed == nil || d.Response == nil {
+				return ""
+			}
+			return fmt.Sprintf("%s %.1f %s", contextTPSLabel, *d.Speed, i18n.T(c, "meter_speed_unit"))
+		})
+		ui.Show(func() bool { return speed.Get() != "" }, func() {
+			ui.Text(speed.Get).Key("speed").Style(style.FontSize(kit.RowFont),
 				style.TextColor(p.MutedForeground), style.SingleLine(true))
-		}
+		})
 	})
 }
 

@@ -3,6 +3,7 @@ package conversation
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -99,25 +100,32 @@ func meterPopover(c *ui.Context, s *ContextMeterState, anchor ui.Element, id str
 }
 
 // Keep the panel and switcher mounted while changing the statistics source.
-func meterPeerBody(c *ui.Context, s *ContextMeterState, d *ContextStats, panel ui.Element, body func(*ContextStats)) {
-	resolvePeerStats(s, d)
+func meterPeerBody(c *ui.Context, s *ContextMeterState, source meterSource, panel ui.Element, body func(meterRead)) {
+	peers := ui.NewMemoFunc(func() []ContextMeterPeer {
+		return source.stats.Get().Peers
+	}, func(a, b []ContextMeterPeer) bool {
+		return slices.EqualFunc(a, b, func(x, y ContextMeterPeer) bool {
+			return x.ID == y.ID && x.Name == y.Name && x.RoleID == y.RoleID && x.Status == y.Status && x.Primary == y.Primary && x.Avatar == y.Avatar
+		})
+	}).Get()
+	resolvePeerStats(s, source.stats.Peek())
 	peer := ui.NewSignal(s.ActivePeer)
-	if len(d.Peers) > 1 {
+	if len(peers) > 1 {
 		kit.Snapped(panel)
-		renderPeerSwitcher(c, s, d.Peers, peer)
+		renderPeerSwitcher(c, s, peers, peer, source)
 		ui.Divider().Key("peer-divider").Style(style.Background(theme.Of(c).Border))
 	}
-	ui.Dynamic(func() {
+	body(func() *ContextStats {
 		peer.Get()
+		d := source.stats.Get()
 		stats, loading := resolvePeerStats(s, d)
-		if stats == nil {
-			if loading {
-				stats = &ContextStats{}
-			} else {
-				stats = d
-			}
+		if stats != nil {
+			return stats
 		}
-		body(stats)
+		if loading {
+			return &ContextStats{}
+		}
+		return d
 	})
 }
 
@@ -321,8 +329,15 @@ func renderTPSChip(c *ui.Context, s *ContextMeterState, source meterSource, chip
 	})
 	meterPopover(c, s, b, popoverTPS, func(panel ui.Element) {
 		panel.Style(style.Width(300))
-		meterPeerBody(c, s, source.stats.Get(), panel, func(stats *ContextStats) {
-			ui.ScrollView().Key("tps-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() { renderTPSPopoverBody(c, stats) })
+		meterPeerBody(c, s, source, panel, func(read meterRead) {
+			ui.ScrollView().Key("tps-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() {
+				read.section(func(d *ContextStats) ContextStats {
+					return ContextStats{
+						Speed: d.Speed, RecentSpeed: d.RecentSpeed, AvgSpeed: d.AvgSpeed,
+						RecentFirstToken: d.RecentFirstToken, AvgFirstToken: d.AvgFirstToken, FirstToken: d.FirstToken,
+					}
+				}, func(stats *ContextStats) { renderTPSPopoverBody(c, stats) })
+			})
 		})
 	})
 }
@@ -389,8 +404,15 @@ func renderTurnsChip(c *ui.Context, s *ContextMeterState, source meterSource, tu
 	})
 	meterPopover(c, s, b, popoverTurns, func(panel ui.Element) {
 		panel.Style(style.Width(300))
-		meterPeerBody(c, s, source.stats.Get(), panel, func(stats *ContextStats) {
-			ui.ScrollView().Key("turns-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() { renderTurnsPopoverBody(c, stats) })
+		meterPeerBody(c, s, source, panel, func(read meterRead) {
+			ui.ScrollView().Key("turns-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() {
+				read.section(func(d *ContextStats) ContextStats {
+					return ContextStats{
+						Turns: d.Turns, RecentTurns: d.RecentTurns, AvgTurns: d.AvgTurns,
+						Input: d.Input, Output: d.Output, PartialTokens: d.PartialTokens,
+					}
+				}, func(stats *ContextStats) { renderTurnsPopoverBody(c, stats) })
+			})
 		})
 	})
 }
@@ -423,7 +445,7 @@ func renderTurnsPopoverBody(c *ui.Context, d *ContextStats) {
 	})
 }
 
-func renderPeerSwitcher(c *ui.Context, s *ContextMeterState, peers []ContextMeterPeer, active *ui.Signal[string]) {
+func renderPeerSwitcher(c *ui.Context, s *ContextMeterState, peers []ContextMeterPeer, active *ui.Signal[string], source meterSource) {
 	p := theme.Of(c)
 	btnSize, avSize, gap := peerAvatarMetrics(len(peers), 268)
 	ui.Row().Key("peer-switcher").Style(style.Width(style.Fill), style.MinWidth(0), style.Padding(10, 12),
@@ -463,8 +485,11 @@ func renderPeerSwitcher(c *ui.Context, s *ContextMeterState, peers []ContextMete
 					s.ActivePeer = peer.ID
 				}
 				active.Set(s.ActivePeer)
-				if peer.OnSelect != nil {
-					peer.OnSelect()
+				for _, current := range source.stats.Peek().Peers {
+					if current.ID == peer.ID && current.OnSelect != nil {
+						current.OnSelect()
+						break
+					}
 				}
 			})
 		}

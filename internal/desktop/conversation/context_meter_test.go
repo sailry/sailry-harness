@@ -587,3 +587,45 @@ func TestContextMeterSwitchesAndDismissesChips(t *testing.T) {
 		t.Fatalf("dismissed active chip: %q", s.ActivePopover)
 	}
 }
+
+func TestMeterRetainsPopupOnUnrelatedStatistics(t *testing.T) {
+	for _, id := range []string{popoverContext, "details", popoverTPS, popoverTurns} {
+		t.Run(id, func(t *testing.T) {
+			stats := ui.NewSignal(meterStats())
+			s := &ContextMeterState{ActivePopover: id, Open: id == popoverContext || id == "details", Expanded: id == "details"}
+			tt := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Dark)
+				ui.Column().Style(style.Size(style.Fill), style.Justify(style.End), style.Align(style.End), style.Padding(24)).Children(func() {
+					BindContextMeter(c, s, stats.Get)
+				})
+			}, 900, 900, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			meterSettle(tt)
+			for _, change := range []string{"same", "unrelated", "speed"} {
+				before := len(tt.Remakes())
+				d := meterStats()
+				if change != "same" {
+					d.AvgTurns = new(99.0)
+					if id == popoverTurns {
+						d.AvgTurns = nil
+						d.Model = "unrelated"
+					}
+				}
+				if change == "speed" {
+					d.Speed = new(71.0)
+				}
+				stats.Set(d)
+				tt.Frame()
+				for _, rec := range tt.Remakes()[before:] {
+					if rec.Remade() && strings.Contains(rec.At, "/conversation/context_meter") && (change != "speed" || id != popoverTPS) {
+						t.Errorf("%s replaced popup: %+v", change, rec)
+					}
+				}
+			}
+			if id == popoverContext && !tt.HasText("71/s") {
+				t.Fatalf("stale speed: %q", tt.Texts())
+			}
+		})
+	}
+}

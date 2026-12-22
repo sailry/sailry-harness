@@ -43,6 +43,24 @@ type meterSource struct {
 	metrics *ui.Memo[MetricSet]
 }
 
+// A mounted meter follows the selected peer. Each section subscribes only
+// to the measurements it draws, including values behind optional pointers.
+type meterRead func() *ContextStats
+
+func (read meterRead) section(project func(*ContextStats) ContextStats, draw func(*ContextStats)) {
+	stats := ui.NewMemoFunc(func() ContextStats { return project(read()) }, func(a, b ContextStats) bool {
+		// The reveal action follows the latest publication at click time.
+		if x, y := a.LastCompaction, b.LastCompaction; x != nil && y != nil {
+			if x.Succeeded != y.Succeeded || (x.Reveal == nil) != (y.Reveal == nil) {
+				return false
+			}
+			a.LastCompaction, b.LastCompaction = nil, nil
+		}
+		return reflect.DeepEqual(a, b)
+	})
+	ui.Dynamic(func() { d := stats.Get(); draw(&d) })
+}
+
 // BindContextMeter retains the strip and its active popup across immutable
 // session snapshots. Preview projections are fresh copies; live projections
 // reuse their pointer on transcript-only updates. Share one metrics read
@@ -138,8 +156,8 @@ func renderSimpleContextMeter(c *ui.Context, s *ContextMeterState, source meterS
 			}
 		}
 		panel.Style(style.Width(width))
-		meterPeerBody(c, s, source.stats.Get(), panel, func(viewStats *ContextStats) {
-			ui.ScrollView().Key("simple-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.Padding(14, 16)).Children(func() { renderSimpleContextBody(c, viewStats, quotaMetrics, s.SimpleFooter) })
+		meterPeerBody(c, s, source, panel, func(read meterRead) {
+			ui.ScrollView().Key("simple-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.Padding(14, 16)).Children(func() { ui.Dynamic(func() { renderSimpleContextBody(c, read(), quotaMetrics, s.SimpleFooter) }) })
 		})
 	})
 }
@@ -239,13 +257,13 @@ func renderContextRingChip(c *ui.Context, s *ContextMeterState, source meterSour
 			return 320
 		}))
 		ui.Dynamic(func() {
-			meterPeerBody(c, s, source.stats.Get(), panel, func(viewStats *ContextStats) {
+			meterPeerBody(c, s, source, panel, func(read meterRead) {
 				ui.Dynamic(func() {
 					if expanded.Get() {
-						contextFull(c, s, viewStats)
+						contextFull(c, s, read)
 						return
 					}
-					ui.ScrollView().Key("summary-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() { contextSummary(c, source, viewStats) })
+					ui.ScrollView().Key("summary-scroll").Style(style.Width(style.Fill), usageMaxHeight(c), style.PaddingX(16)).Children(func() { contextSummary(c, source, read) })
 				})
 			})
 		})
@@ -256,71 +274,84 @@ func renderContextRingChip(c *ui.Context, s *ContextMeterState, source meterSour
 // contextSummary is the meter's card: the window's share used over its bar
 // with the compaction line and the cache's hit rate, the session's pace in
 // four tiles, then the usage figures (ContextMeterState.Metrics).
-func contextSummary(c *ui.Context, source meterSource, d *ContextStats) {
+func contextSummary(c *ui.Context, source meterSource, read meterRead) {
+	ui.Column().Key("summary").Style(style.Width(style.Fill), style.Padding(14, 0), style.Gap(12)).Children(func() {
+		read.section(func(d *ContextStats) ContextStats {
+			return ContextStats{
+				Tokens: d.Tokens, Estimated: d.Estimated, Limit: d.Limit,
+				Threshold: d.Threshold, Compacting: d.Compacting, CurrentInput: d.CurrentInput,
+				CurrentCached: d.CurrentCached,
+			}
+		}, func(d *ContextStats) { contextWindow(c, d) })
+		contextPace(c, read)
+		ui.Dynamic(func() { meterFigures(c, source.metrics.Get()) })
+	})
+}
+
+func contextWindow(c *ui.Context, d *ContextStats) {
 	p := theme.Of(c)
 	key, _ := d.State()
 	percent := d.percent()
-	ui.Column().Key("summary").Style(style.Width(style.Fill), style.Padding(14, 0), style.Gap(12)).Children(func() {
-		ui.Column().Key("window").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-			ui.Row().Key("share").Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
-				share := i18n.T(c, key)
-				if percent >= 0 && !d.Compacting {
-					share = strings.ReplaceAll(i18n.T(c, "meter_used_percent"), "%{value}", percentLabel(percent))
-				}
-				ui.Text(share).Style(style.FontSize(kit.RowFont), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
-				ui.Text(tokenLabel(d.Tokens, d.Estimated)+" / "+contextBoundLabel(d.Limit)).Style(style.FontSize(kit.RowFont),
-					style.FontFeatures("tnum"), style.SingleLine(true), style.Shrink(0), style.TextColor(p.MutedForeground))
-			})
-			ui.ProgressBar(max(percent, 0)/100).Key("bar").Style(style.Width(style.Fill), style.Height(4)).Label(i18n.T(c, "meter_title"))
-			rate, hasRate := CacheHitRate(d.CurrentInput, d.CurrentCached)
-			if d.Threshold > 0 || hasRate {
-				ui.Row().Key("notes").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
-					if d.Threshold > 0 {
-						ui.Text(i18n.T(c, "meter_compact_at", "value", contextBoundLabel(d.Threshold))).Style(style.FontSize(kit.RowFont),
-							style.TextColor(p.MutedForeground))
-					}
-					if hasRate {
-						ui.Text(i18n.T(c, "meter_request_cache")+" "+CacheHitLabel(rate)).Style(style.FontSize(kit.RowFont),
-							style.FontFeatures("tnum"), style.TextColor(p.MutedForeground))
-					}
-				})
+	ui.Column().Key("window").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+		ui.Row().Key("share").Style(style.Width(style.Fill), style.Gap(12), style.Align(style.Center)).Children(func() {
+			share := i18n.T(c, key)
+			if percent >= 0 && !d.Compacting {
+				share = strings.ReplaceAll(i18n.T(c, "meter_used_percent"), "%{value}", percentLabel(percent))
 			}
+			ui.Text(share).Style(style.FontSize(kit.RowFont), style.Grow(1), style.MinWidth(0), style.SingleLine(true))
+			ui.Text(tokenLabel(d.Tokens, d.Estimated)+" / "+contextBoundLabel(d.Limit)).Style(style.FontSize(kit.RowFont),
+				style.FontFeatures("tnum"), style.SingleLine(true), style.Shrink(0), style.TextColor(p.MutedForeground))
 		})
-		contextPace(c, d)
-		ui.Dynamic(func() { meterFigures(c, source.metrics.Get()) })
+		ui.ProgressBar(max(percent, 0)/100).Key("bar").Style(style.Width(style.Fill), style.Height(4)).Label(i18n.T(c, "meter_title"))
+		rate, hasRate := CacheHitRate(d.CurrentInput, d.CurrentCached)
+		if d.Threshold > 0 || hasRate {
+			ui.Row().Key("notes").Style(style.Width(style.Fill), style.Wrap(true), style.Gap(8), style.Justify(style.SpaceBetween)).Children(func() {
+				if d.Threshold > 0 {
+					ui.Text(i18n.T(c, "meter_compact_at", "value", contextBoundLabel(d.Threshold))).Style(style.FontSize(kit.RowFont),
+						style.TextColor(p.MutedForeground))
+				}
+				if hasRate {
+					ui.Text(i18n.T(c, "meter_request_cache")+" "+CacheHitLabel(rate)).Style(style.FontSize(kit.RowFont),
+						style.FontFeatures("tnum"), style.TextColor(p.MutedForeground))
+				}
+			})
+		}
 	})
 }
 
 // contextPace is the session's pace in a 2×2 grid: the last first token,
 // the output speed, the turns and the tokens.
-func contextPace(c *ui.Context, d *ContextStats) {
+func contextPace(c *ui.Context, read meterRead) {
+	tiles := ui.NewMemo(func() [4][2]string {
+		d := read()
+		first, speed, turns := contextUnknown, contextUnknown, contextUnknown
+		if d.FirstToken != nil {
+			first = contextDuration(c, *d.FirstToken)
+		}
+		if d.Speed != nil {
+			speed = fmt.Sprintf("%.0f/s", *d.Speed)
+		}
+		if d.Turns != nil {
+			turns = fmt.Sprint(*d.Turns)
+		}
+		tokenLabel := i18n.T(c, "meter_session_tokens")
+		if d.RunCount > 1 {
+			tokenLabel = i18n.T(c, "meter_bot_tokens")
+		}
+		return [4][2]string{
+			{i18n.T(c, "meter_first_response"), first}, {contextTPSLabel, speed},
+			{i18n.T(c, "composer_turns"), turns}, {tokenLabel, d.totalTokens()},
+		}
+	})
 	p := theme.Of(c)
-	first, speed, turns := contextUnknown, contextUnknown, contextUnknown
-	if d.FirstToken != nil {
-		first = contextDuration(c, *d.FirstToken)
-	}
-	if d.Speed != nil {
-		speed = fmt.Sprintf("%.0f/s", *d.Speed)
-	}
-	if d.Turns != nil {
-		turns = fmt.Sprint(*d.Turns)
-	}
-	tokenLabel := i18n.T(c, "meter_session_tokens")
-	if d.RunCount > 1 {
-		tokenLabel = i18n.T(c, "meter_bot_tokens")
-	}
-	tiles := [4][2]string{
-		{i18n.T(c, "meter_first_response"), first}, {contextTPSLabel, speed},
-		{i18n.T(c, "composer_turns"), turns}, {tokenLabel, d.totalTokens()},
-	}
 	ui.Column().Key("pace").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
 		for row := 0; row < 4; row += 2 {
 			ui.Row().Key(row).Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-				for _, tile := range tiles[row : row+2] {
-					ui.Column().Key(tile[0]).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(8, 10),
+				for i := row; i < row+2; i++ {
+					ui.Column().Key(i).Style(style.Grow(1), style.Basis(0), style.MinWidth(0), style.Padding(8, 10),
 						style.Gap(4), style.Radius(10), style.Background(telemetryTileBackground(p))).Children(func() {
-						ui.Text(tile[0]).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
-						ui.Text(tile[1]).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true))
+						ui.Text(func() string { return tiles.Get()[i][0] }).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+						ui.Text(func() string { return tiles.Get()[i][1] }).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true))
 					})
 				}
 			})
