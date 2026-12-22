@@ -196,3 +196,41 @@ func TestOverviewDetailWithoutThumbnailOpensOriginal(t *testing.T) {
 		}
 	}
 }
+
+func TestOverviewDetailKeepsNavigationWhileInventoryChanges(t *testing.T) {
+	s := OverviewState{Docked: true}
+	o := &Overview{Session: true, ResolveThumbnail: func(id string) *conversation.Image { return &conversation.Image{ID: id} }}
+	for i := range 40 {
+		id := fmt.Sprintf("%d.png", i)
+		o.Output = append(o.Output, OverviewAsset{ID: id, Name: id, Picture: true})
+	}
+	s.openDetail(o, o.Output[1], false)
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	tt.Frame()
+	next, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "chat_image_next"))
+	if !ok {
+		t.Fatal("missing next image action")
+	}
+	before := len(tt.Remakes())
+	at := next.Bounds.Center()
+	tt.Press(at, 0)
+	o.Steps = append(o.Steps, conversation.Step{})
+	s.Publish()
+	tt.Frame()
+	o.Output = append([]OverviewAsset{{ID: "new", Name: "new.png", Picture: true}}, o.Output...)
+	s.Refresh()
+	tt.Frame()
+	tt.Release(at)
+	tt.Frame()
+	if s.detailID != "2.png" || !tt.HasText("4 / 41") || !tt.Focused(i18n.In("en", "chat_assets_back")) {
+		t.Errorf("lost navigation after inserting a picture: %q, %q", s.detailID, tt.Texts())
+	}
+	for _, rec := range tt.Remakes()[before:] {
+		if rec.Remade() && rec.Made >= len(o.Output) {
+			t.Errorf("%s remade %d nodes while browsing pictures", rec.At, rec.Made)
+		}
+	}
+}

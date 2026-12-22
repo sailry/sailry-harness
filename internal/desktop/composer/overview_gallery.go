@@ -135,11 +135,10 @@ func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset
 // overviewThumbnail shares the visible-only loader across the gallery, source
 // stack and preview. The caller owns the tile's geometry and border.
 func overviewThumbnail(c *ui.Context, o *Overview, a OverviewAsset, tile ui.Element) {
-	overviewImage(c, o, a, tile, ui.Cover)
+	overviewImage(theme.Of(c), o, a, tile, ui.Cover)
 }
 
-func overviewImage(c *ui.Context, o *Overview, a OverviewAsset, tile ui.Element, fit ui.Fit) {
-	p := theme.Of(c)
+func overviewImage(p *theme.Palette, o *Overview, a OverviewAsset, tile ui.Element, fit ui.Fit) {
 	tile.Style(style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip), style.Background(p.Muted)).Children(func() {
 		visible := tile.InView(ui.InViewOptions{})
 		ui.Show(visible.Get, func() {

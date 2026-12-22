@@ -3,6 +3,7 @@ package composer
 import (
 	"cmp"
 	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -57,51 +58,74 @@ func (s *OverviewState) leaveDetail() {
 	s.Refresh()
 }
 
-func (s *OverviewState) showDetail(c *ui.Context, o *Overview) bool {
-	if s.detailID == "" {
-		return false
-	}
-	if s.foldCommand != nil {
-		s.detailID, s.originID = "", ""
-		return false
-	}
-	assets := o.Output
-	if s.detailSource {
-		assets = o.Sources
-	}
-	// Recompute the position by ID when the host adds or removes inventory.
-	pictures := make([]int, 0, min(len(assets), 16))
-	index := -1
-	for i, a := range assets {
-		if o.previewable(a) {
-			if a.ID == s.detailID {
-				index = len(pictures)
-			}
-			pictures = append(pictures, i)
+type overviewSelection struct {
+	scroll   *ui.ScrollState
+	pictures []OverviewAsset
+	index    int
+	canOpen  bool
+}
+
+// Recompute the position by ID when the host adds or removes inventory.
+func (s *OverviewState) detailSelection(o *Overview) *ui.Memo[overviewSelection] {
+	return ui.NewMemoFunc(func() overviewSelection {
+		s.observeOverview()
+		if s.detailID == "" || s.foldCommand != nil || o.CustomBody != nil {
+			return overviewSelection{}
 		}
-	}
-	if index < 0 {
-		s.detailID, s.originID = "", ""
-		return false
-	}
+		assets := o.Output
+		if s.detailSource {
+			assets = o.Sources
+		}
+		pictures := make([]OverviewAsset, 0, len(assets))
+		index := -1
+		for _, a := range assets {
+			if o.previewable(a) {
+				if a.ID == s.detailID {
+					index = len(pictures)
+				}
+				pictures = append(pictures, a)
+			}
+		}
+		if index < 0 {
+			return overviewSelection{}
+		}
+		return overviewSelection{s.detailScroll, pictures, index, o.OpenAsset != nil}
+	}, func(a, b overviewSelection) bool {
+		return a.scroll == b.scroll && a.index == b.index && a.canOpen == b.canOpen && slices.Equal(a.pictures, b.pictures)
+	})
+}
+
+func (s *OverviewState) showDetail(c *ui.Context, o *Overview, detail *ui.Memo[overviewSelection], scroll *ui.ScrollState) {
 	s.hasGroups, s.anyOpen = true, true
 	p := theme.Of(c)
-	panel := ui.ScrollView().Key("overview-detail").TrackScroll(s.detailScroll).Style(style.Grow(1), style.Basis(0), style.Width(style.Fill), style.MinHeight(0), style.Padding(21, OverviewInset)).Scrollbars(false)
-	selectImage := func(i int) {
-		index = (i + len(pictures)) % len(pictures)
-		s.detailID = assets[pictures[index]].ID
-		s.detailScroll.ScrollTo(0, 0)
-		s.focusBack = true
-		s.Refresh()
+	panel := ui.ScrollView().Key("overview-detail").TrackScroll(scroll).Style(style.Grow(1), style.Basis(0), style.Width(style.Fill), style.MinHeight(0), style.Padding(21, OverviewInset)).Scrollbars(false)
+	var back ui.Element
+	selectImage := func(id string) {
+		s.detailID = id
+		scroll.ScrollTo(0, 0)
+		back.Focus(ui.FocusOptions{PreventScroll: true})
+		s.Publish()
 	}
-	panel.OnShortcut(0, ui.KeyLeft, func() { selectImage(index - 1) }).
-		OnShortcut(0, ui.KeyRight, func() { selectImage(index + 1) }).
+	move := func(delta int) {
+		d := detail.Peek()
+		if n := len(d.pictures); n > 0 {
+			selectImage(d.pictures[(d.index+delta+n)%n].ID)
+		}
+	}
+	panel.OnShortcut(0, ui.KeyLeft, func() { move(-1) }).
+		OnShortcut(0, ui.KeyRight, func() { move(1) }).
 		OnShortcut(0, ui.KeyEscape, s.leaveDetail)
-	current := assets[pictures[index]]
+	current := ui.NewMemo(func() OverviewAsset {
+		d := detail.Get()
+		if len(d.pictures) == 0 {
+			return OverviewAsset{}
+		}
+		return d.pictures[d.index]
+	})
 	panel.Children(func() {
 		ui.Row().Key("head").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			label := i18n.T(c, "chat_assets_back")
-			back := ui.ButtonBase().Key("return").Label(label).OnClick(s.leaveDetail).Style(style.Height(30), style.Gap(7), style.MinWidth(0), style.Shrink(1), style.Cursor(style.CursorPointer), style.TextColor(p.MutedForeground))
+			back = ui.ButtonBase().Key("return").Label(label).OnClick(s.leaveDetail).Style(style.Height(30), style.Gap(7), style.MinWidth(0), style.Shrink(1), style.Cursor(style.CursorPointer), style.TextColor(p.MutedForeground))
 			if s.focusBack {
 				back.AutoFocus(ui.FocusOptions{PreventScroll: true})
 				s.focusBack = false
@@ -112,42 +136,50 @@ func (s *OverviewState) showDetail(c *ui.Context, o *Overview) bool {
 				ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 			})
 			ui.Box().Style(style.Grow(1))
-			ui.Text(fmt.Sprintf("%d / %d", index+1, len(pictures))).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.TextColor(p.SecondaryInk()), style.SingleLine(true), style.Shrink(0))
+			ui.Text(func() string {
+				d := detail.Get()
+				return fmt.Sprintf("%d / %d", d.index+1, len(d.pictures))
+			}).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.TextColor(p.SecondaryInk()), style.SingleLine(true), style.Shrink(0))
 		})
-		title := ui.Text(cmp.Or(current.Label, overviewFileName(current.Name))).Style(style.Width(style.Fill), style.MarginY(15), style.FontSize(16), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(p.Foreground))
-		kit.Tooltip(c, title, current.Name)
-		big := ui.ButtonBase().Key("preview").Style(style.Width(style.Fill), style.AspectRatio(galleryAspect), style.Radius(10)).Label(i18n.T(c, "chat_image_preview")).Disabled(o.OpenAsset == nil)
-		if o.OpenAsset != nil {
-			big.Style(style.Cursor(style.CursorPointer)).OnClick(func() { o.OpenAsset(current.ID) })
-		}
-		overviewImage(c, o, current, big, ui.Contain)
-		if len(pictures) < 2 {
-			return
-		}
-		ui.Row().Key("nav").Style(style.Width(style.Fill), style.Margin(15, 0, 24, 0), style.Gap(11), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-			kit.IconButton(c, icons.ChevronLeft, i18n.T(c, "chat_image_previous"), 32, false).OnClick(func() { selectImage(index - 1) })
-			kit.IconButton(c, icons.ChevronRight, i18n.T(c, "chat_image_next"), 32, false).OnClick(func() { selectImage(index + 1) })
-		})
-		grid := ui.Box().Key("strip").Style(style.Width(style.Fill), style.MinWidth(0))
-		overviewGrid(c, grid, grid.LayoutBounds().W)
-		grid.Children(func() {
-			for i, pos := range pictures {
-				a := assets[pos]
-				b := ui.ButtonBase().Key(a.ID).Label(a.Name).Selected(i == index).Style(style.Width(style.Fill), style.MinWidth(0), style.AspectRatio(galleryAspect), style.Radius(p.Radius), style.Cursor(style.CursorPointer))
-				b.OnClick(func() {
-					selectImage(i)
-					s.focusBack = true
+		canOpen := ui.NewMemo(func() bool { return detail.Get().canOpen })
+		ui.Dynamic(func() {
+			a := current.Get()
+			title := ui.Text(cmp.Or(a.Label, overviewFileName(a.Name))).Style(style.Width(style.Fill), style.MarginY(15), style.FontSize(16), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(p.Foreground))
+			kit.Tooltip(c, title, a.Name)
+			big := ui.ButtonBase().Key("preview").Style(style.Width(style.Fill), style.AspectRatio(galleryAspect), style.Radius(10)).Label(i18n.T(c, "chat_image_preview")).Disabled(!canOpen.Get())
+			if canOpen.Get() {
+				big.Style(style.Cursor(style.CursorPointer)).OnClick(func() {
+					if o.OpenAsset != nil {
+						o.OpenAsset(a.ID)
+					}
 				})
-				b.Style(style.BorderWidth(1), style.BorderColor(p.Border))
-				highlight := style.Of(style.BorderWidth(1.5), style.BorderColor(p.Primary))
-				b.Style(style.Hover(highlight), style.FocusVisible(highlight))
-				if i == index {
-					b.Style(style.BorderWidth(1.5), style.BorderColor(p.Primary))
-				}
-				kit.Tooltip(c, b, a.Name)
-				overviewThumbnail(c, o, a, b)
 			}
+			overviewImage(p, o, a, big, ui.Contain)
+		})
+		multiple := ui.NewMemo(func() bool { return len(detail.Get().pictures) > 1 })
+		ui.Dynamic(func() {
+			if !multiple.Get() {
+				return
+			}
+			ui.Row().Key("nav").Style(style.Width(style.Fill), style.Margin(15, 0, 24, 0), style.Gap(11), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+				kit.IconButton(c, icons.ChevronLeft, i18n.T(c, "chat_image_previous"), 32, false).OnClick(func() { move(-1) })
+				kit.IconButton(c, icons.ChevronRight, i18n.T(c, "chat_image_next"), 32, false).OnClick(func() { move(1) })
+			})
+			grid := ui.Box().Key("strip").Style(style.Width(style.Fill), style.MinWidth(0))
+			overviewGrid(c, grid, s.galleryWidth)
+			grid.Children(func() {
+				pictures := ui.NewMemoFunc(func() []OverviewAsset { return detail.Get().pictures }, slices.Equal[[]OverviewAsset])
+				ui.For(pictures.Get, func(a OverviewAsset) string { return a.ID }, func(a OverviewAsset) {
+					selected := func() bool { return current.Get().ID == a.ID }
+					b := ui.ButtonBase().Key(a.ID).Label(a.Name).Selected(selected).Style(style.Width(style.Fill), style.MinWidth(0), style.AspectRatio(galleryAspect), style.Radius(p.Radius), style.Cursor(style.CursorPointer))
+					b.OnClick(func() { selectImage(a.ID) })
+					b.Style(style.BorderWidth(1), style.BorderColor(p.Border))
+					highlight := style.Of(style.BorderWidth(1.5), style.BorderColor(p.Primary))
+					b.Style(style.Hover(highlight), style.FocusVisible(highlight), style.When(selected, highlight))
+					kit.Tooltip(c, b, a.Name)
+					overviewImage(p, o, a, b, ui.Cover)
+				})
+			})
 		})
 	})
-	return true
 }

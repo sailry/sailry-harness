@@ -348,14 +348,24 @@ func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
 			s.scroll = ui.NewScrollState()
 		}
 		body := s.panelBody(o)
+		detail := s.detailSelection(o)
+		// The detail owns its contents. While it is open, changes to the
+		// inventory or other groups should not replace its scroll view.
+		view := ui.NewMemo(func() *ui.ScrollState { return detail.Get().scroll })
 		ui.Dynamic(func() {
-			body()
+			scroll := view.Get()
+			if scroll == nil {
+				body()
+			}
 			s.buildGroups(c, func() {
 				if o.CustomBody != nil {
 					o.CustomBody(c, func() {})
 					return
 				}
-				if !s.showDetail(c, o) {
+				if scroll != nil {
+					s.showDetail(c, o, detail, scroll)
+				} else {
+					s.detailID, s.originID = "", ""
 					ui.ScrollView().Key("overview-body").TrackScroll(s.scroll).Style(style.Grow(1), style.Basis(0), style.Width(style.Fill), style.MinHeight(0), style.PaddingX(OverviewInset)).Scrollbars(false).Children(func() { s.body(c, o, false) })
 				}
 				ui.Column().Key("usage").Style(style.Width(style.Fill), style.Shrink(0), style.PaddingX(OverviewInset)).Children(func() {
