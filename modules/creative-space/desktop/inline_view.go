@@ -50,14 +50,14 @@ func (t *canvasTab) mountField(c *ui.Context, d *inlineEdit, value *ui.Signal[st
 	}
 	var field ui.Element
 	if d.body {
-		label := i18n.T(c, "creative_text")
+		label := func() string { return i18n.T(c, "creative_text") }
 		area := ui.TextAreaBase(value).Placeholder(label).OnChange(changed).OnTextKey(key)
 		composing = area.Composing
 		field = area.Label(label).Style(st.LineHeight(1.4))
 	} else {
 		input := ui.TextInputBase(value).OnChange(changed).OnTextKey(key)
 		composing = input.Composing
-		field = input.Label(i18n.T(c, "workspace_rename"))
+		field = input.Label(func() string { return i18n.T(c, "workspace_rename") })
 		if !d.initialized {
 			input.SetTextSelection(0, len(d.value))
 			d.initialized = true
@@ -68,7 +68,7 @@ func (t *canvasTab) mountField(c *ui.Context, d *inlineEdit, value *ui.Signal[st
 		return st.Of(st.Background(pal.Surface), st.BorderColor(pal.Border), st.TextColor(pal.SurfaceForeground), st.CaretColor(pal.Foreground))
 	})).FocusRing(false).AutoFocus()
 	if d.body && d.node.Kind == "text" {
-		field.Style(st.Padding(9, 13), st.Radius(theme.Of(c).RadiusLg))
+		field.Style(st.Padding(9, 13), st.Dynamic(func() st.Attr { return st.Radius(theme.Of(c).RadiusLg) }))
 	}
 	field.OnFocusLeave(func() {
 		if t.inline != d {

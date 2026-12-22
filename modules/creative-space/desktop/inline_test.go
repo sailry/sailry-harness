@@ -58,7 +58,14 @@ func TestCreativeRetainedInlineDraft(t *testing.T) {
 	preview.apply()
 	frame()
 	tt.Resize(640, 560)
+	tt.SetLocale("zh-CN")
 	frame()
+	if reads := tt.Untracked(); len(reads) > 0 {
+		t.Fatalf("untracked text editor reads: %v", reads)
+	}
+	if field, ok := tt.AccessByRole(ui.RoleTextField, catalog.In("zh-CN", "creative_text")); !ok || !field.Focused {
+		t.Fatalf("localized editor lost focus: %+v", field)
+	}
 	if e.stage != stage || e.width == width || p.previews.entries[preview.file.Path].src == nil {
 		t.Fatal("stage replaced or did not receive size and preview updates")
 	}
