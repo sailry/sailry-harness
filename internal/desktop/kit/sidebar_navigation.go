@@ -432,7 +432,8 @@ type SidebarProjectRow struct {
 	Selected                bool
 	Select                  func()
 	Menu                    func(*ui.Menu)
-	Badge                   func() string // draws a mark at the row's end, hidden under the pointer, and returns its accessible description
+	Badge                   func() string // draws a mark and supplies the default accessible description
+	Description             func() string // optional live description, also while the badge is hidden under the pointer
 	Trailing                func(hovered bool)
 }
 
@@ -453,9 +454,12 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 			if r.Trailing != nil {
 				ui.DynamicOn(hovered.Get, r.Trailing)
 			}
+			if r.Description != nil {
+				b.Description(r.Description)
+			}
 			if r.Badge != nil {
 				ui.Show(func() bool { return !hovered.Get() }, func() {
-					if description := r.Badge(); description != "" {
+					if description := r.Badge(); r.Description == nil && description != "" {
 						b.Description(description)
 					}
 				})

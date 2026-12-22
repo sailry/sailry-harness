@@ -155,7 +155,6 @@ func (s *State) project(c *ui.Context, current func() *preview.Project) {
 		name, icon, color   string
 		offline, expandable bool
 		synced              int64
-		status              preview.Status
 	}
 	rows := ui.NewMemoFunc(func() []projectRow {
 		s.revision.Get()
@@ -164,7 +163,7 @@ func (s *State) project(c *ui.Context, current func() *preview.Project) {
 	ui.DynamicOn(func() header {
 		pr := current()
 		h := header{name: pr.Name, icon: pr.Icon, color: pr.Color, offline: pr.Offline,
-			expandable: len(rows.Get()) > 0, status: projectStatus(pr)}
+			expandable: len(rows.Get()) > 0}
 		if pr.Offline {
 			h.synced = pr.LastSyncedAt.UnixNano()
 		}
@@ -190,15 +189,7 @@ func (s *State) project(c *ui.Context, current func() *preview.Project) {
 							s.conversation(c, func() *preview.Conversation { return item().conversation }, current, rowTree)
 							return
 						}
-						type terminalView struct {
-							terminal Terminal
-							title    string
-							selected bool
-						}
-						ui.DynamicOn(func() terminalView {
-							row := item()
-							return terminalView{*row.terminal, row.title, s.Terminal == row.terminal.ID}
-						}, func(v terminalView) { s.terminal(c, v.terminal, v.title) })
+						s.terminal(c, item)
 					})
 					s.moreControl(c, key, treeIndent, func() int { return len(rows.Get()) })
 				})

@@ -282,6 +282,8 @@ func (s *State) directoryProject(c *ui.Context, pr *viewmodel.Project, selected 
 
 func (s *State) directoryProjectRow(c *ui.Context, current func() *viewmodel.Project, selected bool, selectProject func(), extra func(*ui.Menu), children func()) {
 	pr := ui.Untrack(current)
+	status := ui.NewMemo(func() preview.Status { s.revision.Get(); return projectStatus(current()) })
+	dot := func() { ui.Dynamic(func() { projectStatusDot(c, status.Get()) }) }
 	row := kit.SidebarProjectRow{Key: pr.Host + "/" + pr.ID, Title: pr.Name, Icon: pr.Icon, Color: pr.Color, Open: s.opened("project/" + pr.ID), Selected: selected, Select: selectProject,
 		Menu: func(m *ui.Menu) { s.projectMenuWith(c, m, current(), extra) },
 		Trailing: func(hovered bool) {
@@ -295,7 +297,7 @@ func (s *State) directoryProjectRow(c *ui.Context, current func() *viewmodel.Pro
 			}
 			if hovered {
 				kit.IconButton(c, icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).Key("new").Style(st.TextColor(func() st.Color { return theme.Of(c).MutedForeground })).OnClick(func() { s.newIn(current()); s.changed() })
-				projectStatusDot(c, pr)
+				dot()
 			}
 		},
 	}
@@ -319,8 +321,12 @@ func (s *State) directoryProjectRow(c *ui.Context, current func() *viewmodel.Pro
 				})
 			}
 		})
-		desc := badge.Peek()
-		if statusDesc := projectStatusDot(c, pr); statusDesc != "" {
+		dot()
+		return ""
+	}
+	row.Description = func() string {
+		desc := badge.Get()
+		if statusDesc := projectStatusLabel(c, status.Get()); statusDesc != "" {
 			if desc != "" {
 				desc += ", "
 			}
@@ -328,34 +334,37 @@ func (s *State) directoryProjectRow(c *ui.Context, current func() *viewmodel.Pro
 		}
 		return desc
 	}
-	ui.DynamicOn(badge.Get, func(string) { row.Draw(c, children) })
+	row.Draw(c, children)
 }
 
-// projectStatusDot draws the project's aggregate active status dot centered
-// inside a 14x14 slot next to the disclosure chevron.
-func projectStatusDot(c *ui.Context, pr *preview.Project) string {
+func projectStatusLabel(c *ui.Context, status preview.Status) string {
+	switch status {
+	case preview.Unread, viewmodel.FailedUnread:
+		return i18n.T(c, "notification_unread")
+	case preview.Waiting:
+		return i18n.T(c, "activity_waiting")
+	case preview.Running:
+		return i18n.T(c, "activity_running")
+	}
+	return ""
+}
+
+// Keep a project's status independent from its disclosure and session list.
+func projectStatusDot(c *ui.Context, status preview.Status) {
 	var tone func() st.Color
-	var label string
-	switch projectStatus(pr) {
+	switch status {
 	case preview.Unread:
 		tone = func() st.Color { return theme.Of(c).Success }
-		label = i18n.T(c, "notification_unread")
-	case viewmodel.FailedUnread:
+	case viewmodel.FailedUnread, preview.Running:
 		tone = func() st.Color { return theme.Of(c).Primary }
-		label = i18n.T(c, "notification_unread")
 	case preview.Waiting:
 		tone = func() st.Color { return theme.Of(c).Warning }
-		label = i18n.T(c, "activity_waiting")
-	case preview.Running:
-		tone = func() st.Color { return theme.Of(c).Primary }
-		label = i18n.T(c, "activity_running")
 	default:
-		return ""
+		return
 	}
 	ui.Box().Style(st.Size(14), st.Shrink(0), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
 		ui.Box().Key("project-status-dot").Style(st.Size(6), st.Radius(3), st.Background(tone))
 	})
-	return label
 }
 
 func sessionTitle(c *ui.Context, title string, selected func() bool) ui.Element {

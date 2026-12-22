@@ -2,6 +2,7 @@ package sidebar
 
 import (
 	"runtime"
+	"time"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -16,10 +17,9 @@ import (
 func (s *State) conversation(c *ui.Context, current func() *preview.Conversation, project func() *preview.Project, kind rowKind) {
 	type presentation struct {
 		tooltip                            kit.Session
-		worktree, detail                   string
-		status                             preview.Status
+		worktree                           string
 		archived, pinned, offline, twoLine bool
-		reorder, showAge, nonMain          bool
+		reorder, nonMain                   bool
 		editing, pending                   bool
 		generation                         uint64
 	}
@@ -33,12 +33,9 @@ func (s *State) conversation(c *ui.Context, current func() *preview.Conversation
 			pr = s.Data.ProjectHolding(cv)
 		}
 		x := presentation{
-			tooltip: sessionDetails(c, cv, pr), worktree: cv.Worktree, status: cv.Status,
+			tooltip: sessionDetails(c, cv, pr), worktree: cv.Worktree,
 			archived: cv.Archived, pinned: cv.Pinned, offline: cv.Offline, twoLine: s.TwoLine,
-			reorder: s.sort() == SortCreated, showAge: !cv.Updated.IsZero(), nonMain: nonMainWorktree(cv, pr),
-		}
-		if s.TwoLine {
-			_, x.detail = s.conversationSubtitle(c, cv, kind)
+			reorder: s.sort() == SortCreated, nonMain: nonMainWorktree(cv, pr),
 		}
 		if s.renamingRow(cv) {
 			x.editing = true
@@ -67,8 +64,13 @@ func (s *State) conversationButton(c *ui.Context, current func() *preview.Conver
 			}
 		}
 	}
+	status := ui.NewMemo(func() preview.Status { s.revision.Get(); return current().Status })
 	look := func(b ui.Element) {
-		kit.SidebarRowLook(c, b, false, !editing && cv.Status == preview.Running, editing, indent)
+		if editing {
+			kit.SidebarRowLook(c, b, false, false, true, indent)
+		} else {
+			liveSessionLook(c, b, indent, func() bool { return status.Get() == preview.Running })
+		}
 		b.Style(st.Height(rowHeight), st.Dynamic(func() st.Attr {
 			p := theme.Of(c)
 			return st.When(selected.Get(), st.Background(p.SidebarItem(true, false)), st.TextColor(p.SidebarAccentForeground), st.CaretColor(p.SidebarAccentForeground), st.Hover(st.Background(p.SidebarItem(true, true)), st.TextColor(p.SidebarAccentForeground)))
@@ -160,9 +162,11 @@ func (s *State) conversationButton(c *ui.Context, current func() *preview.Conver
 					}
 				})
 			})
-			if cv.Status.IsUnread() && !cv.Offline {
-				SessionIndicator(c, cv.Status, cv.Updated, c.Now())
-			}
+			ui.Dynamic(func() {
+				if v := status.Get(); v.IsUnread() && !cv.Offline {
+					SessionIndicator(c, v, cv.Updated, c.Now())
+				}
+			})
 		}, func() {
 			if kind == rowPinned && !twoLine {
 				ui.Text(func() string {
@@ -177,20 +181,13 @@ func (s *State) conversationButton(c *ui.Context, current func() *preview.Conver
 				ui.Icon(icons.Network).Label(i18n.T(c, "resource_offline")).Style(st.FontSize(14), st.Shrink(0), st.TextColor(muted))
 				return
 			}
-			if cv.Status == preview.Idle {
-				if !cv.Updated.IsZero() {
-					sessionAge(c, func() string {
-						s.revision.Get()
-						now := preview.Now
-						if s.Actions != nil {
-							now = c.Now()
-						}
-						return ageAt(c, current().Updated, now)
-					})
+			ui.Dynamic(func() {
+				if v := status.Get(); v != preview.Idle {
+					SessionIndicator(c, v, cv.Updated, c.Now())
+					return
 				}
-				return
-			}
-			SessionIndicator(c, cv.Status, cv.Updated, c.Now())
+				s.liveAge(c, current)
+			})
 		})
 	}
 	dragging := kit.DragChip(c, b, title, func() {
@@ -200,14 +197,25 @@ func (s *State) conversationButton(c *ui.Context, current func() *preview.Conver
 		}
 		ui.Column().Key("two-line").Style(st.Grow(1), st.Shrink(1), st.MinWidth(0), st.Gap(2)).Children(func() {
 			ui.Row().Key("top").Style(st.Width(st.Fill), st.Gap(6), st.Align(st.Center)).Children(titleLine)
-			if icon, detail := s.conversationSubtitle(c, cv, kind); detail != "" {
-				ui.Row().Key("sub").Style(st.Width(st.Fill), st.Gap(4), st.Align(st.Center)).Children(func() {
-					if icon != nil {
-						ui.Icon(icon).Style(st.FontSize(11), st.TextColor(func() st.Color { return muted().Alpha(.7) }), st.Shrink(0))
-					}
-					ui.Text(detail).Key("sub-text").Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.Ellipsis("…"), st.TextColor(func() st.Color { return theme.Of(c).SecondaryInk() }))
-				})
+			type subtitle struct {
+				icon *ui.SVG
+				text string
 			}
+			detail := ui.NewMemo(func() subtitle {
+				s.revision.Get()
+				icon, text := s.conversationSubtitle(c, current(), kind)
+				return subtitle{icon, text}
+			})
+			ui.Show(func() bool { return detail.Get().text != "" }, func() {
+				ui.Row().Key("sub").Style(st.Width(st.Fill), st.Gap(4), st.Align(st.Center)).Children(func() {
+					ui.DynamicOn(func() *ui.SVG { return detail.Get().icon }, func(icon *ui.SVG) {
+						if icon != nil {
+							ui.Icon(icon).Style(st.FontSize(11), st.TextColor(func() st.Color { return muted().Alpha(.7) }), st.Shrink(0))
+						}
+					})
+					ui.Text(func() string { return detail.Get().text }).Key("sub-text").Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.Ellipsis("…"), st.TextColor(func() st.Color { return theme.Of(c).SecondaryInk() }))
+				})
+			})
 		})
 	})
 	b.Style(st.When(dragging.Get, st.Opacity(.5)))
@@ -301,4 +309,55 @@ func (s *State) renameTitle(c *ui.Context, current func() *preview.Conversation)
 		}
 	})
 	kit.Level(c, input.Element, kit.RowFont, cv.Title)
+}
+
+// A status change updates the ink and the indicator, keeping the pointer
+// target, rename editor and drag source alive.
+func liveSessionLook(c *ui.Context, b ui.Element, inset float32, running func() bool) {
+	kit.SidebarRowLook(c, b, false, false, false, inset)
+	b.Style(st.TextColor(func() st.Color {
+		p := theme.Of(c)
+		if running() {
+			return p.SidebarForeground
+		}
+		return p.MutedForeground
+	}))
+}
+
+// Schedule only the next visible unit change for an idle row. A hover,
+// status change or unmount disposes the clock together with its label.
+func (s *State) liveAge(c *ui.Context, current func() *preview.Conversation) {
+	type origin struct {
+		updated time.Time
+		live    bool
+	}
+	source := ui.NewMemo(func() origin { s.revision.Get(); return origin{current().Updated, s.Actions != nil} })
+	ui.Show(func() bool { return !source.Get().updated.IsZero() }, func() {
+		now := ui.NewSignal(preview.Now)
+		ui.Watch(source.Get, func(o, _ origin) {
+			if !o.live || o.updated.IsZero() {
+				now.Set(preview.Now)
+				return
+			}
+			var tick, cancel func()
+			tick = func() {
+				t := c.Now()
+				now.Set(t)
+				d := max(t.Sub(o.updated), 0)
+				unit := time.Second
+				switch {
+				case d >= 24*time.Hour:
+					unit = 24 * time.Hour
+				case d >= time.Hour:
+					unit = time.Hour
+				case d >= time.Minute:
+					unit = time.Minute
+				}
+				cancel = c.After(o.updated.Add(d.Truncate(unit)).Add(unit).Sub(t), tick)
+			}
+			tick()
+			ui.OnCleanup(func() { cancel() })
+		})
+		sessionAge(c, func() string { return ageAt(c, source.Get().updated, now.Get()) })
+	})
 }

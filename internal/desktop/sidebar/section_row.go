@@ -43,23 +43,20 @@ func (s *State) sectionRows(c *ui.Context, parent string, nested bool, source fu
 		current := func() SectionRow { return items.Get().rows[id] }
 		itemKey := parent + "/" + id
 		type shape struct {
-			title, addLabel                        string
-			collapsible, children, editing, active bool
-			open, add, menu, builder, rename       bool
-			leading, trailing, drag                bool
-			target                                 panes.Target
-			node                                   string
-			opaque                                 *panes.Drag
+			title, addLabel                  string
+			collapsible, children, editing   bool
+			open, add, menu, builder, rename bool
+			leading, trailing, drag          bool
+			target                           panes.Target
+			node                             string
+			opaque                           *panes.Drag
 		}
 		ui.DynamicOn(func() shape {
 			r := current()
 			v := shape{title: r.Title, addLabel: r.AddLabel, collapsible: r.Collapsible, children: len(r.Children) > 0,
-				editing: s.secRenameKey == itemKey, active: r.Running, open: r.Open != nil, add: r.Add != nil,
+				editing: s.secRenameKey == itemKey, open: r.Open != nil, add: r.Add != nil,
 				menu: len(r.Menu) > 0, builder: r.MenuBuilder != nil, rename: r.OnRename != nil,
 				leading: r.Leading != nil, trailing: r.Trailing != nil}
-			// Only nested session buttons use running ink. A background status
-			// change must not replace a parent or commit the focused input.
-			v.active = v.active && nested && !v.collapsible && !v.editing
 			if v.editing {
 				v.trailing = false
 			}
@@ -196,7 +193,7 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 			return
 		}
 		b := ui.ButtonBase().Key(itemKey).Label(row.Title)
-		kit.SidebarRowLook(c, b, false, row.Running, false, treeIndent)
+		liveSessionLook(c, b, treeIndent, func() bool { return current().Running })
 		selection(b)
 		b.Style(st.Height(rowHeight)).Description(description)
 		if row.Open != nil {
