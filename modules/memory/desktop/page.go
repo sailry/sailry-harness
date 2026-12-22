@@ -162,9 +162,30 @@ func render(c *ui.Context, s *settings.State) {
 		if m.Scope == "" {
 			m.Scope = "all"
 		}
-		ui.Dynamic(func() { observe(); renderConfiguration(c, s, m, s.MemoryActions) })
+		type preferences struct {
+			draft                                      settings.MemoryConfig
+			loaded, loading, connected, pending, retry bool
+			configError                                string
+		}
+		config := settings.ObserveValue(s.Model, func() preferences {
+			return preferences{m.Config.Draft, m.Loaded, !m.Loaded && m.Loading, m.Connected, m.Config.Pending, m.ConfigRetry, m.ConfigError}
+		})
+		ui.Dynamic(func() { config(); renderConfiguration(c, s, m) })
 		renderToolbar(c, s, st, m)
-		ui.Dynamic(func() { observe(); renderCatalog(c, s, st, m, s.MemoryActions) })
+		type catalogState struct{ loaded, loading, connected, failed, saving bool }
+		catalog := settings.ObserveValue(s.Model, func() catalogState {
+			return catalogState{m.Loaded, m.Loading, m.Connected, m.Error != "", st.editorSaving || st.deleteSaving}
+		})
+		entries := settings.ObserveRows(s.Model, func() []settings.MemoryEntryItem { return m.Entries })
+		projects := settings.ObserveRows(s.Model, func() []settings.MemoryProjectOption { return m.Projects })
+		bots := settings.ObserveRows(s.Model, func() []settings.MemoryBotOption { return m.Bots })
+		ui.Dynamic(func() {
+			catalog()
+			entries()
+			projects()
+			bots()
+			renderCatalog(c, s, st, m)
+		})
 		// Unrelated catalog updates must not replace an active text editor.
 		type editorKey struct {
 			generation                                                uint64
@@ -198,7 +219,7 @@ func render(c *ui.Context, s *settings.State) {
 	})
 }
 
-func renderConfiguration(c *ui.Context, s *settings.State, m *settings.MemorySettingsState, act *settings.MemoryActions) {
+func renderConfiguration(c *ui.Context, s *settings.State, m *settings.MemorySettingsState) {
 	t := func(key string) string { return i18n.T(c, key) }
 	kit.Group(c, "memory_configuration", t("memory_configuration"), "", nil, func() {
 		if !m.Loaded && m.Loading {
@@ -211,7 +232,7 @@ func renderConfiguration(c *ui.Context, s *settings.State, m *settings.MemorySet
 		disabled := !m.Connected || !m.Loaded || cfg.Pending || m.ConfigRetry || m.ConfigError != ""
 		saveConfig := func() {
 			defer s.Refresh()
-			if s.Live && act != nil && act.SaveConfig != nil {
+			if act := s.MemoryActions; s.Live && act != nil && act.SaveConfig != nil {
 				act.SaveConfig()
 			} else {
 				cfg.Commit()
@@ -295,7 +316,7 @@ func renderConfiguration(c *ui.Context, s *settings.State, m *settings.MemorySet
 				}
 				kit.Secondary(c, t("memory_settings_reload")).Key("reload").Disabled(cfg.Pending).OnClick(func() {
 					defer s.Refresh()
-					if act != nil && act.ReloadConfig != nil {
+					if act := s.MemoryActions; act != nil && act.ReloadConfig != nil {
 						act.ReloadConfig()
 					} else {
 						cfg.Draft = cfg.Saved
@@ -355,9 +376,22 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 				m.Query = query.Peek()
 				refresh()
 			}).Placeholder(t("memory_search")).Key("memory-search").Label(t("memory_search")).Style(style.Grow(1), style.Shrink(1), style.MinWidth(120))
+			type filters struct {
+				scope, bot                 string
+				projectVisible, botVisible bool
+			}
+			current := settings.ObserveValue(s.Model, func() filters {
+				return filters{m.Scope, m.Bot, IsScopeRegistered("project"), IsScopeRegistered("bot")}
+			})
+			projects := settings.ObserveRows(s.Model, func() []settings.MemoryProjectOption { return m.Projects })
+			bots := settings.ObserveRows(s.Model, func() []settings.MemoryBotOption { return m.Bots })
+			// Deleted owners still appear in this filter. Title edits do not
+			// change the list of owners.
+			owners := settings.ObserveRowsBy(s.Model, func() []settings.MemoryEntryItem { return m.Entries }, func(e settings.MemoryEntryItem) string { return e.Bot })
 			ui.Dynamic(func() {
-				settings.Title(c, s)
-				if IsScopeRegistered("project") {
+				f := current()
+				if f.projectVisible {
+					projects()
 					scopeOpts := make([]kit.SelectOption, 0, len(m.Projects)+2)
 					scopeOpts = append(scopeOpts,
 						kit.SelectOption{Value: "all", Label: t("memory_all")},
@@ -383,7 +417,9 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 						refresh()
 					})
 				}
-				if IsScopeRegistered("bot") {
+				if f.botVisible {
+					bots()
+					owners()
 					bot := m.Bot
 					choice := ui.NewSignal(bot)
 					botField := kit.SelectField(c, "memory-bot-filter", choice, kit.SelectProps{
@@ -437,7 +473,7 @@ func showMemoryBot(c *ui.Context, m *settings.MemorySettingsState, id string) {
 	}
 }
 
-func renderCatalog(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState, act *settings.MemoryActions) {
+func renderCatalog(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState) {
 	t := func(key string) string { return i18n.T(c, key) }
 	p := theme.Of(c)
 	busy := !m.Connected || m.Loading || st.editorSaving || st.deleteSaving
@@ -460,7 +496,7 @@ func renderCatalog(c *ui.Context, s *settings.State, st *pageState, m *settings.
 				if m.Error != "" && !m.Loading {
 					ui.Row().Style(style.Padding(16, 0)).Children(func() {
 						kit.Secondary(c, t("memory_retry")).Key("retry").Disabled(!m.Connected).OnClick(func() {
-							if act != nil && act.Refresh != nil {
+							if act := s.MemoryActions; act != nil && act.Refresh != nil {
 								act.Refresh()
 							}
 						})
@@ -498,6 +534,7 @@ func renderCatalog(c *ui.Context, s *settings.State, st *pageState, m *settings.
 					})
 				}, nil, func() {
 					kit.Action(c, icons.Pencil, t("settings_edit"), busy).Key("edit").OnClick(func() {
+						act := s.MemoryActions
 						if act != nil && act.ForgetPending != nil {
 							act.ForgetPending()
 						}
@@ -505,6 +542,7 @@ func renderCatalog(c *ui.Context, s *settings.State, st *pageState, m *settings.
 						s.Refresh()
 					})
 					kit.Action(c, icons.Trash, t("settings_delete"), busy).Key("delete").OnClick(func() {
+						act := s.MemoryActions
 						if act != nil && act.ForgetPending != nil {
 							act.ForgetPending()
 						}

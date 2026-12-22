@@ -121,7 +121,7 @@ func TestMemoryBotFilterAndOwnershipLabels(t *testing.T) {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			st := memoryPageFor(s.Model)
 			renderToolbar(c, s, st, m)
-			renderCatalog(c, s, st, m, s.MemoryActions)
+			renderCatalog(c, s, st, m)
 		})
 	}, 1350, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	t.Cleanup(view.Close)
@@ -140,7 +140,12 @@ func TestMemoryBotFilterAndOwnershipLabels(t *testing.T) {
 	if !ok {
 		t.Fatal("missing Bot filter")
 	}
-	view.ClickAt(ui.Point{X: trigger.Bounds.X + trigger.Bounds.W/2, Y: trigger.Bounds.Y + trigger.Bounds.H/2})
+	at := trigger.Bounds.Center()
+	view.Press(at, 0)
+	m.Entries[0].Title = "Updated title"
+	s.Refresh()
+	view.Frame()
+	view.Release(at)
 	view.Advance(250 * time.Millisecond)
 	menuRow := func(label string) ui.AccessInfo {
 		t.Helper()
