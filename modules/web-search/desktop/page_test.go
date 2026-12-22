@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -62,5 +63,85 @@ func TestSearchDefaultAndRetryActions(t *testing.T) {
 	click(ui.RoleButton, en("search_reload"))
 	if !slices.Equal(actions, []string{"fallback", "model", "retry", "forget", "reload"}) {
 		t.Fatalf("actions = %v", actions)
+	}
+}
+
+func TestSearchEditorKeepsDraftAcrossDeliveries(t *testing.T) {
+	for _, id := range []string{"searxng", "model"} {
+		t.Run(id, func(t *testing.T) {
+			assembly := shell.Assemble(Register)
+			catalog := i18n.New(assembly.Locales...)
+			en := func(key string) string { return catalog.In("en", key) }
+			s := settings.NewLive()
+			s.SetNativePages(assembly.SettingsPages)
+			s.Open(settings.Search)
+			s.Search = settings.SearchSettingsState{Loaded: true, Connected: true, DefaultDriver: "auto", Drivers: []settings.SearchDriver{{ID: id}}}
+			var saved settings.SearchDriverDraft
+			var complete func(bool, bool)
+			s.SearchActions = &settings.SearchActions{SaveDriver: func(d settings.SearchDriverDraft, done func(bool, bool)) { saved, complete = d, done }}
+			view := uitest.New(func(c *ui.Context) {
+				i18n.Bind(c, catalog)
+				settings.Page(c, s, nil, settings.Look{})
+			}, 980, 950, 1, "en", uitest.Quiet)
+			defer view.Close()
+			defer uitest.CheckSignals(t, view)
+			view.Frame()
+			click := func(label string) {
+				t.Helper()
+				if err := view.Click(en(label)); err != nil {
+					t.Fatalf("%s: %v: %v", label, err, view.Texts())
+				}
+				view.Frame()
+				view.Advance(time.Second)
+			}
+			click("search_more")
+			click("settings_edit")
+			if id == "searxng" {
+				field, ok := view.AccessByRole(ui.RoleTextField, en("search_endpoint"))
+				if !ok {
+					t.Fatal("missing endpoint")
+				}
+				view.ClickAt(field.Bounds.Center())
+				view.Type("https://")
+				view.Frame()
+			}
+			before := len(view.Remakes())
+			for range 4 {
+				s.Search.Drivers = slices.Clone(s.Search.Drivers)
+				s.Search.ModelOptions = []kit.ModelOption{{ID: "service/example", Name: "Example"}}
+				actions := *s.SearchActions
+				s.SearchActions = &actions
+				s.Refresh()
+				view.Frame()
+			}
+			for _, r := range view.Remakes()[before:] {
+				if r.Remade() {
+					t.Errorf("equivalent delivery replaced editor content: %+v", r)
+					break
+				}
+			}
+			if id == "searxng" {
+				view.Type("search.example")
+				view.Frame()
+				field, ok := view.AccessByRole(ui.RoleTextField, en("search_endpoint"))
+				if !ok || field.Value != "https://search.example" {
+					t.Fatalf("lost endpoint focus or draft: %q", field.Value)
+				}
+				s.Search.Revision++
+				s.Search.Drivers[0].Endpoint = "https://new.example"
+				s.Refresh()
+				view.Frame()
+				click("search_reload")
+			}
+			click("settings_save")
+			if complete == nil || saved.Driver != id || id == "searxng" && saved.Endpoint != "https://new.example" {
+				t.Fatal("save did not use the current draft")
+			}
+			complete(true, false)
+			view.Frame()
+			if _, ok := view.AccessByRole(ui.RoleButton, en("settings_save")); ok {
+				t.Fatal("saved editor stayed open")
+			}
+		})
 	}
 }

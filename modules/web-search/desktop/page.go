@@ -63,32 +63,41 @@ func render(c *ui.Context, s *settings.State) {
 	type driverView struct {
 		status, selected                                                  string
 		loaded, loading, connected, pending, retryable, fallback, editing bool
-		actions                                                           *settings.SearchActions
 		drivers                                                           []settings.SearchDriver
-		models                                                            []string
+		modelDetail                                                       string
 	}
 	rows := ui.NewMemoFunc(func() driverView {
 		settings.Title(c, s)
 		m := &s.Search
 		v := driverView{status: m.Status, selected: m.DefaultDriver, loaded: m.Loaded, loading: m.Loading,
 			connected: m.Connected, pending: m.Pending, retryable: m.Retryable, fallback: m.Fallback,
-			editing: st.editorOpen, actions: s.SearchActions, drivers: slices.Clone(m.Drivers)}
-		for _, model := range m.ModelOptions {
-			v.models = append(v.models, model.ID, model.Name)
+			editing: st.editorOpen && m.Retryable, drivers: slices.Clone(m.Drivers)}
+		for _, d := range m.Drivers {
+			if d.ID == "model" {
+				v.modelDetail, _ = driverDetail(c, m, d)
+				break
+			}
 		}
 		return v
 	}, func(a, b driverView) bool {
 		return a.status == b.status && a.selected == b.selected && a.loaded == b.loaded && a.loading == b.loading &&
 			a.connected == b.connected && a.pending == b.pending && a.retryable == b.retryable && a.fallback == b.fallback &&
-			a.editing == b.editing && a.actions == b.actions && slices.Equal(a.drivers, b.drivers) && slices.Equal(a.models, b.models)
+			a.editing == b.editing && slices.Equal(a.drivers, b.drivers) && a.modelDetail == b.modelDetail
 	})
 	ui.Dynamic(func() {
 		rows.Get()
 		renderDrivers(c, s, st)
 	})
-	ui.Dynamic(func() {
-		settings.Title(c, s)
+	// A dialog owns a separate portal. Even a zero-node replacement
+	// here tears down its focus scope and replays the entry animation.
+	editor := settings.ObserveValue(s.Model, func() string {
 		if st.editorOpen {
+			return st.driver
+		}
+		return ""
+	})
+	ui.Dynamic(func() {
+		if editor() != "" {
 			renderEditor(c, s, st)
 		}
 	})
@@ -96,7 +105,6 @@ func render(c *ui.Context, s *settings.State) {
 
 func renderDrivers(c *ui.Context, s *settings.State, st *pageState) {
 	m := &s.Search
-	act := s.SearchActions
 	t := func(key string) string { return i18n.T(c, key) }
 
 	if m.Status != "" {
@@ -117,19 +125,19 @@ func renderDrivers(c *ui.Context, s *settings.State, st *pageState) {
 		ui.Row().Key("recovery").Style(style.Gap(8)).Children(func() {
 			if !m.Loaded && !m.Loading {
 				kit.Secondary(c, t("search_reload")).Key("reload").OnClick(func() {
-					if act != nil && act.Reload != nil {
+					if act := s.SearchActions; act != nil && act.Reload != nil {
 						act.Reload()
 					}
 				})
 			}
 			if m.Retryable && !st.editorOpen {
 				kit.SecondaryBusy(c, t("search_retry"), m.Pending).Key("retry").OnClick(func() {
-					if act != nil && act.Retry != nil {
+					if act := s.SearchActions; act != nil && act.Retry != nil {
 						act.Retry()
 					}
 				})
 				kit.Secondary(c, t("search_reload")).Key("reload-abandon").Disabled(m.Pending).OnClick(func() {
-					if act != nil {
+					if act := s.SearchActions; act != nil {
 						if act.ForgetPending != nil {
 							act.ForgetPending()
 						}
@@ -169,7 +177,7 @@ func renderDrivers(c *ui.Context, s *settings.State, st *pageState) {
 					chosen = next
 					defer s.Refresh()
 					m.DefaultDriver = chosen
-					if s.Live && act != nil && act.SetDefault != nil {
+					if act := s.SearchActions; s.Live && act != nil && act.SetDefault != nil {
 						act.SetDefault(chosen)
 					} else if chosen != "auto" && chosen != "none" {
 						for i := range m.Drivers {
@@ -190,7 +198,7 @@ func renderDrivers(c *ui.Context, s *settings.State, st *pageState) {
 					}
 					fallback = next
 					m.Fallback = fallback
-					if s.Live && act != nil && act.SetFallback != nil {
+					if act := s.SearchActions; s.Live && act != nil && act.SetFallback != nil {
 						act.SetFallback(fallback)
 					}
 				})
@@ -209,7 +217,7 @@ func renderDrivers(c *ui.Context, s *settings.State, st *pageState) {
 					for _, d := range m.Drivers {
 						order = append(order, d.ID)
 					}
-					if s.Live && act != nil && act.Reorder != nil {
+					if act := s.SearchActions; s.Live && act != nil && act.Reorder != nil {
 						act.Reorder(order)
 					}
 				},
@@ -235,20 +243,21 @@ func renderDrivers(c *ui.Context, s *settings.State, st *pageState) {
 											break
 										}
 									}
-									if s.Live && act != nil && act.SetEnabled != nil {
+									if act := s.SearchActions; s.Live && act != nil && act.SetEnabled != nil {
 										act.SetEnabled(driver.ID, enabled)
 									}
 								})
+								editLabel, testLabel := t("settings_edit"), t("search_test")
 								kit.MenuButton(c, "search-more-"+driver.ID, func(b ui.Element) {
 									kit.IconLook(c, b.Disabled(locked), icons.EllipsisVertical, t("search_more"), "", 28, false)
 									kit.MenuGhostLook(c, b, "search-more-"+driver.ID)
 								}, func(menu *kit.Menu) {
-									if menu.Item(t("settings_edit")).Icon(icons.Settings2).Chosen() {
+									if menu.Item(editLabel).Icon(icons.Settings2).Chosen() {
 										openEditor(st, m, driver)
 										s.Refresh()
 									}
-									if menu.Item(t("search_test")).Icon(icons.Play).Chosen() {
-										if s.Live && act != nil && act.Test != nil {
+									if menu.Item(testLabel).Icon(icons.Play).Chosen() {
+										if act := s.SearchActions; s.Live && act != nil && act.Test != nil {
 											act.Test(driver.ID)
 										} else {
 											kit.Message(c, t("preview_notice"))
@@ -280,36 +289,51 @@ func openEditor(st *pageState, m *settings.SearchSettingsState, driver settings.
 
 func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 	m := &s.Search
-	act := s.SearchActions
 	t := func(key string) string { return i18n.T(c, key) }
-
-	var cur settings.SearchDriver
-	for _, d := range m.Drivers {
-		if d.ID == st.driver {
-			cur = d
-			break
+	current := func() settings.SearchDriver {
+		for _, d := range m.Drivers {
+			if d.ID == st.driver {
+				return d
+			}
 		}
+		return settings.SearchDriver{}
 	}
-	locked := m.Loading || m.Pending || st.saving || st.retry
-
-	open := ui.NewSignal(true)
-	title := t("search_driver_" + st.driver)
-	kit.Dialog(c, open, func(panel ui.Element) {
-		panel.Key("search-editor-" + st.driver).Style(style.Width(func() float32 { return settings.DialogWidth(c, 480+2*kit.DialogInset) })).Label(title)
+	type fields struct {
+		generation                                         uint64
+		locked, required, key, basic, clearKey, clearBasic bool
+	}
+	form := settings.ObserveValue(s.Model, func() fields {
+		d := current()
+		return fields{st.generation, m.Loading || m.Pending || st.saving || st.retry,
+			d.KeyRequired, d.KeyConfigured, d.BasicConfigured, st.clearKey, st.clearBasic}
+	})
+	type actions struct {
+		reload, disabled, saving, retry, locked bool
+	}
+	buttons := settings.ObserveValue(s.Model, func() actions {
+		return actions{m.Revision != st.openedRevision, m.Loading || !m.Connected, st.saving, st.retry, form().locked}
+	})
+	renderFields := func() {
+		f := form()
+		locked := f.locked
 		p := theme.Of(c)
-		kit.DialogHeader(c, title)
+		kit.DialogHeader(c, t("search_driver_"+st.driver))
 		if st.driver == "model" {
 			kit.Field(c, "model", t("search_model_name"), "", func() {
-				kit.ModelSelect(c, kit.ModelSelectProps{Placement: "web-search",
-					Label:       t("search_model_name"),
-					None:        t("search_model_follow"),
-					Models:      m.ModelOptions,
-					Model:       st.modelKey,
-					Unavailable: t("search_model_unavailable"),
-					Disabled:    locked,
-					OnChange: func(id, _ string) {
-						st.modelKey = id
-					},
+				selected := draft(&st.modelKey)
+				kit.ModelSelectBound(c, func() kit.ModelSelectProps {
+					settings.Title(c, s)
+					return kit.ModelSelectProps{Placement: "web-search",
+						Label:       t("search_model_name"),
+						None:        t("search_model_follow"),
+						Models:      m.ModelOptions,
+						Model:       selected.Get(),
+						Unavailable: t("search_model_unavailable"),
+						Disabled:    locked,
+						OnChange: func(id, _ string) {
+							selected.Set(id)
+						},
+					}
 				}).Style(style.Width(style.Fill))
 			})
 		} else {
@@ -319,11 +343,11 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 				})
 			}
 			keyLabel := t("search_api_key")
-			if !cur.KeyRequired {
+			if !f.required {
 				keyLabel = t("search_optional_key")
 			}
 			keyPlaceholder := keyLabel
-			if cur.KeyConfigured && !st.clearKey {
+			if f.key && !st.clearKey {
 				keyPlaceholder = t("search_configured")
 			}
 			keyValue := draft(&st.apiKey)
@@ -333,7 +357,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 					Placeholder: keyPlaceholder,
 					Disabled:    locked || st.clearKey,
 				})
-				ui.Show(func() bool { return cur.KeyConfigured && keyValue.Get() == "" }, func() {
+				ui.Show(func() bool { return f.key && keyValue.Get() == "" }, func() {
 					ui.Row().Key("clear-key").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 						ui.Switch(draft(&st.clearKey, s.Refresh), "").Key("switch").Label(t("search_remove_key")).Disabled(locked)
 						ui.Text(t("search_remove_key")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
@@ -343,7 +367,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 			if st.driver == "searxng" {
 				userPlaceholder := t("search_username")
 				passPlaceholder := t("search_password")
-				if cur.BasicConfigured && !st.clearBasic {
+				if f.basic && !st.clearBasic {
 					userPlaceholder = t("search_configured")
 					passPlaceholder = t("search_configured")
 				}
@@ -361,7 +385,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 						Placeholder: passPlaceholder,
 						Disabled:    locked || st.clearBasic,
 					})
-					ui.Show(func() bool { return cur.BasicConfigured && userValue.Get() == "" && passValue.Get() == "" }, func() {
+					ui.Show(func() bool { return f.basic && userValue.Get() == "" && passValue.Get() == "" }, func() {
 						ui.Row().Key("clear-basic").Style(style.Align(style.Center), style.Gap(8)).Children(func() {
 							ui.Switch(draft(&st.clearBasic, s.Refresh), "").Key("switch").Label(t("search_remove_basic")).Disabled(locked)
 							ui.Text(t("search_remove_basic")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
@@ -370,15 +394,18 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 				})
 			}
 		}
-
+	}
+	renderFooter := func() {
+		state := buttons()
 		kit.DialogFooter(c, func() {
-			if m.Revision != st.openedRevision {
-				kit.Secondary(c, t("search_reload")).Key("reload").Disabled(locked).OnClick(func() {
-					openEditor(st, m, cur)
+			if state.reload {
+				kit.Secondary(c, t("search_reload")).Key("reload").Disabled(state.locked).OnClick(func() {
+					openEditor(st, m, current())
 					s.Refresh()
 				})
 			}
-			kit.Secondary(c, t("settings_cancel")).Key("cancel").Disabled(st.saving).OnClick(func() {
+			kit.Secondary(c, t("settings_cancel")).Key("cancel").Disabled(state.saving).OnClick(func() {
+				act := s.SearchActions
 				if st.retry && act != nil && act.ForgetPending != nil {
 					act.ForgetPending()
 				}
@@ -386,10 +413,11 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 				s.Refresh()
 			})
 			saveLabel := t("settings_save")
-			if st.retry {
+			if state.retry {
 				saveLabel = t("search_retry")
 			}
-			kit.PrimaryBusy(c, saveLabel, m.Loading || !m.Connected, st.saving).Key("save").OnClick(func() {
+			kit.PrimaryBusy(c, saveLabel, state.disabled, state.saving).Key("save").OnClick(func() {
+				act := s.SearchActions
 				defer s.Refresh()
 				if st.retry {
 					if act != nil && act.Retry != nil && act.Retry() {
@@ -469,6 +497,13 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 				})
 			})
 		})
+	}
+	open := ui.NewSignal(true)
+	title := t("search_driver_" + st.driver)
+	kit.Dialog(c, open, func(panel ui.Element) {
+		panel.Key("search-editor-" + st.driver).Style(style.Width(func() float32 { return settings.DialogWidth(c, 480+2*kit.DialogInset) })).Label(title)
+		ui.Dynamic(renderFields)
+		ui.Dynamic(renderFooter)
 	})
 	ui.Watch(open.Get, func(shown, _ bool) {
 		if shown || !st.editorOpen {
@@ -479,7 +514,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState) {
 			return
 		}
 
-		if st.retry && act != nil && act.ForgetPending != nil {
+		if act := s.SearchActions; st.retry && act != nil && act.ForgetPending != nil {
 			act.ForgetPending()
 		}
 		st.CloseDialogs()
