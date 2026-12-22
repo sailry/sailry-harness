@@ -361,10 +361,26 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	t := &m.turns[i]
 	key := m.presentation(i)
 	key.target = m.actions
-	if m.slot != m.id {
+	if m.slot != m.id && t.InputOnly && t.Delivery != NoDelivery {
+		// A draft can precede its first published feed. A plain outgoing
+		// message only needs the action owner, text and live delivery label.
+		if _, ok := m.actions.(dockedFeed); !ok || t.Compaction != nil || t.Editing != nil ||
+			t.ExternalSender != nil || t.Origin != nil || t.Marker != nil || len(t.Segments)+len(t.Images)+len(t.Files) != 0 ||
+			len(m.state.turnReferences(m.id, s, t.ID)) != 0 {
+			return nil
+		}
+		key.invalidation = 0
+		key.docked.readonly = s.ReadOnly
+	} else if m.slot != m.id {
 		// The embedded owner can be a different panel on the same session.
 		// Only its own published resources authorize retaining live callbacks.
-		if !t.Reply.Status.Active() || t.Compaction != nil || t.InputOnly || t.Arriving || t.Delivery != NoDelivery {
+		if t.Compaction != nil || t.InputOnly || t.Arriving || t.Delivery != NoDelivery {
+			return nil
+		}
+		// Finished panel rows can share the history snapshot, provided
+		// they have no opaque renderer or live phase of their own.
+		if !t.Reply.Status.Active() && (t.Reply.Phase != PhaseNone || t.Reply.LoginRecovery || t.Reply.Waiting != 0 ||
+			t.Reply.PhaseElapsed != 0 || m.dockedFence("", t.Reply.Blocks)) {
 			return nil
 		}
 		panel := m.dockedPublication()
@@ -486,7 +502,10 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		// A notification requires checking the snapshot, even if the feed
 		// version is unchanged. Retire the row only on a visible change or
 		// a different action target or resource binding.
-		old.generation, old.catalog, old.invalidation = key.generation, key.catalog, key.invalidation
+		old.generation, old.invalidation = key.generation, key.invalidation
+		if m.slot == m.id {
+			old.catalog = key.catalog
+		}
 		if old == key && sameInput() && slices.Equal(prev.citations, r.Citations) && compareBlocks(prev.blocks, r.Blocks, true) {
 			prev.key = key
 			return prev

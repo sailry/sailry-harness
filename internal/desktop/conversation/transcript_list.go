@@ -762,7 +762,7 @@ func (l *transcriptList) view() ui.Element {
 				if t.Reply.Status.Active() {
 					m.bindClock(&cache)
 				}
-				if m.slot != m.id && s.defaultSpeakerAvatar != nil && (pos.text != nil || cache.stream != nil) {
+				if m.slot != m.id && s.defaultSpeakerAvatar != nil && (pos.text != nil || cache.stream != nil || snapshot.published != nil && snapshot.published.history) {
 					s.defaultSpeakerAvatar = m.dockedAvatar
 				}
 				turn := s.turn(m.c, m.id, i, &t, len(m.turns), m.session, m.actions)

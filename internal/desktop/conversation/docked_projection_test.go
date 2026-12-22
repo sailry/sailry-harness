@@ -18,6 +18,67 @@ func (a *dockedResourceActions) DockedResourceRevision() (uint64, string) {
 	return a.revision, a.scope
 }
 
+func TestDockedPendingAndStoppedRows(t *testing.T) {
+	const id, slot = "session", "ssh/session"
+	for _, pending := range []bool{true, false} {
+		s, a := New(), &dockedResourceActions{scope: "first"}
+		session := Session{HideTurnMenus: true, HideTurnChanges: true}
+		turns := []Turn{{ID: "turn", User: "Question"}}
+		if pending {
+			turns[0].InputOnly, turns[0].Arriving, turns[0].Delivery = true, true, Sending
+		} else {
+			a.generation, a.revision = 1, 1
+			turns[0].Reply.Status = Cancelled
+		}
+		name := "stopped"
+		if pending {
+			name = "pending"
+		}
+		t.Run(name, func(t *testing.T) {
+			tt := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				DockedSlot(c, s, slot, id, turns, &session, a, nil)
+			}, 960, 800, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			tt.Frame()
+			update := func(remake bool) {
+				t.Helper()
+				next := session
+				checkRowRefresh(t, tt, remake, func() { s.UpdateSlot(slot, id, turns, &next, a) })
+			}
+			for range 6 {
+				update(false)
+			}
+			if pending {
+				turns[0].Delivery = WaitingToStart
+				update(false)
+				turns[0].InputOnly, turns[0].Arriving, turns[0].Delivery = false, false, NoDelivery
+				turns[0].Reply.Status = Running
+				a.generation, a.revision = 1, 1
+				update(true)
+			} else {
+				a.generation++
+				update(false)
+				turns[0].Reply.Blocks = []Block{{Text: "Partial reply"}}
+				a.generation++
+				update(true)
+				if !tt.HasText("Partial reply") {
+					t.Fatal(tt.Texts())
+				}
+			}
+			a.scope = "other"
+			update(true)
+			turns[0].User = "Edited"
+			update(true)
+			if !tt.HasText("Edited") {
+				t.Fatal(tt.Texts())
+			}
+		})
+	}
+}
+
 func TestDockedResourceOwnership(t *testing.T) {
 	const id, slot = "session", "desk/session"
 	for _, status := range []RunStatus{Running, Completed} {
