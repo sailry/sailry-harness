@@ -1768,7 +1768,10 @@ func (s *State) drawBlock(c *ui.Context, turn string, item blockItem, continuing
 		case SearchBlock:
 			s.grounding(c, key, b)
 		case RetryBlock:
-			s.retry(c, key, b.Retry, continuing && last && phase == AwaitingResponse)
+			if b.Retry != nil {
+				view := retryView{*b.Retry, continuing && last && phase == AwaitingResponse}
+				s.retry(c, key, view.Detail != "", func() retryView { return view })
+			}
 		case VisualBlock:
 			visual(c, "visual", b.Visual)
 		case CompactionBlock:

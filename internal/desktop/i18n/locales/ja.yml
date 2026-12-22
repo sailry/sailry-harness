@@ -633,6 +633,9 @@ chat_model_reconnecting_continuously: 再接続中
 chat_model_retried: モデルリクエスト再試行 %{attempt}/%{limit}
 chat_model_retry_exhausted: 再試行回数の上限に達しました
 chat_model_retry_wait_exhausted: 再試行の待機上限に達しました
+chat_model_retry_sending: リクエストを再送中
+chat_model_retry_waiting: モデルの出力を待機中
+chat_model_retry_receiving: 出力を受信中
 chat_model_server_overloaded: モデルサービスが混雑しています
 chat_reconnecting: 再接続中
 chat_rewind: このターンに戻る

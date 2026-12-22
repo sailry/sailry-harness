@@ -12,3 +12,6 @@ chat_model_policy_rejected: "サービスのポリシーによりリクエスト
 chat_model_request_unavailable: "モデルリクエストを準備できませんでした"
 chat_model_server_overloaded: "モデルサービスが混雑しています"
 chat_model_retry_wait_exhausted: 再試行の待機上限に達しました
+chat_model_retry_sending: "リクエストを再送中"
+chat_model_retry_waiting: "モデルの出力を待機中"
+chat_model_retry_receiving: "出力を受信中"

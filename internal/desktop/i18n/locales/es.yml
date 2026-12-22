@@ -633,6 +633,9 @@ chat_model_reconnecting_continuously: Reconectando
 chat_model_retried: Solicitud de modelo reintentada %{attempt}/%{limit}
 chat_model_retry_exhausted: Límite de reintentos alcanzado
 chat_model_retry_wait_exhausted: Se alcanzó el límite de espera de reintentos
+chat_model_retry_sending: Reenviando solicitud
+chat_model_retry_waiting: Esperando la respuesta del modelo
+chat_model_retry_receiving: Recibiendo respuesta
 chat_model_server_overloaded: Servicio del modelo sobrecargado
 chat_reconnecting: Reconectando
 chat_rewind: Rebobinar a este turno

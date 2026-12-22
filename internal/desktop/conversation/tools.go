@@ -179,11 +179,15 @@ func toolHead(row ui.Element, open func() bool, head func(bool, bool, *kit.Sweep
 
 // plain is a row without details: no caret.
 func plain(c *ui.Context, key any, call Call) {
-	row := rowSize(ui.Row().Key(key), textSize(c), call.wrap).Style(style.Gap(8), style.MaxWidth(style.Fill))
-	if !call.wrap {
+	boundPlain(c, key, call.wrap, func() Call { return call })
+}
+
+func boundPlain(c *ui.Context, key any, wrap bool, read func() Call) {
+	row := rowSize(ui.Row().Key(key), textSize(c), wrap).Style(style.Gap(8), style.MaxWidth(style.Fill))
+	if !wrap {
 		row.Style(style.AlignSelf(style.Start))
 	}
-	toolHead(row, nil, func(hovered, open bool, sw *kit.Sweep) { summary(c, call, hovered, false, false, sw) })
+	toolHead(row, nil, func(hovered, open bool, sw *kit.Sweep) { summary(c, read(), hovered, false, false, sw) })
 }
 
 // pathRow is a file a call touched, as a plain row: it opens the file as a

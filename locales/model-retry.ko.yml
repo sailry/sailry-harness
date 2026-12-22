@@ -12,3 +12,6 @@ chat_model_policy_rejected: "서비스 정책에 따라 요청이 거부됨"
 chat_model_request_unavailable: "모델 요청을 준비할 수 없음"
 chat_model_server_overloaded: "모델 서비스 과부하"
 chat_model_retry_wait_exhausted: 재시도 대기 한도에 도달함
+chat_model_retry_sending: "요청 다시 보내는 중"
+chat_model_retry_waiting: "모델 출력 대기 중"
+chat_model_retry_receiving: "출력 수신 중"

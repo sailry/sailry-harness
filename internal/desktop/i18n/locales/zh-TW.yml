@@ -633,6 +633,9 @@ chat_model_reconnecting_continuously: 正在重新連線
 chat_model_retried: 模型請求已重試 %{attempt}/%{limit}
 chat_model_retry_exhausted: 重試次數已用盡
 chat_model_retry_wait_exhausted: 重試等待時間已用盡
+chat_model_retry_sending: 正在重新傳送請求
+chat_model_retry_waiting: 等待模型輸出
+chat_model_retry_receiving: 正在接收輸出
 chat_model_server_overloaded: 模型服務繁忙
 chat_reconnecting: 正在重連
 chat_rewind: 回退到此回合

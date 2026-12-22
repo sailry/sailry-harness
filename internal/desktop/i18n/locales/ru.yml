@@ -633,6 +633,9 @@ chat_model_reconnecting_continuously: Переподключение
 chat_model_retried: Тип запроса перепробован %{attempt}/%{limit}
 chat_model_retry_exhausted: Достигнут предел повторных попыток
 chat_model_retry_wait_exhausted: Достигнут предел ожидания повтора
+chat_model_retry_sending: Повторная отправка запроса
+chat_model_retry_waiting: Ожидание ответа модели
+chat_model_retry_receiving: Получение ответа
 chat_model_server_overloaded: Сервис модели перегружен
 chat_reconnecting: Повторное подключение
 chat_rewind: Перематывать до этого поворота

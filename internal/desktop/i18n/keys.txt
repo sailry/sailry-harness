@@ -650,6 +650,9 @@ chat_model_reconnecting_continuously
 chat_model_retried
 chat_model_retry_exhausted
 chat_model_retry_wait_exhausted
+chat_model_retry_sending
+chat_model_retry_waiting
+chat_model_retry_receiving
 chat_model_server_overloaded
 chat_reconnecting
 chat_rewind

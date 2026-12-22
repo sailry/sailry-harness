@@ -33,7 +33,7 @@ func (m *sessionMount) dataReply(t *Turn) bool {
 	for i := range r.Blocks {
 		b := &r.Blocks[i]
 		switch b.Kind {
-		case ChildrenBlock, ToolsBlock:
+		case ChildrenBlock, ToolsBlock, RetryBlock:
 			work = true
 			for j := range b.Calls {
 				call := &b.Calls[j]
@@ -230,6 +230,7 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 		resource       uint64
 		kind           BlockKind
 		active, videos bool
+		detail         bool
 		phase          Phase
 	}
 	var snapshot []Block
@@ -266,7 +267,7 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 		case ReasoningBlock:
 			x.active = live && item.last && phase == Thinking
 		case RetryBlock:
-			x.active = live && item.last && phase == AwaitingResponse
+			x.detail = item.b.Retry != nil && item.b.Retry.Detail != ""
 		case ProgressBlock:
 			x.active = live
 		case ToolsBlock, ImagesBlock, FilesBlock:
@@ -284,12 +285,27 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 		}
 		scope(func() {
 			m.withSession(func() {
-				if x.kind == ToolsBlock {
+				if x.kind == ToolsBlock || x.kind == RetryBlock {
 					row := ui.Column().Key(x.key)
 					if b.cache.enterBlock(x.motion, x.kind) {
 						row.Style(blockEnter)
 					}
-					row.Children(func() { s.boundTools(c, func() []Call { return content.Get().Calls }, true) })
+					row.Children(func() {
+						if x.kind == ToolsBlock {
+							s.boundTools(c, func() []Call { return content.Get().Calls }, true)
+							return
+						}
+						// Keep the button and any open provider details mounted as
+						// progress changes or a response starts below this row.
+						retry := ui.NewMemo(func() retryView {
+							item, phase, live, _ := read()
+							if item.b.Retry == nil {
+								return retryView{}
+							}
+							return retryView{*item.b.Retry, live && item.last && phase == AwaitingResponse}
+						})
+						s.retry(c, x.key, x.detail, retry.Get)
+					})
 					return
 				}
 				item := blockItem{key: x.key, motionKey: x.motion, b: *content.Get(), videos: x.videos, last: true}

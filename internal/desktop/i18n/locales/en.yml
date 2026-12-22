@@ -633,6 +633,9 @@ chat_model_reconnecting_continuously: Reconnecting
 chat_model_retried: Model request retried %{attempt}/%{limit}
 chat_model_retry_exhausted: Retry limit reached
 chat_model_retry_wait_exhausted: Retry wait limit reached
+chat_model_retry_sending: Resending request
+chat_model_retry_waiting: Waiting for model output
+chat_model_retry_receiving: Receiving output
 chat_model_server_overloaded: Model service overloaded
 chat_reconnecting: Reconnecting
 chat_rewind: Rewind to this turn

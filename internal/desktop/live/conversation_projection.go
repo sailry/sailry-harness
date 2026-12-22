@@ -504,9 +504,15 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		if position, ok := positions[owner]; ok {
 			t := &turns[position]
 			blockCount := len(t.Reply.Blocks)
-			phase := projectParts(&t.Reply, &texts[position], draft.Parts, draft.ID, draft.Speaker, roleIDString(draft.SpeakerRole), draft.Turn, draft.Branch, associations, started, launches, language, segmentFrom(t), nil)
-			clocks.record(position, time.Time{}, phase)
-			if phase := draftPhase(draft.Parts); phase != conversation.PhaseNone {
+			compacting := projectParts(&t.Reply, &texts[position], draft.Parts, draft.ID, draft.Speaker, roleIDString(draft.SpeakerRole), draft.Turn, draft.Branch, associations, started, launches, language, segmentFrom(t), nil)
+			clocks.record(position, time.Time{}, compacting)
+			phase, progress := draftActivity(draft.Parts)
+			// Match the committed tail before this draft appended its first
+			// text. A late packet cannot revive another request or attempt.
+			if draft.Author == "assistant" && draft.Turn == owner && t.Reply.Status == conversation.Running && blockCount > segmentFrom(t) {
+				progress.apply(t.Reply.Blocks[blockCount-1].Retry, phase)
+			}
+			if phase != conversation.PhaseNone {
 				t.Reply.Phase = phase
 				// Reasoning the transcript does not show keeps the returned
 				// call's sweep, so a brief thought does not flash a phase row.
@@ -1367,8 +1373,40 @@ func hasModelOutput(parts []protocol.ConversationPart) bool {
 	return false
 }
 
+type retryProgress struct {
+	Type, ID, Phase string
+	Attempt         int
+}
+
+func (p retryProgress) apply(r *conversation.Retry, phase conversation.Phase) {
+	if r == nil || p.ID == "" || p.ID != r.Request || p.Attempt <= 0 || p.Attempt != r.Attempt {
+		return
+	}
+	switch phase {
+	case conversation.Thinking:
+		r.Progress = "turn_thinking"
+	case conversation.Generating:
+		r.Progress = "turn_generating"
+	case conversation.PhaseNone:
+		switch p.Phase {
+		case "sending":
+			r.Progress = "chat_model_retry_sending"
+		case "waiting":
+			r.Progress = "chat_model_retry_waiting"
+		case "receiving":
+			r.Progress = "chat_model_retry_receiving"
+		}
+	}
+}
+
 func draftPhase(parts []protocol.ConversationPart) conversation.Phase {
+	phase, _ := draftActivity(parts)
+	return phase
+}
+
+func draftActivity(parts []protocol.ConversationPart) (conversation.Phase, retryProgress) {
 	phase := conversation.PhaseNone
+	var progress retryProgress
 	for _, part := range parts {
 		switch part.Kind {
 		case "text":
@@ -1381,14 +1419,20 @@ func draftPhase(parts []protocol.ConversationPart) conversation.Phase {
 			}
 		case "resource":
 			if raw, ok := detail[json.RawMessage](part.Data); ok {
-				var value struct{ Type string }
-				if json.Unmarshal(raw, &value) == nil && value.Type == "compacting" {
+				var value retryProgress
+				if json.Unmarshal(raw, &value) != nil {
+					continue
+				}
+				switch value.Type {
+				case "compacting":
 					phase = conversation.Compacting
+				case "model_retry_progress":
+					progress = value
 				}
 			}
 		}
 	}
-	return phase
+	return phase, progress
 }
 
 func terminalInteraction(name string) bool {

@@ -633,6 +633,9 @@ chat_model_reconnecting_continuously: Reconnexion en cours
 chat_model_retried: Modèle de demande réessayé %{attempt}/%{limit}
 chat_model_retry_exhausted: Limite de tentatives atteinte
 chat_model_retry_wait_exhausted: Limite d’attente des nouvelles tentatives atteinte
+chat_model_retry_sending: Nouvel envoi de la requête
+chat_model_retry_waiting: En attente de la réponse du modèle
+chat_model_retry_receiving: Réception en cours
 chat_model_server_overloaded: Service de modèle surchargé
 chat_reconnecting: Reconnexion en cours
 chat_rewind: Revenez à ce tour

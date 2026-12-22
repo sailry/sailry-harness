@@ -372,14 +372,17 @@ func (s *State) searchResult(c *ui.Context, id string) {
 	})
 }
 
-// retry is a model request retried: a Network row, shimmering while it
-// retries, opening the provider's message.
-func (s *State) retry(c *ui.Context, key string, r *Retry, active bool) {
-	p := theme.Of(c)
+type retryView struct {
+	Retry
+	active bool
+}
+
+func (r retryView) head(c *ui.Context) Call {
+	active := r.active && !r.Stopped && !r.Exhausted
 	label := ""
 	waitExhausted := r.Stopped && r.Reason == "chat_model_retry_wait_exhausted"
 	switch {
-	case r.Reason == "chat_model_quota_wait" && active && !r.Stopped:
+	case r.Reason == "chat_model_quota_wait" && active && r.Progress == "":
 		label = i18n.T(c, r.Reason)
 	case r.Exhausted:
 		label = i18n.T(c, "chat_model_retry_exhausted")
@@ -392,19 +395,26 @@ func (s *State) retry(c *ui.Context, key string, r *Retry, active bool) {
 	default:
 		label = i18n.T(c, "chat_model_connection_retried")
 	}
-	head := Call{Label: label, Icon: "network", Running: active && !r.Stopped, Warning: r.Exhausted || r.Stopped}
+	head := Call{Label: label, Icon: "network", Running: active, Warning: r.Exhausted || r.Stopped, steady: true}
 	// Exhausted attempts and waiting limits are already named in the label.
-	if r.Reason != "" && r.Reason != "chat_model_quota_wait" && !r.Exhausted && !waitExhausted {
+	if r.Progress != "" && !head.Warning {
+		head.Detail = i18n.T(c, r.Progress)
+	} else if r.Reason != "" && r.Reason != "chat_model_quota_wait" && !r.Exhausted && !waitExhausted {
 		head.Detail = i18n.T(c, r.Reason)
 	}
-	if r.Detail == "" {
-		plain(c, "retry-"+key, head)
+	return head
+}
+
+func (s *State) retry(c *ui.Context, key string, hasDetail bool, read func() retryView) {
+	if !hasDetail {
+		boundPlain(c, "retry-"+key, false, func() Call { return read().head(c) })
 		return
 	}
-	s.disclosure(c, "retry-"+key, func(hovered, open bool, sw *kit.Sweep) { summary(c, head, hovered, true, open, sw) }, 4, 8, func() {
+	p := theme.Of(c)
+	s.disclosure(c, "retry-"+key, func(hovered, open bool, sw *kit.Sweep) { summary(c, read().head(c), hovered, true, open, sw) }, 4, 8, func() {
 		box := ui.ScrollView().Style(style.MaxHeight(160))
 		box.Children(func() {
-			ui.Text(r.Detail).Selectable().Style(style.FontSize(textSize(c)), style.TextColor(p.MutedForeground))
+			ui.Text(func() string { return read().Detail }).Selectable().Style(style.FontSize(textSize(c)), style.TextColor(p.MutedForeground))
 		})
 		s.span(box, 0, 0, 0)
 	})

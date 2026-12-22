@@ -303,6 +303,7 @@ type Retry struct {
 	Request        string // shared by the attempts of one model request
 	Attempt, Limit int
 	Reason         string
+	Progress       string // i18n key for this attempt's live draft only
 	Detail         string // the provider's message, shown when opened
 	Exhausted      bool
 	Stopped        bool

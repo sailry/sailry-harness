@@ -633,6 +633,9 @@ chat_model_reconnecting_continuously: Verbindung wird wiederhergestellt
 chat_model_retried: Modellanfrage wiederholt %{attempt}/%{limit}
 chat_model_retry_exhausted: Wiederholungslimit erreicht
 chat_model_retry_wait_exhausted: Wartezeit für Wiederholungen ausgeschöpft
+chat_model_retry_sending: Anfrage wird erneut gesendet
+chat_model_retry_waiting: Warten auf Modellausgabe
+chat_model_retry_receiving: Ausgabe wird empfangen
 chat_model_server_overloaded: Modelldienst überlastet
 chat_reconnecting: Verbindung wird wiederhergestellt
 chat_rewind: Zurückspulen auf diese Runde

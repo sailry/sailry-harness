@@ -633,6 +633,9 @@ chat_model_reconnecting_continuously: 다시 연결 중
 chat_model_retried: 모델 요청 재시도 %{attempt}/%{limit}
 chat_model_retry_exhausted: 재시도 횟수 한도에 도달함
 chat_model_retry_wait_exhausted: 재시도 대기 한도에 도달함
+chat_model_retry_sending: 요청 다시 보내는 중
+chat_model_retry_waiting: 모델 출력 대기 중
+chat_model_retry_receiving: 출력 수신 중
 chat_model_server_overloaded: 모델 서비스 과부하
 chat_reconnecting: 다시 연결 중
 chat_rewind: 이번 턴으로 되감기
