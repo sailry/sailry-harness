@@ -8,12 +8,13 @@ import (
 
 // Bind clocks to the virtual row's lifetime. Only a change of origin
 // restarts a timer. Immutable captures and previews use supplied durations.
-func (m *sessionMount) bindClock(cache *turnCache, i int, id string) {
+func (m *sessionMount) bindClock(cache *turnCache) {
 	type origins struct{ start, phase time.Time }
 	stream := cache.stream
 	source := ui.NewMemo(func() origins {
 		m.revision.Get()
-		if i >= len(m.turns) || m.turns[i].ID != id {
+		i := cache.index()
+		if i < 0 {
 			return origins{}
 		}
 		r := &m.turns[i].Reply
@@ -57,7 +58,8 @@ func (m *sessionMount) bindClock(cache *turnCache, i int, id string) {
 			return stream.elapsed.Get()
 		}
 		m.revision.Get()
-		if i >= len(m.turns) || m.turns[i].ID != id {
+		i := cache.index()
+		if i < 0 {
 			return ""
 		}
 		if k := m.turns[i].Compaction; k != nil {
@@ -73,7 +75,8 @@ func (m *sessionMount) bindClock(cache *turnCache, i int, id string) {
 			return stream.phaseElapsed.Get()
 		}
 		m.revision.Get()
-		if i >= len(m.turns) || m.turns[i].ID != id {
+		i := cache.index()
+		if i < 0 {
 			return 0
 		}
 		return m.turns[i].Reply.PhaseElapsed.Truncate(time.Second)

@@ -12,10 +12,10 @@ import (
 // change to a section's length reaches For, and each child observes its own
 // visible values (including mutations to recycled slices).
 type replyBinding struct {
-	mount *sessionMount
-	index int
-	id    string
-	cache *turnCache
+	mount  *sessionMount
+	status RunStatus
+	id     string
+	cache  *turnCache
 }
 
 // A direct projection can replay tool and child batches without a feed
@@ -71,10 +71,11 @@ type replyView struct {
 func (b *replyBinding) project(key string, segment int, latest, open bool) *replyView {
 	m := b.mount
 	v := &replyView{}
-	if b.index >= len(m.turns) || m.turns[b.index].ID != b.id || m.session == nil {
+	i := b.cache.index()
+	if i < 0 || m.session == nil {
 		return v
 	}
-	t := &m.turns[b.index]
+	t := &m.turns[i]
 	r := &t.Reply
 	blocks := cited(r.Blocks, r.Citations)
 	if len(t.Segments) != 0 {
@@ -125,7 +126,7 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 
 func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool) {
 	m, s := b.mount, b.mount.state
-	status := m.turns[b.index].Reply.Status
+	status := b.status
 	if !latest {
 		status = Completed
 	}
@@ -143,14 +144,15 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 	}
 	source := ui.NewMemo(func() version {
 		revision := m.revision.Get()
-		if b.index >= len(m.turns) || m.turns[b.index].ID != b.id {
+		i := b.cache.index()
+		if i < 0 {
 			return version{}
 		}
 		host, ok := m.actions.(publishedTranscript)
 		if !ok {
 			return version{generation: revision}
 		}
-		r := &m.turns[b.index].Reply
+		r := &m.turns[i].Reply
 		return version{host.TranscriptGeneration(), host.TranscriptPageRevision(), host.TranscriptResourceRevision(), r.Phase, r.Waiting, r.LoginRecovery}
 	})
 	view := ui.NewMemo(func() *replyView {

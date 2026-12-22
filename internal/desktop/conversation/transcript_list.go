@@ -622,13 +622,13 @@ func (r *rowSnapshot) position(m *sessionMount, id string, i int, revision uint6
 	r.published = next
 	if next != nil {
 		revision = next.revision
-		// Search marks follow the row independently. Only active
-		// bindings need the absolute index.
-		if next.history {
-			return rowPosition{revision: revision}
+		// A page can move this turn while its reply streams. Both the
+		// block bindings and the clock follow the keyed row's live index.
+		if next.history || next.bound {
+			return rowPosition{revision: revision, bound: next.bound}
 		}
 	}
-	return rowPosition{revision: revision, index: i, bound: next != nil && next.bound}
+	return rowPosition{revision: revision, index: i}
 }
 
 func (l *transcriptList) view() ui.Element {
@@ -741,7 +741,7 @@ func (l *transcriptList) view() ui.Element {
 				}
 				cache.stream, cache.binding = nil, nil
 				if pos.bound {
-					cache.binding = &replyBinding{mount: m, index: i, id: id, cache: &cache}
+					cache.binding = &replyBinding{mount: m, status: t.Reply.Status, id: id, cache: &cache}
 				} else if i == len(m.turns)-1 {
 					if shape, src := m.streamTail(); shape.id != "" {
 						v := &mountedStream{row: i, revision: pos.revision, shape: shape, text: ui.NewSignal(src),
@@ -759,7 +759,7 @@ func (l *transcriptList) view() ui.Element {
 				}
 				cache.elapsed, cache.phaseElapsed = nil, nil
 				if t.Reply.Status.Active() {
-					m.bindClock(&cache, i, id)
+					m.bindClock(&cache)
 				}
 				if m.slot != m.id && s.defaultSpeakerAvatar != nil && (pos.text != nil || cache.stream != nil) {
 					s.defaultSpeakerAvatar = m.dockedAvatar
