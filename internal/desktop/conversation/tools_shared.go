@@ -2,11 +2,14 @@ package conversation
 
 import (
 	"encoding/csv"
+	"encoding/json"
 	"slices"
 	"strings"
 
+	"github.com/buger/jsonparser"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // Layout metrics.
@@ -157,6 +160,37 @@ func toolKindRuns(calls []Call) [][]*Call {
 		runs[j] = append(runs[j], call)
 	}
 	return runs
+}
+
+func skillTool(name string) bool {
+	return name == "load_skill" || name == "read_skill_resource"
+}
+
+// Older disclosures can contain formatted arguments or results. Change only
+// the top-level skill field in the displayed text, leaving paths, content,
+// the original output and the copy action untouched.
+func skillResultText(text string) string {
+	if !strings.HasPrefix(strings.TrimSpace(text), "{") || !strings.Contains(text, `"skill"`) {
+		return text
+	}
+	data := []byte(text)
+	if !json.Valid(data) {
+		return text
+	}
+	key, err := jsonparser.GetString(data, "skill")
+	if err != nil {
+		return text
+	}
+	name := protocol.SkillDisplayName(key)
+	if name == key {
+		return text
+	}
+	value, _ := json.Marshal(name)
+	display, err := jsonparser.Set(data, value, "skill")
+	if err != nil {
+		return text
+	}
+	return string(display)
 }
 
 // toolKindHead is a tool's row: its latest call, active while any call runs,

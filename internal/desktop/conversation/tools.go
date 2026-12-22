@@ -16,6 +16,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 // rowColor is the color of a row's icon and label, first match winning.
@@ -109,6 +110,10 @@ func summary(c *ui.Context, call Call, hovered, caret, open bool, sw *kit.Sweep)
 		countMark(c, size, call.count, color)
 	}
 	detail, code := call.Detail, call.Code
+	if skillTool(call.Name) {
+		// Keep the original detail as the identity for grouping and counts.
+		detail = protocol.SkillDisplayName(detail)
+	}
 	if detail != "" {
 		span := ui.Span{Text: detail, Style: style.Of(style.FontSize(size), style.TextColor(color))}
 		if code {
@@ -710,6 +715,9 @@ func (s *State) renderOutput(c *ui.Context, call Call, paths bool) {
 				})
 			} else {
 				text := o.Text
+				if skillTool(call.Name) {
+					text = skillResultText(text)
+				}
 				if o.Command {
 					text, _ = lastLines(text)
 				}
