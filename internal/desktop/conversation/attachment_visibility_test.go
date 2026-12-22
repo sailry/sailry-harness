@@ -97,3 +97,54 @@ func TestConversationImagesTrackVisibleSources(t *testing.T) {
 	frame()
 	checkReaders(0)
 }
+
+func TestImageMembershipUpdatesWithoutRemountingMessage(t *testing.T) {
+	for _, direct := range []bool{false, true} {
+		name := "transcript"
+		if direct {
+			name = "gallery"
+		}
+		t.Run(name, func(t *testing.T) {
+			picture := Image{ID: "plot", Name: "Plot", Width: 80, Height: 40}
+			gone := ui.NewSignal(false)
+			width := ui.NewSignal(80)
+			s := New()
+			s.resolveImage = func(_ string, im Image) Image {
+				im.Missing = gone.Get()
+				im.Width = width.Get()
+				return im
+			}
+			session := &Session{ResolveImage: s.resolveImage}
+			turns := []Turn{{ID: "review", User: "Check this chart", Images: []Image{picture}}}
+			tt := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				if direct {
+					s.thumbnails(c, "gallery", []Image{picture}, false)
+				} else {
+					View(c, s, "chat", turns, session, still{})
+				}
+			}, 800, 800, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			tt.Frame()
+			before := len(tt.Remakes())
+			width.Set(70)
+			tt.Frame()
+			for _, rec := range tt.Remakes()[before:] {
+				if rec.Remade() {
+					t.Fatalf("resizing picture remounted the tile: %+v", rec)
+				}
+			}
+			label := i18n.In("en", "chat_image_missing")
+			checkRowRefresh(t, tt, false, func() { gone.Set(true) })
+			if !tt.HasText(label) {
+				t.Fatalf("missing state was not applied: %q", tt.Texts())
+			}
+			checkRowRefresh(t, tt, false, func() { gone.Set(false) })
+			if _, ok := tt.AccessByRole(ui.RoleButton, "Plot"); !ok || tt.HasText(label) {
+				t.Fatalf("restored image is missing: %q", tt.Texts())
+			}
+		})
+	}
+}

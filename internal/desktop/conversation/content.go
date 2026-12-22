@@ -3,6 +3,7 @@ package conversation
 import (
 	"cmp"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -164,102 +165,113 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 	}
 	// Only a missing picture changes the group. Bind dimensions on the tile
 	// itself so receiving pixels never recreates its InView subscription.
-	shown := make([]Image, 0, len(list))
-	var facts []*ui.Memo[Image]
-	missing := 0
-	for _, original := range list {
-		im := original
-		var current *ui.Memo[Image]
-		if resolve != nil {
-			current = ui.NewMemoFunc(func() Image {
+	facts := make([]*ui.Memo[Image], len(list))
+	if resolve != nil {
+		for i, original := range list {
+			facts[i] = ui.NewMemoFunc(func() Image {
 				im := original
 				im.thumbnailFactsOnly = true
 				im = resolve(session, im)
 				im.thumbnailFactsOnly = false
 				return im
 			}, nil)
-			gone := ui.NewMemo(func() bool { v := current.Get(); return v.Missing && v.Source == nil })
-			if gone.Get() {
-				missing++
-				continue
+		}
+	}
+	indices := ui.NewMemoFunc(func() []int {
+		visible := make([]int, 0, len(list))
+		for i, im := range list {
+			if v := facts[i]; v != nil {
+				im = v.Get()
 			}
-			im = current.Peek()
-		} else if im.Missing && im.Source == nil {
-			missing++
-			continue
-		}
-		shown = append(shown, im)
-		facts = append(facts, current)
-	}
-	picture := func(i int) Image {
-		if facts[i] != nil {
-			return facts[i].Get()
-		}
-		return shown[i]
-	}
-	viewer := s.viewOf(slot)
-	open := func(i int) {
-		for j, v := range facts {
-			if v != nil {
-				shown[j] = v.Peek()
+			if !im.Missing || im.Source != nil {
+				visible = append(visible, i)
 			}
 		}
-		viewer.Show(shown, i)
-	}
-	propsFor := func(im Image) kit.ImageProps {
-		props := kit.ImageProps{Alt: im.Name, QuietLoading: end, MediaLoading: !end}
-		if resolve != nil && im.Source == nil {
-			props.SourceInView = func() (ui.ImageSource, *ui.VideoPlayer) {
-				tile := resolve(session, im)
-				if view := s.views[slot]; view != nil && view.IsOpen() {
-					return tile.Source, nil
+		return visible
+	}, slices.Equal[[]int])
+	// Own the membership binding here. This can mount outside a turn,
+	// and an unavailable image should never invalidate the parent row.
+	ui.Dynamic(func() {
+		visible := indices.Get()
+		missing := len(list) - len(visible)
+		shown := make([]Image, len(visible))
+		for j, i := range visible {
+			if facts[i] != nil {
+				shown[j] = facts[i].Peek()
+			} else {
+				shown[j] = list[i]
+			}
+		}
+		picture := func(i int) Image {
+			if facts[visible[i]] != nil {
+				return facts[visible[i]].Get()
+			}
+			return shown[i]
+		}
+		viewer := s.viewOf(slot)
+		open := func(i int) {
+			for j, i := range visible {
+				if v := facts[i]; v != nil {
+					shown[j] = v.Peek()
 				}
-				return tile.Source, tile.Animation
 			}
-			props.OpenWhileLoading = im.OriginalRevision != ""
+			viewer.Show(shown, i)
 		}
-		return props
-	}
-	if generated && len(shown) > 1 {
-		kit.GeneratedMediaRow(c, "image", len(shown), func(c *ui.Context, i int) {
-			im := shown[i]
-			props := propsFor(im)
-			props.Fill = true
-			props.OnOpen = func() { open(i) }
-			kit.Image(c, im.Source, props).Style(style.Width(style.Fill), style.MaxWidth(style.Fill), style.Dynamic(func() style.Attr {
-				w, h := thumbnailSize(picture(i), false)
-				return style.AspectRatio(w / h)
-			}))
-		})
-	} else {
-		row := ui.Row().Key(key).Style(style.Wrap(true), style.Gap(8))
-		if end {
-			row.Style(style.Justify(style.End))
+		propsFor := func(im Image) kit.ImageProps {
+			props := kit.ImageProps{Alt: im.Name, QuietLoading: end, MediaLoading: !end}
+			if resolve != nil && im.Source == nil {
+				props.SourceInView = func() (ui.ImageSource, *ui.VideoPlayer) {
+					tile := resolve(session, im)
+					if view := s.views[slot]; view != nil && view.IsOpen() {
+						return tile.Source, nil
+					}
+					return tile.Source, tile.Animation
+				}
+				props.OpenWhileLoading = im.OriginalRevision != ""
+			}
+			return props
 		}
-		row.Children(func() {
-			for i, im := range shown {
+		if generated && len(shown) > 1 {
+			kit.GeneratedMediaRow(c, "image", len(shown), func(c *ui.Context, i int) {
+				im := shown[i]
 				props := propsFor(im)
-				props.OnOpen = func() { open(i) }
-				if len(shown) > 1 {
-					props.Size = replyTileSize(len(shown))
-					kit.Image(c, im.Source, props).Key(i)
-					continue
-				}
 				props.Fill = true
-				kit.Image(c, im.Source, props).Key(i).Style(style.Dynamic(func() style.Attr {
-					w, h := thumbnailSize(picture(i), end)
-					k := min(1, thumbMax/max(w, h))
-					return style.Of(style.Width(w*k), style.Height(h*k))
+				props.OnOpen = func() { open(i) }
+				kit.Image(c, im.Source, props).Style(style.Width(style.Fill), style.MaxWidth(style.Fill), style.Dynamic(func() style.Attr {
+					w, h := thumbnailSize(picture(i), false)
+					return style.AspectRatio(w / h)
 				}))
+			})
+		} else {
+			row := ui.Row().Key(key).Style(style.Wrap(true), style.Gap(8))
+			if end {
+				row.Style(style.Justify(style.End))
 			}
-		})
-	}
-	for i := range missing {
-		ui.Text(i18n.T(c, "chat_image_missing")).Key(struct {
-			Key   string
-			Index int
-		}{key, i}).Style(style.FontSize(textSize(c)), style.TextColor(theme.Of(c).MutedForeground))
-	}
+			row.Children(func() {
+				for i, im := range shown {
+					props := propsFor(im)
+					props.OnOpen = func() { open(i) }
+					if len(shown) > 1 {
+						props.Size = replyTileSize(len(shown))
+						kit.Image(c, im.Source, props).Key(i)
+						continue
+					}
+					props.Fill = true
+					kit.Image(c, im.Source, props).Key(i).Style(style.Dynamic(func() style.Attr {
+						w, h := thumbnailSize(picture(i), end)
+						k := min(1, thumbMax/max(w, h))
+						return style.Of(style.Width(w*k), style.Height(h*k))
+					}))
+				}
+			})
+		}
+		for i := range missing {
+			ui.Text(i18n.T(c, "chat_image_missing")).Key(struct {
+				Key   string
+				Index int
+			}{key, i}).Style(style.FontSize(textSize(c)), style.TextColor(theme.Of(c).MutedForeground))
+		}
+	})
 }
 
 func pendingReplyImage(c *ui.Context, label string, count int) {
