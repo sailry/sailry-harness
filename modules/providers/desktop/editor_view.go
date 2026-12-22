@@ -188,7 +188,7 @@ func pickerMethods(b *preview.Brand, group string) []preview.Method {
 // to use. The welcome guide wraps the selection with before and after.
 func brandPicker(c *ui.Context, m *Controller, node string, brands []preview.Brand, before, after func()) {
 	p := theme.Of(c)
-	choiceButton := func(key, label, mark, group string, pick func()) {
+	choiceButton := func(key, label, mark string, pick func()) {
 		choose := func() {
 			if m.Live && !m.providerHostAvailable(node) {
 				kit.Toast(c, kit.Failed, i18n.T(c, "onboarding_host_unavailable"))
@@ -206,27 +206,15 @@ func brandPicker(c *ui.Context, m *Controller, node string, brands []preview.Bra
 			}
 		}
 		if before == nil {
-			btn := kit.Ghost(c, label, false).Key(key).Style(style.Height(42), style.Gap(8), style.MinWidth(0)).OnClick(choose)
-			api := group == "provider_access_key"
-			if api {
-				btn.Style(style.Justify(style.Start), style.Height(44))
-			} else {
-				btn.Style(style.BorderWidth(1), style.BorderColor(p.Border))
-				if group == "provider_access_login" {
-					btn.Style(style.Background(p.Muted.Alpha(.5)))
-				}
-				if mark == "custom" {
-					btn.Style(style.BorderStyle(style.Dashed))
-				}
-			}
+			btn := kit.Ghost(c, label, false).Key(key).Style(style.Height(44), style.Gap(8), style.MinWidth(0), style.Justify(style.Start)).OnClick(choose)
 			btn.Children(func() {
-				if api {
-					ui.Row().Style(style.Size(30, 30), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0), style.Radius(p.Radius), style.Background(p.Muted)).Children(func() { kit.Logo(c, mark, label, 19) })
-				} else if mark == "custom" {
-					ui.Icon(icons.Code).Style(style.FontSize(20))
-				} else {
-					kit.Logo(c, mark, label, 20)
-				}
+				ui.Row().Style(style.Size(30, 30), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0), style.Radius(p.Radius), style.Background(p.Muted)).Children(func() {
+					if mark == "custom" {
+						ui.Icon(icons.Code).Style(style.FontSize(19))
+					} else {
+						kit.Logo(c, mark, label, 19)
+					}
+				})
 				ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.Shrink(1))
 			})
 			return
@@ -270,11 +258,9 @@ func brandPicker(c *ui.Context, m *Controller, node string, brands []preview.Bra
 				ui.Row().Style(style.Wrap(true), style.Gap(8)).Children(fill)
 				return
 			}
-			cols, gap := min(n, 3), float32(8)
-			if key == "provider_access_key" {
-				cols, gap = 4, 4
-			}
-			cols = max(1, min(cols, int((width+gap)/144)))
+			// Reserve the same columns even when a section or search has a single match.
+			const gap float32 = 4
+			cols := max(1, min(4, int((width+gap)/144)))
 			ui.Box().Style(style.Columns(style.Repeat(cols, style.Fr(1))), style.Gap(gap), style.Width(style.Fill)).Children(fill)
 		})
 	}
@@ -335,7 +321,7 @@ func brandPicker(c *ui.Context, m *Controller, node string, brands []preview.Bra
 			}
 			group(access, len(choices), func() {
 				for _, x := range choices {
-					choiceButton(channelKey(x.brand.Node, x.brand.ID), x.label, x.mark, access, func() { m.chooseProvider(x.brand, x.methods) })
+					choiceButton(channelKey(x.brand.Node, x.brand.ID), x.label, x.mark, func() { m.chooseProvider(x.brand, x.methods) })
 				}
 			})
 		}

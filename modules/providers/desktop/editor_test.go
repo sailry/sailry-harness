@@ -730,3 +730,52 @@ func TestProviderEditorRefreshWithManualImage(t *testing.T) {
 		t.Fatalf("refresh lost manual settings: %+v", d)
 	}
 }
+
+func TestProviderPickerSingleChoicesAlignWithGrid(t *testing.T) {
+	for _, width := range []float32{900, 550} {
+		m := testController()
+		m.Brands = []preview.Brand{
+			{ID: "openai", Name: "OpenAI", Methods: []preview.Method{{ID: "chat-gpt-oauth", Name: "ChatGPT", Login: "provider_access_login", Auth: preview.AuthOAuth}, {ID: "key", Auth: preview.AuthKey}}},
+			{ID: "anthropic", Name: "Anthropic", Methods: []preview.Method{{ID: "claude-key", Auth: preview.AuthKey}}},
+			{ID: "antigravity", Name: "Antigravity", Methods: []preview.Method{{ID: "acp", Auth: preview.AuthNone}}},
+		}
+		m.provider.add(m)
+		view := uitest.New(func(c *ui.Context) {
+			i18n.Bind(c, testCatalog)
+			providerEditorDialog(c, m)
+		}, int(width), 640, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		t.Cleanup(view.Close)
+		defer checkProviderSignals(t, view)
+		view.Frame()
+		view.Advance(time.Second)
+		bounds := func(label string) ui.Rect {
+			t.Helper()
+			button, ok := view.AccessByRole(ui.RoleButton, label)
+			if !ok {
+				t.Fatalf("missing %q: %q", label, view.Texts())
+			}
+			return button.Bounds
+		}
+		api := bounds("OpenAI")
+		check := func(label string) {
+			t.Helper()
+			b := bounds(label)
+			if b.X != api.X || b.W != api.W || b.H != api.H || b.W <= 0 || b.W > width/2 {
+				t.Errorf("width %.0f: %s at %+v, want same column and size as %+v", width, label, b, api)
+			}
+		}
+		check("ChatGPT")
+		check("Antigravity")
+		search, ok := view.AccessByRole(ui.RoleTextField, testCatalog.In("en", "provider_picker_search"))
+		if !ok {
+			t.Fatal("no search field")
+		}
+		view.ClickAt(search.Bounds.Center())
+		view.Type("antigravity")
+		view.Frame()
+		check("Antigravity")
+		if view.HasText("ChatGPT") {
+			t.Fatal("account survived filter")
+		}
+	}
+}
