@@ -110,3 +110,38 @@ func TestBoundGuidanceRetainsEarlierPartsAndFoldsOnCompletion(t *testing.T) {
 		t.Fatalf("failed to fold work on completion: %q", tt.Texts())
 	}
 }
+
+func TestPublishedIndependentToolsOnlyReplaceChangedCall(t *testing.T) {
+	for _, compact := range []bool{false, true} {
+		t.Run(fmt.Sprint(compact), func(t *testing.T) {
+			s, session := New(), &Session{}
+			s.CompactDisplay = compact
+			a := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+			var blocks []Block
+			for i := range 28 {
+				blocks = append(blocks, Block{Kind: ToolsBlock, Calls: []Call{{ID: fmt.Sprint(i), Label: fmt.Sprintf("Operation %d", i), Standalone: true, Terminal: compact}}})
+			}
+			turns := []Turn{{ID: "many", Reply: Reply{Status: Running, Phase: ExecutingTool, Blocks: blocks}}}
+			tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 980, 1500, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			for n := range 5 {
+				before := len(tt.Remakes())
+				label := fmt.Sprintf("Current %d", n)
+				blocks[len(blocks)-1].Calls[0].Label = label
+				a.generation++
+				s.UpdateSession("chat", turns, session, a)
+				tt.Frame()
+				for _, rec := range tt.Remakes()[before:] {
+					if rec.Remade() && rec.Made > 40 {
+						t.Fatalf("sibling tools remounted: %+v", rec)
+					}
+				}
+				if !tt.HasText("Operation 0") || !tt.HasText(label) {
+					t.Fatalf("tool update missing: %q", tt.Texts())
+				}
+			}
+		})
+	}
+}

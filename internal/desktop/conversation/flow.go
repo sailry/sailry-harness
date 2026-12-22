@@ -69,20 +69,23 @@ func connector(c *ui.Context) {
 func (s *State) conciseTools(c *ui.Context, calls []Call) {
 	runs := conciseSegments(calls)
 	s.linkedRows(c, len(runs), func(i int) string { return runs[i][0].ID }, func(i int) {
-		run := runs[i]
-		if len(run) == 1 && previewableOutput(run[0]) {
-			s.row(c, run[0])
-			return
-		}
-		if len(run) == 1 && run[0].Terminal {
-			head := run[0]
-			head.wrap = false
-			head.Output, head.Load, head.BackgroundDetail = nil, nil, nil
-			plain(c, "concise-"+head.ID, head)
-			return
-		}
-		plain(c, "concise-"+run[0].ID, conciseSummary(c, run))
+		s.conciseToolRow(c, runs[i])
 	})
+}
+
+func (s *State) conciseToolRow(c *ui.Context, run []Call) {
+	if len(run) == 1 && previewableOutput(run[0]) {
+		s.row(c, run[0])
+		return
+	}
+	if len(run) == 1 && run[0].Terminal {
+		head := run[0]
+		head.wrap = false
+		head.Output, head.Load, head.BackgroundDetail = nil, nil, nil
+		plain(c, "concise-"+head.ID, head)
+		return
+	}
+	plain(c, "concise-"+run[0].ID, conciseSummary(c, run))
 }
 
 // detailedSegments splits calls for detailed display: consecutive groupable,

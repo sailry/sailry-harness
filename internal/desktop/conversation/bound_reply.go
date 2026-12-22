@@ -184,11 +184,11 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, read func() (blockItem, Phase, bool, uint64)) {
 	m, s := b.mount, b.mount.state
 	type shape struct {
-		key, motion, first string
-		resource           uint64
-		kind               BlockKind
-		active, videos     bool
-		phase              Phase
+		key, motion    string
+		resource       uint64
+		kind           BlockKind
+		active, videos bool
+		phase          Phase
 	}
 	var snapshot []Block
 	var previous *Block
@@ -227,12 +227,7 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, rea
 			x.active = live && item.last && phase == AwaitingResponse
 		case ProgressBlock:
 			x.active = live
-		case ToolsBlock:
-			if len(item.b.Calls) > 0 {
-				x.first = item.b.Calls[0].ID
-			}
-			x.resource = resource
-		case ImagesBlock, FilesBlock:
+		case ToolsBlock, ImagesBlock, FilesBlock:
 			x.resource = resource
 		}
 		if x.active && x.kind != ProgressBlock {
@@ -247,12 +242,12 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, rea
 		}
 		scope(func() {
 			m.withSession(func() {
-				if x.kind == ToolsBlock && x.first != "" {
+				if x.kind == ToolsBlock {
 					row := ui.Column().Key(x.key)
 					if b.cache.enterBlock(x.motion, x.kind) {
 						row.Style(blockEnter)
 					}
-					row.Children(func() { s.boundTools(c, x.first, func() []Call { return content.Get().Calls }, true) })
+					row.Children(func() { s.boundTools(c, func() []Call { return content.Get().Calls }, true) })
 					return
 				}
 				item := blockItem{key: x.key, motionKey: x.motion, b: *content.Get(), videos: x.videos, last: true}

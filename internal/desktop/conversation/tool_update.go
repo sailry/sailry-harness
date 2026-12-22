@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 )
@@ -104,27 +105,80 @@ func (v *mountedStream) refreshTools(prior, next streamShape, blocks []Block) bo
 // The clickable summary owns its press, focus and expansion. Only the label
 // and the expanded detail list subscribe to the latest calls.
 func (s *State) liveTools(c *ui.Context, run *liveToolRun, shimmer bool) {
-	s.boundTools(c, run.first, func() []Call { return *run.calls.Get() }, shimmer)
+	s.boundTools(c, func() []Call { return *run.calls.Get() }, shimmer)
 }
 
-func (s *State) boundTools(c *ui.Context, first string, read func() []Call, shimmer bool) {
+// A single raw tool block can contain many independently clickable rows.
+// The row identity is its first call, including as the last group grows.
+// Use the position too because a replay can contain duplicate call IDs.
+func (s *State) boundTools(c *ui.Context, read func() []Call, shimmer bool) {
 	scope := s.contentScope()
-	singleGroup := func() bool {
-		calls := read()
-		return !s.CompactDisplay && shimmer && len(calls) > 1 && len(detailedSegments(calls)) == 1
+	compact := s.CompactDisplay
+	type key struct {
+		index int
+		first string
 	}
-	// Show builds outside a binding. Track the summary's own font preference
-	// in Dynamic, with a memo separating it from the changing call counts.
-	grouped := ui.NewMemo(singleGroup)
-	ui.Dynamic(func() {
-		scope(func() {
-			if !grouped.Get() {
-				s.tools(c, read(), shimmer)
-				return
+	runs := ui.NewMemoFunc(func() [][]Call {
+		calls := read()
+		if !shimmer {
+			calls = slices.Clone(calls)
+			for i := range calls {
+				calls[i].Running, calls[i].AwaitingModel = false, false
 			}
-			s.wrapping(c, "tool-run-"+first, false, func(hovered, open bool, sw *kit.Sweep) {
-				summary(c, conciseSummary(c, read()), hovered, true, open, sw)
-			}, 8, 8, func(rail ui.Element) { s.toolRunBody(c, rail, read()) })
+		}
+		if compact {
+			return conciseSegments(calls)
+		}
+		return detailedSegments(calls)
+	}, nil)
+	order := ui.NewMemoFunc(func() []key {
+		rows := runs.Get()
+		keys := make([]key, len(rows))
+		for i, row := range rows {
+			keys[i] = key{i, row[0].ID}
+		}
+		return keys
+	}, slices.Equal[[]key])
+	ui.Column().Style(st.Gap(railGap)).Children(func() {
+		ui.For(order.Get, func(k key) key { return k }, func(k key) {
+			calls := ui.NewMemoFunc(func() []Call {
+				rows := runs.Get()
+				if k.index >= len(rows) || rows[k.index][0].ID != k.first {
+					return nil
+				}
+				return rows[k.index]
+			}, func(a, b []Call) bool {
+				return matchesBlocks([]Block{{Kind: ToolsBlock, Calls: a}}, []Block{{Kind: ToolsBlock, Calls: b}})
+			})
+			grouped := ui.NewMemo(func() bool { return len(calls.Get()) > 1 && !compact })
+			ui.Column().Key("link-" + k.first).Style(st.Shrink(0)).Children(func() {
+				if k.index > 0 {
+					ui.Dynamic(func() { connector(c) })
+				}
+				ui.Dynamic(func() {
+					scope(func() {
+						if grouped.Get() {
+							s.wrapping(c, "tool-run-"+k.first, false, func(hovered, open bool, sw *kit.Sweep) {
+								if run := calls.Get(); len(run) > 1 {
+									summary(c, conciseSummary(c, run), hovered, true, open, sw)
+								}
+							}, 8, 8, func(rail ui.Element) {
+								if run := calls.Get(); len(run) > 1 {
+									s.toolRunBody(c, rail, run)
+								}
+							})
+							return
+						}
+						if run := calls.Get(); len(run) > 0 {
+							if compact {
+								s.conciseToolRow(c, run)
+							} else {
+								s.row(c, run[0])
+							}
+						}
+					})
+				})
+			})
 		})
 	})
 }
