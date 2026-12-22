@@ -237,10 +237,7 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 				}
 				return
 			}
-			if tab.shown != nil {
-				tab.shown.cancel()
-			}
-			tab.shown = document
+			var reuse bool
 			if content != nil {
 				r.attachments.previewContent[file.ID] = *content
 				delete(r.attachments.previewRichDocs, file.ID)
@@ -259,6 +256,19 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 				delete(r.attachments.previewRichDocs, file.ID)
 				version := fmt.Sprintf("%x", blake3.Sum256([]byte(loaded.Text)))
 				document.version, document.origin.version = version, version
+				// The panel retains the mounted view for unchanged Markdown.
+				// Keep its in-flight images and callbacks alive on a repeat open.
+				old := tab.shown
+				reuse = loaded.Kind == conversation.MarkdownFile && old != nil && old.placements != nil &&
+					old.origin == document.origin && old.ctx.Err() == nil
+			}
+			if reuse {
+				document.cancel()
+			} else {
+				if tab.shown != nil {
+					tab.shown.cancel()
+				}
+				tab.shown = document
 			}
 			r.attachments.previews[file.ID] = descriptor
 			r.App.Panel.UpdateArtifact(loaded)
@@ -272,6 +282,11 @@ func (r *Runtime) artifactMarkdown(file conversation.File) *markdown.Options {
 		return nil
 	}
 	if tab := owner.attachments.previewDocuments[file.ID]; tab != nil && tab.shown != nil && owner.resourceSourceAlive(tab.source) {
+		// Published HTML also has a Markdown fallback, but both renderers
+		// share its preloaded images. Only native Markdown owns its pixels.
+		if _, html := owner.attachments.previewContent[file.ID]; !html && file.Kind == conversation.MarkdownFile {
+			return tab.shown.markdownOptions()
+		}
 		return tab.shown.options()
 	}
 	return nil

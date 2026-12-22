@@ -9,6 +9,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/panel"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 	"lukechampine.com/blake3"
@@ -52,6 +54,9 @@ func TestArtifactVersionLoadFailure(t *testing.T) {
 			if got := r.attachments.previewContent[file.ID].Html; got != fmt.Sprintf("<p>%d</p>", revision) {
 				t.Fatalf("revision %d content = %q", revision, got)
 			}
+			if opts := r.artifactMarkdown(file); opts == nil || opts.MountImage != nil {
+				t.Fatal("published HTML fallback lost its shared image cache")
+			}
 		}
 		assertShown(1)
 		old := r.attachments.previewDocuments[file.ID].shown
@@ -83,6 +88,103 @@ func TestArtifactVersionLoadFailure(t *testing.T) {
 		settle()
 		if slices.Contains(r.App.Panel.Tabs, panel.Tab{Kind: panel.Artifact, ID: missing.ID}) || r.artifactRuntime(missing.ID) != nil || r.attachments.previewDocuments[missing.ID] != nil {
 			t.Fatal("a failed first read left an empty document preview")
+		}
+	})
+}
+
+func TestArtifactMarkdownPanelReleasesHiddenImages(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, settle := readRecoveryFixture(t)
+		r.App.Panel.SetArtifactCallbacks(panel.ArtifactCallbacks{Markdown: r.artifactMarkdown, Render: r.renderArtifactPreview})
+		r.App.Sidebar.Selected = "first"
+		r.App.MountPanel()
+		const ref = "preview.png"
+		md := []byte("![File](preview.png)")
+		png := cardPNG(t, 960, 500)
+		source.images = map[protocol.StreamID][]byte{{1}: md, {2}: png}
+		downloads := 0
+		source.handle = func(req protocol.Request) (link.Response, bool) {
+			if req.Command.Kind != "download_file" {
+				return link.Response{}, false
+			}
+			in, _ := detail[protocol.CommandDownloadFilePayload](req.Command.Data)
+			stream := protocol.StreamID{1}
+			if in.Path == ref {
+				stream = protocol.StreamID{2}
+				downloads++
+			}
+			dl := cardThumbnailDownload(in.Worktree, in.Path, stream, source.images[stream])
+			dl.Thumbnail = nil
+			return link.Response{Output: protocol.Output{Kind: "file_download", Data: dl}}, true
+		}
+		file := conversation.File{ID: "preview/readme", Path: "readme.md", Kind: conversation.MarkdownFile}
+		descriptor := attachmentDescriptor{worktree: protocol.WorktreeID{1}, path: file.Path}
+		r.showCapturedPreview(file, descriptor)
+		settle()
+		doc := r.attachments.previewDocuments[file.ID].shown
+		for range cap(doc.slots) {
+			doc.slots <- struct{}{}
+		}
+		window := uitest.Fast(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Light)
+			panel.View(c, r.App.Panel, nil, nil)
+		}, 640, 500, "en")
+		defer window.Close()
+		settle()
+		window.Frame()
+		// A second click before the first download must not cancel the
+		// in-flight request belonging to the still-mounted view.
+		r.showCapturedPreview(file, descriptor)
+		settle()
+		window.Frame()
+		for range cap(doc.slots) {
+			<-doc.slots
+		}
+		settle()
+		window.Frame()
+		entry := doc.placements[ref]
+		if doc != r.attachments.previewDocuments[file.ID].shown || entry == nil || entry.source == nil || downloads != 1 {
+			t.Fatalf("image placement %+v, downloads %d", entry, downloads)
+		}
+		switchSession := func(id string) {
+			r.App.Sidebar.Selected = id
+			r.App.MountPanel()
+			r.pruneDocumentPreviews()
+			window.Frame()
+		}
+		switchSession("second")
+		if entry.source != nil || entry.readers != 0 || doc.ctx.Err() != nil {
+			t.Fatalf("parked preview %+v, context %v", entry, doc.ctx.Err())
+		}
+		// Hold decoding until the first visible frame has used the poster.
+		for range cap(doc.slots) {
+			doc.slots <- struct{}{}
+		}
+		switchSession("first")
+		for range cap(doc.slots) {
+			<-doc.slots
+		}
+		if entry.source == nil || entry.source.Peek() != entry.poster {
+			t.Fatal("returning panel lost its cached poster")
+		}
+		settle()
+		window.Frame()
+		if w, _ := ui.ImageSize(entry.source.Peek()); w != 960 || downloads != 1 {
+			t.Fatalf("restored pixels width=%v downloads=%d", w, downloads)
+		}
+		source.images[protocol.StreamID{1}] = []byte("Updated document")
+		r.showCapturedPreview(file, descriptor)
+		settle()
+		window.Frame()
+		replacement := r.attachments.previewDocuments[file.ID].shown
+		if replacement == doc || doc.ctx.Err() == nil || entry.source != nil || !window.HasText("Updated document") {
+			t.Fatal("changed Markdown failed to replace the previous document and image")
+		}
+		r.App.DropPanelTab(panel.Tab{Kind: panel.Artifact, ID: file.ID})
+		r.pruneDocumentPreviews()
+		window.Frame()
+		if replacement.ctx.Err() == nil {
+			t.Fatal("discarded tab retained its document")
 		}
 	})
 }
