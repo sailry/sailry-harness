@@ -444,3 +444,79 @@ func TestProviderDeliveriesKeepCardsAndCurrentSwitchTarget(t *testing.T) {
 		t.Fatal("stale match after rename")
 	}
 }
+
+func TestProviderActivityKeepsSwitchMounted(t *testing.T) {
+	for _, field := range []string{"values", "quota", "discovering", "models"} {
+		t.Run(field, func(t *testing.T) {
+			s := settings.New()
+			m := For(s)
+			m.Live = true
+			m.Channels = []preview.Channel{{ID: "test", Name: "Test", Brand: "sample", Enabled: true, KeySet: true}}
+			u := &settings.ChannelUsage{Lines: []settings.UsageLine{{Value: "10 credits"}, {Label: "Daily", Value: "45%", Progress: 45, Meter: true}}}
+			m.ProviderActions.Usage = func(*ui.Context, string, string) *settings.ChannelUsage { return u }
+			var revision uint64
+			m.ProviderActions.Enable = func(_, id string, rev uint64, enabled bool) {
+				if id == "test" && !enabled {
+					revision = rev
+				}
+			}
+			tt := uitest.New(func(c *ui.Context) { i18n.Bind(c, testCatalog); Page().Render(c, s) }, 1080, 810, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			tt.Frame()
+			sw, ok := tt.Find(testCatalog.In("en", "provider_enabled") + " Test")
+			if !ok {
+				t.Fatal("missing switch")
+			}
+			tt.Press(sw.Center(), 0)
+			tt.Frame()
+			before := len(tt.Remakes())
+			m.Channels = append([]preview.Channel(nil), m.Channels...)
+			ch := &m.Channels[0]
+			ch.Revision = 24
+			switch field {
+			case "values":
+				u.Lines[0].Value = "2 credits"
+				u.Lines[1].Value, u.Lines[1].Progress = "9%", 9
+			case "quota":
+				u = nil
+			case "discovering":
+				ch.DiscoveringModels = true
+			case "models":
+				ch.Models = []preview.ChannelModel{{ID: "new", Name: "New model"}}
+			}
+			m.Refresh()
+			tt.Frame()
+			switch field {
+			case "values":
+				if !tt.HasText("2 credits") || !tt.HasText("9%") {
+					t.Fatalf("stale usage: %v", tt.Texts())
+				}
+				for _, r := range tt.Remakes()[before:] {
+					if r.Remade() && r.Made > 0 {
+						t.Errorf("numeric change remounted usage: %+v", r)
+						break
+					}
+				}
+			case "quota":
+				if tt.HasText("45%") {
+					t.Fatal("stale usage")
+				}
+			case "discovering":
+				if !tt.HasText(testCatalog.In("en", "provider_discovering_models")) {
+					t.Fatalf("stale discovery: %v", tt.Texts())
+				}
+			case "models":
+				if !tt.HasText("New model") {
+					t.Fatalf("stale model: %v", tt.Texts())
+				}
+			}
+			tt.Release(sw.Center())
+			tt.Frame()
+			if revision != 24 || m.Channels[0].Enabled {
+				t.Fatalf("lost click on switch, revision %d enabled %t", revision, m.Channels[0].Enabled)
+			}
+		})
+	}
+}

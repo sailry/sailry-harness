@@ -403,115 +403,183 @@ func drawChannel(c *ui.Context, m *Controller, ch *preview.Channel, current func
 		slot := ui.Column().Key("quota-slot").Style(style.Gap(14), style.Width(style.Fill))
 		slot.Style(style.MinHeight(height))
 		slot.Children(func() {
-			if u := ui.Untrack(usage); u != nil && len(u.Lines) > 0 {
-				group := channelUsage(c, ch, u)
-				if u.Card != nil {
-					// Refresh the package tooltip binding without replacing its anchor.
-					ui.WatchFunc(usage, func(next, _ *settings.ChannelUsage) {
-						if next != nil && next.Card != nil {
-							next.Card(c, group)
+			channelUsage(c, ch.Enabled, usage)
+			attention := ui.NewMemo(func() channelAttention { return m.attention(current()) })
+			ui.Dynamic(func() {
+				v := attention.Get()
+				if !v.discovering && v.status == "" && !v.retry {
+					return
+				}
+				ui.Row().Key("attention").Children(func() {
+					if v.discovering {
+						ui.Row().Key("discovering").Style(style.Shrink(0), style.PaddingX(8), style.Gap(6), style.Align(style.Center)).Children(func() {
+							kit.BusySized(c, 12)
+							ui.Text(i18n.T(c, "provider_discovering_models")).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+						})
+					} else if v.status != "" {
+						ui.Row().Key("status").Style(style.Shrink(0), style.PaddingX(8), style.Gap(6), style.Align(style.Center)).Children(func() {
+							ui.Box().Style(style.Size(6, 6), style.Radius(3), style.Background(p.Warning))
+							ui.Text(i18n.T(c, v.status)).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+						})
+					} else {
+						label := i18n.T(c, "provider_discover")
+						if v.modelError != "" {
+							label = i18n.T(c, "provider_retry_models")
 						}
-					}, nil)
-				}
-			}
-			status := ProviderStatus(ch)
-			if !ch.DiscoveringModels && status == "" && !m.retryModels(ch) {
-				return
-			}
-			ui.Row().Key("attention").Children(func() {
-				if ch.DiscoveringModels {
-					ui.Row().Key("discovering").Style(style.Shrink(0), style.PaddingX(8), style.Gap(6), style.Align(style.Center)).Children(func() {
-						kit.BusySized(c, 12)
-						ui.Text(i18n.T(c, "provider_discovering_models")).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
-					})
-				} else if status != "" {
-					ui.Row().Key("status").Style(style.Shrink(0), style.PaddingX(8), style.Gap(6), style.Align(style.Center)).Children(func() {
-						ui.Box().Style(style.Size(6, 6), style.Radius(3), style.Background(p.Warning))
-						ui.Text(i18n.T(c, status)).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
-					})
-				} else {
-					label := i18n.T(c, "provider_discover")
-					if ch.ModelError != "" {
-						label = i18n.T(c, "provider_retry_models")
+						retryBtn := kit.SecondaryLook(c, ui.ButtonBase().Key("retry-models").Label(label)).Style(style.Gap(5), style.Shrink(0)).Children(func() {
+							ui.Icon(icons.Reload).Key("ico").Style(style.FontSize(12), style.Shrink(0)).PassThrough(true)
+							ui.Text(label).Key("lbl").Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+						}).OnClick(func() {
+							m.ProviderActions.SyncModels(ch.Node, ch.ID)
+						})
+						if v.modelError != "" {
+							kit.Tooltip(c, retryBtn, v.modelError)
+						}
 					}
-					retryBtn := kit.SecondaryLook(c, ui.ButtonBase().Key("retry-models").Label(label)).Style(style.Gap(5), style.Shrink(0)).Children(func() {
-						ui.Icon(icons.Reload).Key("ico").Style(style.FontSize(12), style.Shrink(0)).PassThrough(true)
-						ui.Text(label).Key("lbl").Style(style.FontSize(kit.RowFont), style.SingleLine(true))
-					}).OnClick(func() {
-						m.ProviderActions.SyncModels(ch.Node, ch.ID)
-					})
-					if ch.ModelError != "" {
-						kit.Tooltip(c, retryBtn, ch.ModelError)
-					}
-				}
+				})
 			})
 		})
 		ui.Box().Style(style.Grow(1), style.Justify(style.End)).Children(func() { ui.Box().Style(style.Width(style.Fill), style.Height(1), style.Background(p.Separator())) })
-		count := i18n.T(c, "provider_model_count", "count", len(ch.Models))
-		ui.Row().Key("models").Label(ch.Name+" "+count).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
-			ui.Icon(icons.Cpu).Style(style.FontSize(16), style.TextColor(p.MutedForeground))
-			ui.Text(count).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(0))
-			ui.Spacer()
-			if ch.Default >= 0 && ch.Default < len(ch.Models) {
-				name := defaultModelName(ch)
-				kit.Tooltip(c, ui.Text(name).Style(style.FontSize(kit.RowFont), style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(p.MutedForeground)), i18n.T(c, "provider_default")+" "+name)
+		type footer struct {
+			count      int
+			name       string
+			hasDefault bool
+		}
+		models := ui.NewMemo(func() footer {
+			ch := current()
+			if ch == nil {
+				return footer{}
 			}
+			return footer{len(ch.Models), defaultModelName(ch), ch.Default >= 0 && ch.Default < len(ch.Models)}
+		})
+		ui.Dynamic(func() {
+			v := models.Get()
+			count := i18n.T(c, "provider_model_count", "count", v.count)
+			ui.Row().Key("models").Label(ch.Name+" "+count).Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
+				ui.Icon(icons.Cpu).Style(style.FontSize(16), style.TextColor(p.MutedForeground))
+				ui.Text(count).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Shrink(0))
+				ui.Spacer()
+				if v.hasDefault {
+					name := v.name
+					kit.Tooltip(c, ui.Text(name).Style(style.FontSize(kit.RowFont), style.MinWidth(0), style.Shrink(1), style.SingleLine(true), style.Ellipsis("…"), style.TextColor(p.MutedForeground)), i18n.T(c, "provider_default")+" "+name)
+				}
+			})
 		})
 	})
 }
 
 // Keep custom billing windows and credit-only providers in their own units.
-func channelUsage(c *ui.Context, ch *preview.Channel, usage *settings.ChannelUsage) ui.Element {
-	p := theme.Of(c)
-	group := ui.Column().Key("usage").Style(style.Gap(8), style.Width(style.Fill), style.Opacity(enabledOpacity(ch.Enabled)))
-	group.Children(func() {
-		for i, l := range usage.Lines {
-			cell := ui.Row().Key(i).Style(style.Gap(7), style.Align(style.Center), style.Width(style.Fill))
-			cell.Children(func() {
-				if !l.Meter {
-					if usage.Icon != nil {
-						ui.Icon(usage.Icon).Style(style.FontSize(16), style.TextColor(p.MutedForeground))
-					}
-					ui.Text(l.Value).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true), style.Ellipsis("…"))
-					return
+func channelUsage(c *ui.Context, enabled bool, usage func() *settings.ChannelUsage) {
+	type groupShape struct {
+		lines int
+		card  bool
+	}
+	shape := ui.NewMemo(func() groupShape {
+		if u := usage(); u != nil && len(u.Lines) > 0 {
+			return groupShape{len(u.Lines), u.Card != nil}
+		}
+		return groupShape{}
+	})
+	ui.Dynamic(func() {
+		v := shape.Get()
+		if v.lines == 0 {
+			return
+		}
+		group := ui.Column().Key("usage").Style(style.Gap(8), style.Width(style.Fill), style.Opacity(enabledOpacity(enabled)))
+		group.Children(func() {
+			for i := range v.lines {
+				channelUsageLine(c, usage, i)
+			}
+		})
+		if v.card {
+			// Refresh the package tooltip binding without replacing its anchor.
+			ui.WatchFunc(usage, func(next, _ *settings.ChannelUsage) {
+				if next != nil && next.Card != nil {
+					next.Card(c, group)
 				}
-				if l.Label != "" {
-					ui.Text(l.Label).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.MinWidth(24), style.MaxWidth(style.Percent(38)), style.Ellipsis("…"))
-				}
-				color, ink := p.Success, p.Foreground
-				if l.Progress <= 10 {
-					color, ink = p.Danger, p.Danger
-				} else if l.Progress <= 25 {
-					color = p.Warning
-				}
-				ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Height(13)).Draw(func(pt *ui.Painter, r ui.Rect) {
-					// Bound the tick width independently of the card. Each tick represents
-					// five percentage points, with only the last active tick clipped.
-					const ticks = 20
-					step := min(float32(9), (r.W+2)/ticks)
-					if step <= 2 {
-						return
-					}
-					width := min(step-2, 6)
-					start := r.X + (r.W-((ticks-1)*step+width))/2
-					for k := range ticks {
-						bar := ui.Rect{X: start + float32(k)*step, Y: r.Y, W: width, H: r.H}
-						radius := min(float32(2), width/2)
-						pt.Fill(bar, p.MutedForeground.Alpha(.23), radius)
-						fill := min(1, max(0, float32(l.Progress)/5-float32(k)))
-						if fill > 0 {
-							bar.W *= fill
-							pt.Fill(bar, color, min(radius, bar.W/2))
-						}
-					}
-				})
-				ui.Row().Style(style.MinWidth(53), style.Justify(style.End), style.Shrink(0)).Children(func() {
-					ui.Text(l.Value).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.TextColor(ink), style.SingleLine(true))
-				})
-			})
+			}, nil)
 		}
 	})
-	return group
+}
+
+func channelUsageLine(c *ui.Context, usage func() *settings.ChannelUsage, i int) {
+	p := theme.Of(c)
+	line := ui.NewMemo(func() settings.UsageLine {
+		if u := usage(); u != nil && i < len(u.Lines) {
+			return u.Lines[i]
+		}
+		return settings.UsageLine{}
+	})
+	type lineShape struct {
+		icon         *ui.SVG
+		meter, label bool
+	}
+	ui.DynamicOn(func() lineShape {
+		l := line.Get()
+		if l.Meter {
+			return lineShape{meter: true, label: l.Label != ""}
+		}
+		if u := usage(); u != nil {
+			return lineShape{icon: u.Icon}
+		}
+		return lineShape{}
+	}, func(v lineShape) {
+		value := func() string { return line.Get().Value }
+		cell := ui.Row().Key(i).Style(style.Gap(7), style.Align(style.Center), style.Width(style.Fill))
+		cell.Children(func() {
+			if !v.meter {
+				if v.icon != nil {
+					ui.Icon(v.icon).Style(style.FontSize(16), style.TextColor(p.MutedForeground))
+				}
+				ui.Text(value).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.SingleLine(true), style.Ellipsis("…"))
+				return
+			}
+			if v.label {
+				ui.Text(func() string { return line.Get().Label }).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true), style.MinWidth(24), style.MaxWidth(style.Percent(38)), style.Ellipsis("…"))
+			}
+			var progress float64
+			bar := ui.Box().Style(style.Grow(1), style.MinWidth(0), style.Height(13))
+			ui.Watch(func() float64 { return line.Get().Progress }, func(next, _ float64) {
+				progress = next
+				bar.Repaint()
+			})
+			bar.Draw(func(pt *ui.Painter, r ui.Rect) {
+				color := p.Success
+				if progress <= 10 {
+					color = p.Danger
+				} else if progress <= 25 {
+					color = p.Warning
+				}
+				// Bound the tick width independently of the card. Each tick represents
+				// five percentage points, with only the last active tick clipped.
+				const ticks = 20
+				step := min(float32(9), (r.W+2)/ticks)
+				if step <= 2 {
+					return
+				}
+				width := min(step-2, 6)
+				start := r.X + (r.W-((ticks-1)*step+width))/2
+				for k := range ticks {
+					bar := ui.Rect{X: start + float32(k)*step, Y: r.Y, W: width, H: r.H}
+					radius := min(float32(2), width/2)
+					pt.Fill(bar, p.MutedForeground.Alpha(.23), radius)
+					fill := min(1, max(0, float32(progress)/5-float32(k)))
+					if fill > 0 {
+						bar.W *= fill
+						pt.Fill(bar, color, min(radius, bar.W/2))
+					}
+				}
+			})
+			ui.Row().Style(style.MinWidth(53), style.Justify(style.End), style.Shrink(0)).Children(func() {
+				ui.Text(value).Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.TextColor(func() style.Color {
+					if line.Get().Progress <= 10 {
+						return p.Danger
+					}
+					return p.Foreground
+				}), style.SingleLine(true))
+			})
+		})
+	})
 }
 
 // channelMenu is edit, the account's sign-in, and delete.
