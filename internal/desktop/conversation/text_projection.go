@@ -54,8 +54,18 @@ type textPresentation struct {
 	edit                                         string
 }
 
+// A standalone preview may omit session chrome entirely. Its rows still
+// have comparable content. Use the default options for projection only,
+// leaving the mount without navigation or other session controls.
+func (m *sessionMount) rowSession() *Session {
+	if m.session == nil && m.slot == m.id {
+		return &Session{}
+	}
+	return m.session
+}
+
 func (m *sessionMount) completedText(i int, prev *textProjection) *textProjection {
-	s := m.session
+	s := m.rowSession()
 	if i < 0 || s == nil || s.Loading || m.opaqueTurnDetails(s) {
 		return nil
 	}
@@ -252,7 +262,7 @@ func (m *sessionMount) customFence(text string) bool {
 }
 
 func (m *sessionMount) registeredFence(lang string) bool {
-	return m.state.MarkdownBlocks[lang] != nil || m.session.MarkdownBlocks[lang] != nil
+	return m.state.MarkdownBlocks[lang] != nil || m.session != nil && m.session.MarkdownBlocks[lang] != nil
 }
 
 func sameChanges(previous, ch *Changes) bool {
@@ -378,7 +388,7 @@ type publishedRow struct {
 
 func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *publishedRow) *publishedRow {
 	host, ok := m.actions.(publishedTranscript)
-	s := m.session
+	s := m.rowSession()
 	if i < 0 || s == nil || s.Loading || m.opaqueTurnDetails(s) || !reflect.ValueOf(m.actions).Comparable() {
 		return nil
 	}
@@ -605,7 +615,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 }
 
 func (m *sessionMount) presentation(i int) textPresentation {
-	t, s := &m.turns[i], m.session
+	t, s := &m.turns[i], m.rowSession()
 	r := &t.Reply
 	reading := m.state.reading == t.ID
 	if active := m.state.ReaderActive; active != nil {

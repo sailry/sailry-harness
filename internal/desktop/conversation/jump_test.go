@@ -1,6 +1,7 @@
 package conversation_test
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -107,6 +108,7 @@ func TestJump(t *testing.T) {
 	// scrolls up; the button brings the following back.
 	t.Run("StickWhileStreaming", func(t *testing.T) {
 		l, cv, tt, send := streamTester(t)
+		before := len(tt.Remakes())
 		send()
 		l.ScrollToEnd()
 		tt.Frame()
@@ -142,6 +144,13 @@ func TestJump(t *testing.T) {
 		}
 		if !cv.Playing() {
 			t.Log("the reply ended during the test")
+		}
+		// The scripted reply starts empty, then adds a tool and text.
+		// Only its contents should change as it streams.
+		for _, rec := range tt.Remakes()[before:] {
+			if rec.Remade() && strings.Contains(rec.At, "/conversation/transcript_list.go:") {
+				t.Fatalf("streaming replaced a transcript row: %+v", rec)
+			}
 		}
 	})
 }

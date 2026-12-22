@@ -22,14 +22,14 @@ type replyBinding struct {
 // revision. Only bind self-contained blocks: an opaque resource or loader
 // may change its target without changing any displayed text.
 func (m *sessionMount) dataReply(t *Turn) bool {
-	s, r := m.session, &t.Reply
+	s, r := m.rowSession(), &t.Reply
 	if _, versioned := m.actions.(interface{ TranscriptGeneration() uint64 }); versioned ||
 		(r.Status != Running && r.Status != Stopping) || t.Compaction != nil || t.Arriving || t.InputOnly || t.Delivery != NoDelivery ||
 		len(t.Images)+len(t.Files)+len(t.Segments)+len(r.Citations) != 0 || s.Embed != nil || s.ResolveImage != nil || s.ResolveVideo != nil ||
 		len(s.MarkdownBlocks) != 0 || len(m.state.MarkdownBlocks) != 0 {
 		return false
 	}
-	bind := false
+	bind := len(r.Blocks) == 0
 	for i := range r.Blocks {
 		b := &r.Blocks[i]
 		switch b.Kind {
@@ -52,6 +52,7 @@ func (m *sessionMount) dataReply(t *Turn) bool {
 				bind = true
 			}
 		case ReasoningBlock, ProgressBlock:
+			bind = true
 		default:
 			return false
 		}
@@ -63,7 +64,7 @@ func (m *sessionMount) dataReply(t *Turn) bool {
 // and citations can still be compared by value when they have no external
 // bindings. Keep mutable resources and widget callbacks on the live path.
 func (m *sessionMount) directHistory(t *Turn, prev *publishedRow) bool {
-	s, r := m.session, &t.Reply
+	s, r := m.rowSession(), &t.Reply
 	if _, versioned := m.actions.(interface{ TranscriptGeneration() uint64 }); versioned ||
 		r.Status.Active() || r.Phase != PhaseNone || r.Waiting != 0 || r.LoginRecovery || r.PhaseElapsed != 0 ||
 		t.Arriving || t.InputOnly || t.Delivery != NoDelivery || t.Editing != nil || t.Compaction != nil ||
@@ -116,7 +117,8 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 	m := b.mount
 	v := &replyView{}
 	i := b.cache.index()
-	if i < 0 || m.session == nil {
+	s := m.rowSession()
+	if i < 0 || s == nil {
 		return v
 	}
 	t := &m.turns[i]
@@ -138,7 +140,7 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 	}
 	speaker, role := replySpeaker(blocks)
 	if m.slot != m.id {
-		v.identity = speakerIdentity(blocks, speaker, role, m.session.speakerMode(), m.session.DefaultSpeaker)
+		v.identity = speakerIdentity(blocks, speaker, role, s.speakerMode(), s.DefaultSpeaker)
 	}
 	workText, answerText := replyTextKeys(key, blocks, speaker)
 	if speaker != "" {
@@ -146,7 +148,7 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 	}
 	parts := partitionReply(blocks, open)
 	v.hasWork = parts.hasWork
-	video := m.session.ResolveVideo != nil
+	video := s.ResolveVideo != nil
 	walkBlocks("work-"+key, parts.work, workText, video, func(item blockItem) { v.work = append(v.work, item) })
 	walkBlocks(key, parts.answer, answerText, video, func(item blockItem) { v.answer = append(v.answer, item) })
 	walkBlocks(key+"-errors", parts.failures, nil, video, func(item blockItem) { v.failures = append(v.failures, item) })

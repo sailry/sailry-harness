@@ -88,6 +88,11 @@ func TestPreviewResourceBindingsBeforeLiveFeed(t *testing.T) {
 }
 
 func TestDirectHistoryDuringLongStream(t *testing.T) {
+	t.Run("session", func(t *testing.T) { directHistoryDuringLongStream(t, &Session{}) })
+	t.Run("standalone", func(t *testing.T) { directHistoryDuringLongStream(t, nil) })
+}
+
+func directHistoryDuringLongStream(t *testing.T, session *Session) {
 	turns := transcriptHistory(2000)
 	fail, cited, tail := &turns[len(turns)-3], &turns[len(turns)-2], &turns[len(turns)-1]
 	fail.Reply = Reply{Status: Failed, Blocks: []Block{
@@ -98,7 +103,7 @@ func TestDirectHistoryDuringLongStream(t *testing.T) {
 		{Text: "Prior result"}}, Citations: []Citation{{URI: "https://example.test/", Title: "Source"}}}
 	tail.Reply = Reply{Status: Running, Phase: Generating, Blocks: []Block{{Kind: ToolsBlock,
 		Calls: []Call{{ID: "check", Label: "Read"}}}, {Text: "Streaming"}}}
-	s, session := New(), &Session{}
+	s := New()
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
 		View(c, s, "chat", turns, session, still{})

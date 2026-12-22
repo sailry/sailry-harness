@@ -90,7 +90,7 @@ type transcriptImageSource interface {
 
 func (m *sessionMount) provisionalImageSources(images []Image, blocks []Block) []any {
 	host, ok := m.actions.(transcriptImageSource)
-	if !ok || m.session.ResolveImage == nil {
+	if !ok || m.session == nil || m.session.ResolveImage == nil {
 		return nil
 	}
 	var sources []any
