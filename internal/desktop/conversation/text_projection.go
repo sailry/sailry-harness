@@ -326,7 +326,7 @@ func inlineReply(text string) bool {
 // A published live generation owns the immutable message payload, including
 // expanded tools and replies too large for the per-block snapshot. Compare
 // local controls separately. The changes card has its own binding.
-// Mutable and embedded hosts keep the ordinary path.
+// Embedded feeds identify their resources separately from the main session.
 type publishedTranscript interface {
 	TranscriptGeneration() uint64
 	TranscriptPageRevision() uint64
@@ -353,14 +353,27 @@ type publishedRow struct {
 func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *publishedRow) *publishedRow {
 	host, ok := m.actions.(publishedTranscript)
 	s := m.session
-	if i < 0 || m.slot != m.id || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil ||
-		s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff || !reflect.ValueOf(m.actions).Comparable() {
+	if i < 0 || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil || !reflect.ValueOf(m.actions).Comparable() {
 		return nil
 	}
 	t := &m.turns[i]
 	key := m.presentation(i)
 	key.target = m.actions
-	if ok {
+	if m.slot != m.id {
+		// The embedded owner can be a different panel on the same session.
+		// Only its own published resources authorize retaining live callbacks.
+		if !t.Reply.Status.Active() || t.Compaction != nil || t.InputOnly || t.Arriving || t.Delivery != NoDelivery {
+			return nil
+		}
+		panel := m.dockedPublication()
+		if panel.generation == 0 || panel.resource == 0 {
+			return nil
+		}
+		key.docked, key.resources = panel.identity, panel.resource
+		key.generation, key.catalog = panel.generation, panel.catalog
+	} else if s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff {
+		return nil
+	} else if ok {
 		key.generation, key.catalog = host.TranscriptGeneration(), host.TranscriptPageRevision()
 		if key.generation == 0 || key.catalog == 0 {
 			// During opening and reconnection there is no immutable feed.
@@ -437,13 +450,13 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	}
 	// A published row can keep its input snapshot across streamed deltas
 	// even when guidance exceeds the provisional feed's snapshot limit.
-	published := key.generation != 0 && key.catalog != 0 && key.resources != 0
+	published := key.generation != 0 && (m.slot != m.id || key.catalog != 0) && key.resources != 0
 	if t.Reply.Status.Active() && (len(t.Segments) <= maxProjectedItems || published) {
 		frame := key
 		// Explicit in-place notifications wake the block source directly.
 		frame.elapsed, frame.generation, frame.catalog, frame.invalidation = 0, 0, 0, 0
-		// With no input attachments, only individual blocks own resources.
-		if len(t.Images)+len(t.Files) == 0 {
+		// A panel owns its file actions even without input attachments.
+		if m.slot == m.id && len(t.Images)+len(t.Files) == 0 {
 			frame.resources = 0
 		}
 		if prev != nil && prev.bound && prev.status == t.Reply.Status && prev.key == frame && sameInput() {

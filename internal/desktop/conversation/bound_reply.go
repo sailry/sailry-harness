@@ -61,6 +61,7 @@ type phaseLine struct {
 }
 
 type replyView struct {
+	identity                  replyIdentity
 	hasWork, shimmer          bool
 	before, trailing, compact phaseLine
 	work, answer, failures    []blockItem
@@ -92,7 +93,10 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 			return v
 		}
 	}
-	speaker, _ := replySpeaker(blocks)
+	speaker, role := replySpeaker(blocks)
+	if m.slot != m.id {
+		v.identity = speakerIdentity(blocks, speaker, role, m.session.speakerMode(), m.session.DefaultSpeaker)
+	}
 	workText, answerText := replyTextKeys(key, blocks, speaker)
 	if speaker != "" {
 		blocks = withoutSpeaker(blocks, speaker)
@@ -118,7 +122,11 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 		}
 		v.shimmer = r.Phase == ExecutingTool && !parts.runningToolVisible()
 	}
-	if host, ok := m.actions.(transcriptResources); ok {
+	if m.slot != m.id {
+		if host, ok := m.actions.(dockedResources); ok {
+			v.resource, _ = host.DockedResourceRevision()
+		}
+	} else if host, ok := m.actions.(transcriptResources); ok {
 		v.resource = host.TranscriptResourceRevision()
 	}
 	return v
@@ -149,7 +157,7 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 			return version{}
 		}
 		host, ok := m.actions.(publishedTranscript)
-		if !ok {
+		if !ok || m.slot != m.id {
 			return version{generation: revision}
 		}
 		r := &m.turns[i].Reply
@@ -211,25 +219,44 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 			})
 		})
 	}
-	ui.Column().Key("reply").Style(st.Dynamic(func() st.Attr {
-		if hasWork.Get() {
-			return st.Gap(workGap)
-		}
-		return st.Gap(8)
-	})).Children(func() {
-		ui.Column().Style(st.Gap(8)).Children(func() {
-			ui.Dynamic(func() {
-				scope(func() { s.replyHeader(c, status, "", workKey, latest, hasWork.Get(), open, 0, shimmer.Get) })
-			})
-			phase(func() phaseLine { return view.Get().before })
-			if open {
-				section("work-body", workKey, func(v *replyView) []blockItem { return v.work })
+	render := func(speaker string) {
+		ui.Column().Key("reply").Style(st.Dynamic(func() st.Attr {
+			if hasWork.Get() {
+				return st.Gap(workGap)
 			}
+			return st.Gap(8)
+		})).Children(func() {
+			ui.Column().Style(st.Gap(8)).Children(func() {
+				ui.Dynamic(func() {
+					scope(func() { s.replyHeader(c, status, speaker, workKey, latest, hasWork.Get(), open, 0, shimmer.Get) })
+				})
+				phase(func() phaseLine { return view.Get().before })
+				if open {
+					section("work-body", workKey, func(v *replyView) []blockItem { return v.work })
+				}
+			})
+			section("answer", key, func(v *replyView) []blockItem { return v.answer })
+			phase(func() phaseLine { return view.Get().trailing })
+			section("errors", key+"-errors", func(v *replyView) []blockItem { return v.failures })
+			phase(func() phaseLine { return view.Get().compact })
 		})
-		section("answer", key, func(v *replyView) []blockItem { return v.answer })
-		phase(func() phaseLine { return view.Get().trailing })
-		section("errors", key+"-errors", func(v *replyView) []blockItem { return v.failures })
-		phase(func() phaseLine { return view.Get().compact })
+	}
+	if m.slot == m.id {
+		render("")
+		return
+	}
+	// Guidance can split one run into replies with different speakers.
+	identity := ui.NewMemo(func() replyIdentity { return view.Get().identity })
+	ui.Dynamic(func() {
+		who := identity.Get()
+		scope(func() {
+			m.withSession(func() {
+				if s.defaultSpeakerAvatar != nil {
+					s.defaultSpeakerAvatar = m.dockedAvatar
+				}
+				s.speakerReply(c, who, latest, b.status, func() { render(who.name) })
+			})
+		})
 	})
 }
 

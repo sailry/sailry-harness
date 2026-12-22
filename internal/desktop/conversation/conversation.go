@@ -1297,6 +1297,30 @@ func (s *State) drawSpeakerAvatar(c *ui.Context, speaker, speakerRole string, si
 	return s.SpeakerAvatar != nil && s.SpeakerAvatar(c, speaker, size)
 }
 
+func (s *State) replyAvatar(c *ui.Context, name, role string, size float32) {
+	draw := func() {
+		if !s.drawSpeakerAvatar(c, name, role, size) {
+			kit.BeamAvatar(c, name, size)
+		}
+	}
+	if s.cache == nil || s.cache.binding == nil || s.cache.mount.slot == s.cache.mount.id {
+		draw()
+		return
+	}
+	m := s.cache.mount
+	motion := kit.BotMotionOf(c)
+	// The catalog can change while this panel keeps the same speaker and reply.
+	catalog := ui.NewMemo(func() uint64 {
+		m.revision.Get()
+		if feed, ok := m.actions.(dockedFeed); ok {
+			_, v := feed.DockedTextGeneration()
+			return v
+		}
+		return 0
+	})
+	ui.Dynamic(func() { catalog.Get(); kit.WithBotMotion(c, motion, draw) })
+}
+
 func (s *State) replyHeader(c *ui.Context, partStatus RunStatus, speaker, workKey string, latest, hasWork, workOpen bool, elapsed time.Duration, shimmer func() bool) {
 	p, size := theme.Of(c), textSize(c)
 	label := i18n.T(c, StatusKey(partStatus))
@@ -1350,7 +1374,6 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 		s.cache.binding.part(c, key, segment, latest)
 		return
 	}
-	size := textSize(c)
 	r := &t.Reply
 	partStatus := r.Status
 	if !latest {
@@ -1372,18 +1395,9 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 	// back to that default participant so every reply has an avatar and name.
 	// A plain conversation (SpeakersOff) drops the single speaker's name and
 	// keeps the status line alone, with no rule under it either.
-	speaker, speakerRole := replySpeaker(blocks)
-	stripSpeaker := ""
-	defaultSpeaker := false
-	if speaker != "" {
-		stripSpeaker = speaker
-		if s.speakers == SpeakersOff {
-			speaker, speakerRole = "", ""
-		}
-	} else if s.speakers == SpeakersAlways && !hasAnySpeaker(blocks) && s.defaultSpeaker != "" {
-		speaker = s.defaultSpeaker
-		defaultSpeaker = true
-	}
+	stripSpeaker, role := replySpeaker(blocks)
+	identity := speakerIdentity(blocks, stripSpeaker, role, s.speakers, s.defaultSpeaker)
+	speaker := identity.name
 	render := func() {
 		col := ui.Column().Key("reply")
 		var parts replySections
@@ -1480,14 +1494,35 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 			}
 		})
 	}
+	s.speakerReply(c, identity, latest, r.Status, render)
+}
+
+type replyIdentity struct {
+	name, role string
+	fallback   bool
+}
+
+func speakerIdentity(blocks []Block, speaker, role string, mode SpeakerMode, fallback string) replyIdentity {
+	if speaker != "" && mode != SpeakersOff {
+		return replyIdentity{name: speaker, role: role}
+	}
+	if speaker == "" && mode == SpeakersAlways && fallback != "" && !hasAnySpeaker(blocks) {
+		return replyIdentity{name: fallback, fallback: true}
+	}
+	return replyIdentity{}
+}
+
+func (s *State) speakerReply(c *ui.Context, who replyIdentity, latest bool, status RunStatus, render func()) {
+	speaker := who.name
 	if speaker == "" {
 		render()
 		return
 	}
 	// The avatar is a step smaller than the status line beside it, and its
 	// body starts where the speaker's name does.
+	size := textSize(c)
 	avatar := rowHeight(size)
-	replying := latest && r.Status.Active() && r.Status != Unsynced
+	replying := latest && status.Active() && status != Unsynced
 	motion := kit.BotIdle
 	if replying {
 		motion = kit.BotWorking
@@ -1495,10 +1530,10 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 	ui.Row().Key("speaker-reply").Style(st.Width(st.Fill), st.Gap(8), st.Align(st.Start)).Children(func() {
 		ui.Row().Key("speaker-avatar").Style(st.Size(avatar), st.Shrink(0), st.Align(st.Center), st.Justify(st.Center)).Style(st.Margin(max(0, (rowHeight(size)-avatar)/2), 0, 0, 0)).Children(func() {
 			kit.WithBotMotion(c, motion, func() {
-				if defaultSpeaker && s.defaultSpeakerAvatar != nil {
+				if who.fallback && s.defaultSpeakerAvatar != nil {
 					s.defaultSpeakerAvatar(c, avatar)
-				} else if !s.drawSpeakerAvatar(c, speaker, speakerRole, avatar) {
-					kit.BeamAvatar(c, speaker, avatar)
+				} else {
+					s.replyAvatar(c, speaker, who.role, avatar)
 				}
 			})
 		})
@@ -1635,9 +1670,7 @@ func (s *State) speaker(c *ui.Context, name, role string, size float32) {
 	avatar := rowHeight(size)
 	ui.Row().Key("speaker").Style(st.Gap(8), st.Align(st.Center), st.Margin(0, 0, 6, 0)).Children(func() {
 		ui.Row().Key("avatar").Style(st.Size(avatar), st.Shrink(0), st.Align(st.Center), st.Justify(st.Center)).Children(func() {
-			if !s.drawSpeakerAvatar(c, name, role, avatar) {
-				kit.BeamAvatar(c, name, avatar)
-			}
+			s.replyAvatar(c, name, role, avatar)
 		})
 		ui.Text(name).Style(st.FontSize(size), st.SingleLine(true), st.Shrink(1), st.MinWidth(0)).Style(st.TextColor(p.Foreground))
 	})

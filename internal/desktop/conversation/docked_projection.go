@@ -27,10 +27,10 @@ type dockedProjection struct {
 	generation, catalog, resource uint64
 }
 
-func (m *sessionMount) dockedProjection(t *Turn) dockedProjection {
-	s, r := m.session, &t.Reply
+func (m *sessionMount) dockedPublication() dockedProjection {
+	s := m.session
 	feed, ok := m.actions.(dockedFeed)
-	if !ok || s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil || len(t.Segments) != 0 || r.Changes != nil {
+	if !ok || s == nil {
 		return dockedProjection{}
 	}
 	var p dockedProjection
@@ -42,6 +42,25 @@ func (m *sessionMount) dockedProjection(t *Turn) dockedProjection {
 		p.resource, p.identity.scope = host.DockedResourceRevision()
 	}
 	if p.resource == 0 {
+		return p
+	}
+	p.identity.readonly = s.ReadOnly
+	if s.speakerMode() == SpeakersAlways {
+		p.identity.fallback, p.identity.avatar = s.DefaultSpeaker, s.DefaultSpeakerAvatar != nil
+	}
+	return p
+}
+
+func (m *sessionMount) dockedProjection(t *Turn) dockedProjection {
+	s, r := m.session, &t.Reply
+	if s == nil || s.Loading || s.RenderTurnResult != nil || s.ReplyFooter != nil || len(t.Segments) != 0 || r.Changes != nil {
+		return dockedProjection{}
+	}
+	p := m.dockedPublication()
+	if p.generation == 0 {
+		return dockedProjection{}
+	}
+	if p.resource == 0 {
 		// With no resource guarantee, retain only named inline text. It
 		// uses the speaker catalog and opens links through the latest frame.
 		if !s.HideTurnMenus || !s.HideTurnChanges || len(t.Images)+len(t.Files)+len(r.Citations) != 0 ||
@@ -50,9 +69,8 @@ func (m *sessionMount) dockedProjection(t *Turn) dockedProjection {
 		}
 		return p
 	}
-	p.identity.readonly = s.ReadOnly
-	if s.speakerMode() == SpeakersAlways && !hasAnySpeaker(r.Blocks) {
-		p.identity.fallback, p.identity.avatar = s.DefaultSpeaker, s.DefaultSpeakerAvatar != nil
+	if hasAnySpeaker(r.Blocks) {
+		p.identity.fallback, p.identity.avatar = "", false
 	}
 	return p
 }
