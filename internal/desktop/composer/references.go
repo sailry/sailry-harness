@@ -1178,91 +1178,195 @@ func (s *State) pickerKey(c *ui.Context, ctx *Context, actions Actions, k ui.Tex
 	return true
 }
 
-// referencePicker is a panel over the surface, as wide as it: rows 36 high
-// under their group headings, 320 high at most. Its rows take no focus, so
-// typing goes on in the draft.
-func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, surface ui.Element) {
-	st := &s.ref
-	visible := st.shown && !ctx.Readonly
-	opened := visible && !s.referenceVisible
-	s.referenceVisible = visible
-	if opened && s.referencePickerOpen != nil {
-		s.referencePickerOpen()
+// A row keeps only visible data. The command payload and a page's children
+// can change independently and are read from the current listing on click.
+type pickerItem struct {
+	rowKey
+	index                                     int
+	name, description, heading, badge, avatar string
+	icon                                      *ui.SVG
+	dot                                       style.Color
+	next                                      bool
+}
+
+type pickerRow struct {
+	pickerItem
+	members []string
+}
+
+// Catalog deliveries can replace the entire command slice just because a
+// session title changed. Do not case-fold and filter every skill description
+// again when the searchable and visible fields are unchanged. Keep a private
+// copy since a host may also edit the same slice in place.
+func (s *State) pickerChanges(ctx *Context) func() uint64 {
+	type filter struct {
+		query                            string
+		hideMode, hideModels, persistent bool
 	}
-	if !visible {
-		return
-	}
-	p := theme.Of(c)
+	var last filter
+	var commands []Reference
+	var changed uint64
+	return ui.NewMemo(func() uint64 {
+		s.observe(ReferencesPart)
+		if s.ref.at.marker != '/' || len(s.ref.path) != 0 {
+			commands = nil
+			changed++
+			return changed
+		}
+		current := filter{s.ref.at.query, ctx.modeHidden(), ctx.HideModelPicker, s.nativeLongTask(ctx, s.Chosen(ctx.Models))}
+		same := commands != nil && slices.EqualFunc(commands, ctx.Commands, func(a, b Reference) bool {
+			return refKey(a) == refKey(b) && a.Label == b.Label && a.Key == b.Key && a.Description == b.Description &&
+				a.Icon == b.Icon && a.Avatar == b.Avatar && a.Alias == b.Alias && a.Badge == b.Badge && a.DotColor == b.DotColor &&
+				a.Group == b.Group && a.GroupLiteral == b.GroupLiteral && a.Insert == b.Insert && slices.Equal(a.Members, b.Members)
+		})
+		if !same {
+			// A non-nil empty snapshot distinguishes a loaded empty root
+			// from returning to the root after navigating to a child.
+			commands = append([]Reference{}, ctx.Commands...)
+			for i := range commands {
+				commands[i].Children = nil
+				commands[i].chipStarts = nil
+				commands[i].Members = slices.Clone(commands[i].Members)
+			}
+		}
+		if !same || current != last {
+			last = current
+			changed++
+		}
+		return changed
+	}).Get
+}
+
+func (s *State) pickerRows(c *ui.Context, ctx *Context) []pickerRow {
 	rows := s.rows(c, ctx)
-	if st.sel >= len(rows) {
-		st.sel = 0
+	items := make([]pickerRow, len(rows))
+	for i, r := range rows {
+		item := pickerItem{rowKey: refKey(r), index: i, name: label(c, r), description: description(c, r),
+			badge: r.Badge, avatar: r.Avatar, icon: r.Icon, dot: r.DotColor,
+			next: r.Kind == Page || r.Kind == Folder && r.Insert == ""}
+		if r.Group != "" && (i == 0 || rows[i-1].Group != r.Group) {
+			item.heading = r.Group
+			if !r.GroupLiteral {
+				item.heading = i18n.T(c, r.Group)
+			}
+		}
+		items[i] = pickerRow{item, slices.Clone(r.Members)}
+	}
+	return items
+}
+
+// Mount one layer and scroll owner for the lifetime of the open picker.
+// General deliveries also publish ReferencesPart, including during a stream.
+func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, surface ui.Element, p *theme.Palette) {
+	st := &s.ref
+	s.referenceVisible = true
+	if s.referencePickerOpen != nil {
+		s.referencePickerOpen()
 	}
 	selection := ui.NewSignal(st.sel)
 	st.selection = selection
 	ui.OnCleanup(func() {
+		s.referenceVisible = false
 		if st.selection == selection {
 			st.selection = nil
 		}
 	})
 	selected := ui.NewSelector(selection)
-	title := i18n.T(c, "reference_title")
-	switch {
-	case len(st.path) > 0:
-		title = label(c, st.path[len(st.path)-1])
-	case st.at.marker == '/':
-		title = i18n.T(c, "composer_commands")
+	title := ui.NewMemo(func() string {
+		s.observe(ReferencesPart)
+		if len(st.path) > 0 {
+			return label(c, st.path[len(st.path)-1])
+		}
+		if st.at.marker == '/' {
+			return i18n.T(c, "composer_commands")
+		}
+		return i18n.T(c, "reference_title")
+	})
+	changes := s.pickerChanges(ctx)
+	rows := ui.NewMemoFunc(func() []pickerRow {
+		changes()
+		return s.pickerRows(c, ctx)
+	}, func(a, b []pickerRow) bool {
+		return slices.EqualFunc(a, b, func(x, y pickerRow) bool {
+			return x.pickerItem == y.pickerItem && slices.Equal(x.members, y.members)
+		})
+	})
+	// A query edit can reset selection even when the matching rows stay
+	// identical. Keyboard and pointer moves publish directly through selectRow.
+	type listing struct {
+		revision uint64
+		count    int
 	}
-	// As wide as the composer's surface, with no header or footer: the
-	// keys move, choose and go back (Backspace on an empty query).
-	size := surface.Size()
-	ui.AttachTo(surface, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 4}, func(panel ui.Element) {
-		kit.Floating(c, panel).Style(style.Width(func() float32 { return size.Get().Width }), style.Padding(4)).Role(ui.RoleList).Label(title).Children(func() {
-			if len(st.path) > 0 {
-				back := ui.ButtonBase().Label(title).Style(style.Width(style.Fill), style.Height(28), style.Padding(0, 8, 0, 8), style.Gap(6), style.Radius(p.Radius), style.Justify(style.Start), style.Align(style.Center), style.Cursor(style.CursorPointer), style.TextColor(p.MutedForeground), style.BorderColor(p.Separator()), style.BorderWidth(0, 0, 1, 0))
+	ui.Watch(func() listing {
+		return listing{s.observe(ReferencesPart), len(rows.Get())}
+	}, func(v, _ listing) {
+		st.selection = selection
+		if st.sel >= v.count {
+			st.sel = 0
+		}
+		selection.Set(st.sel)
+	})
+	ui.AttachTo(surface, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: 4, MatchWidth: true}, func(panel ui.Element) {
+		kit.Floating(c, panel).Style(style.Padding(4)).Role(ui.RoleList).Label(title.Get).Children(func() {
+			ui.Show(func() bool { s.observe(ReferencesPart); return len(st.path) > 0 }, func() {
+				back := ui.ButtonBase().Label(title.Get).Style(style.Width(style.Fill), style.Height(28), style.Padding(0, 8, 0, 8), style.Gap(6), style.Radius(p.Radius), style.Justify(style.Start), style.Align(style.Center), style.Cursor(style.CursorPointer), style.TextColor(p.MutedForeground), style.BorderColor(p.Separator()), style.BorderWidth(0, 0, 1, 0))
 				back.Style(style.Hover(style.Background(p.Hover), style.TextColor(p.Foreground)))
 				back.Children(func() {
 					ui.Icon(icons.ChevronLeft).Style(style.FontSize(12), style.NoShrink(true))
-					ui.Text(title).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+					ui.Text(title.Get).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 				}).OnClick(func() {
+					if len(st.path) == 0 {
+						return
+					}
 					st.path = st.path[:len(st.path)-1]
 					st.sel = 0
 					s.Focus()
 					s.Refresh(ReferencesPart)
 				})
-			}
-			h := float32(max(len(rows), 1) * 36)
-			for i, r := range rows {
-				if r.Group != "" && (i == 0 || rows[i-1].Group != r.Group) {
-					h += 28
-					if i > 0 {
-						h += 9
+			})
+			list := ui.ScrollView().Style(style.Height(func() float32 {
+				items := rows.Get()
+				h := float32(max(len(items), 1) * 36)
+				for i, r := range items {
+					if r.heading != "" {
+						h += 28
+						if i > 0 {
+							h += 9
+						}
 					}
 				}
-			}
-			list := ui.ScrollView().Style(style.Height(min(h, 320)))
-			// An edge fades while rows lie past it, so a row that happens to
-			// end at the bottom does not read as the list's last.
+				return min(h, 320)
+			}))
 			scroll := ui.NewScrollState()
 			list.TrackScroll(scroll)
-			ui.Effect(func() { kit.ScrollFadeMask(list, scroll.Y(), scroll.MaxY(), 180, .1) })
-			list.Children(func() {
-				if len(rows) == 0 {
-					ui.Text(i18n.T(c, "reference_empty")).Style(style.FontSize(kit.RowFont), style.Padding(12), style.TextColor(p.MutedForeground))
+			ui.Effect(func() {
+				if scroll.MaxY() <= .5 {
+					list.Mask()
 					return
 				}
-				for i, r := range rows {
-					if r.Group != "" && (i == 0 || rows[i-1].Group != r.Group) {
-						if i > 0 {
+				kit.ScrollFadeMask(list, scroll.Y(), scroll.MaxY(), 180, .1)
+			})
+			type location struct {
+				at    trigger
+				depth int
+			}
+			ui.Watch(func() location {
+				s.observe(ReferencesPart)
+				return location{st.at, len(st.path)}
+			}, func(_, _ location) { scroll.ScrollTo(0, 0) })
+			list.Children(func() {
+				ui.Show(func() bool { return len(rows.Get()) == 0 }, func() {
+					ui.Text(func() string { return i18n.T(c, "reference_empty") }).Style(style.FontSize(kit.RowFont), style.Padding(12), style.TextColor(p.MutedForeground))
+				})
+				ui.For(rows.Get, func(r pickerRow) int { return r.index }, func(r pickerRow) {
+					if r.heading != "" {
+						if r.index > 0 {
 							ui.Box().Style(style.Width(style.Fill), style.Height(1), style.NoShrink(true), style.Margin(4, 8), style.Background(p.Separator()))
 						}
-						heading := r.Group
-						if !r.GroupLiteral {
-							heading = i18n.T(c, r.Group)
-						}
-						ui.Text(heading).Style(style.FontSize(kit.CaptionFont), style.Height(28), style.Padding(10, 8, 0, 8), style.SingleLine(true), style.TextColor(p.HeadingInk()))
+						ui.Text(r.heading).Style(style.FontSize(kit.CaptionFont), style.Height(28), style.Padding(10, 8, 0, 8), style.SingleLine(true), style.TextColor(p.HeadingInk()))
 					}
-					s.referenceRow(c, ctx, actions, r, i, selected, p)
-				}
+					s.referenceRow(c, ctx, actions, r, selected, p)
+				})
 			})
 		})
 	})
@@ -1270,9 +1374,9 @@ func (s *State) referencePicker(c *ui.Context, ctx *Context, actions Actions, su
 
 // referenceRow is the icon, the label, its muted description, a chevron for a
 // page.
-func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Reference, i int, rows *ui.Selector[int], p *theme.Palette) {
-	selected := func() bool { return rows.Is(i) }
-	name := label(c, r)
+func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r pickerRow, rows *ui.Selector[int], p *theme.Palette) {
+	selected := func() bool { return rows.Is(r.index) }
+	name := r.name
 	b := ui.ButtonBase().Label(name).Style(style.Width(style.Fill), style.Height(36), style.Padding(0, 8, 0, 8), style.Gap(8), style.Radius(p.Radius), style.NoShrink(true), style.Align(style.Center)).Role(ui.RoleOption).AccessSelected(selected).TabStop(false)
 	b.OnPointerMove(func(x, y float32) {
 		// A newly opened or scrolled picker can move a row under a stationary
@@ -1280,7 +1384,7 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 		wx, wy := b.LocalToWindow(x, y)
 		at := ui.Point{X: wx, Y: wy}
 		if s.ref.pointed && s.ref.pointer != at || !s.ref.pointed && s.ref.keyMoved {
-			s.ref.selectRow(i)
+			s.ref.selectRow(r.index)
 		}
 		s.ref.pointer, s.ref.pointed = at, true
 	})
@@ -1295,9 +1399,9 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 			b.ScrollIntoView(ui.ScrollIntoViewOptions{})
 		}
 	})
-	icon := r.Icon
+	icon := r.icon
 	if icon == nil {
-		switch r.Kind {
+		switch r.kind {
 		case TeamReference:
 			icon = icons.Users
 		case ProjectReference:
@@ -1309,30 +1413,34 @@ func (s *State) referenceRow(c *ui.Context, ctx *Context, actions Actions, r Ref
 	b.Children(func() {
 		ui.Box().Style(style.Width(20), style.Height(20), style.NoShrink(true), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			switch {
-			case r.Kind == TeamReference:
-				kit.SquadAvatar(c, r.ID, r.Members, 20)
-			case r.Kind == Agent:
-				kit.RoleAvatar(c, r.ID, r.Avatar, 20)
-			case r.DotColor.A > 0:
-				ui.Box().Style(style.Width(7), style.Height(7), style.NoShrink(true), style.Radius(999), style.Background(r.DotColor))
+			case r.kind == TeamReference:
+				kit.SquadAvatar(c, r.id, r.members, 20)
+			case r.kind == Agent:
+				kit.RoleAvatar(c, r.id, r.avatar, 20)
+			case r.dot.A > 0:
+				ui.Box().Style(style.Width(7), style.Height(7), style.NoShrink(true), style.Radius(999), style.Background(r.dot))
 			default:
 				ui.Icon(icon).Style(style.FontSize(16), style.NoShrink(true), style.TextColor(p.MutedForeground))
 			}
 		})
 		ui.Text(name).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.NoShrink(true), style.MaxWidth(240), style.Ellipsis("…"))
-		if d := description(c, r); d != "" {
+		if d := r.description; d != "" {
 			ui.Text(d).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0), style.TextColor(p.Description()))
 		} else {
 			ui.Spacer()
 		}
-		if r.Badge != "" {
-			kit.Badge(c, r.Badge, kit.Neutral)
+		if r.badge != "" {
+			kit.Badge(c, r.badge, kit.Neutral)
 		}
-		if r.Kind == Page || (r.Kind == Folder && r.Insert == "") {
+		if r.next {
 			ui.Icon(icons.ChevronRight).Style(style.FontSize(12), style.NoShrink(true), style.TextColor(p.MutedForeground))
 		}
 	}).OnClick(func() {
-		s.choose(c, ctx, actions, r)
+		current := s.rows(c, ctx)
+		if r.index >= len(current) || refKey(current[r.index]) != r.rowKey || ctx.Readonly || !s.ref.shown {
+			return
+		}
+		s.choose(c, ctx, actions, current[r.index])
 		s.Focus()
 		s.Refresh(ReferencesPart)
 	})

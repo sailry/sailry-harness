@@ -446,7 +446,17 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 			})
 			s.queueTray(c, ctx, actions)
 			surface := s.surface(c, ctx, actions, submit)
-			ui.Dynamic(func() { s.observe(ReferencesPart); s.referencePicker(c, ctx, actions, surface) })
+			ui.DynamicOn(func() *theme.Palette {
+				s.observe(ReferencesPart)
+				if s.ref.shown && !ctx.Readonly {
+					return theme.Of(c)
+				}
+				return nil
+			}, func(p *theme.Palette) {
+				if p != nil {
+					s.referencePicker(c, ctx, actions, surface, p)
+				}
+			})
 			if ctx.Welcome != nil && ctx.Docked {
 				ui.Box().Style(style.Height(welcomeFooterHeight), style.NoShrink(true)).PassThrough(true)
 			} else if showContext {
