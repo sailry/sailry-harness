@@ -744,6 +744,9 @@ func (s *State) mountList(l *transcriptList, reserve *ui.Signal[float32]) {
 	s.built[slot] = true
 	pane.Children(func() {
 		inset := ui.NewSignal(l.restoreInset)
+		// MyGo publishes Y and MaxY together. Growing content below the
+		// viewport must not invalidate an active selection.
+		l.scrollY = ui.NewMemo(l.scroll.Y)
 		list := l.view().Style(st.Size(st.Fill), st.Dynamic(func() st.Attr {
 			top := inset.Get()
 			return st.Padding(-top, m.aside, reserve.Get()+top, 0)
@@ -759,7 +762,7 @@ func (s *State) mountList(l *transcriptList, reserve *ui.Signal[float32]) {
 			})
 		}
 		size := list.Size()
-		scrolled := ui.NewMemo(func() bool { return l.scroll != nil && l.scroll.Y() > 0.5 })
+		scrolled := ui.NewMemo(func() bool { return l.scrollY.Get() > 0.5 })
 		ui.Effect(func() {
 			m.revision.Get()
 			size.Get()

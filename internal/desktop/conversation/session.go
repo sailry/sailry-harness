@@ -268,7 +268,19 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 		}
 	})
 	l := s.lists[slot]
-	ui.Dynamic(func() {
+	if l != nil {
+		ui.OnCleanup(func() {
+			if l.selection == at {
+				l.selection = nil
+			}
+		})
+	}
+	type placement struct {
+		top, bottom, left, right                 float32
+		roomTop, roomBottom, roomLeft, roomRight float32
+		visible                                  bool
+	}
+	anchor := ui.NewMemo(func() placement {
 		sel := turn.SelectedTexts()
 		held := turn.Selecting() && !at.onPill
 		var parts []string
@@ -278,8 +290,11 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 		}
 		text := strings.Join(parts, "\n")
 		if strings.TrimSpace(text) == "" {
+			if l != nil && l.selection == at {
+				l.selection = nil
+			}
 			at.text, at.hidden, at.keyboard, at.seen, at.placed = "", false, false, false, false
-			return
+			return placement{}
 		}
 		changed := text != at.text
 		if changed {
@@ -294,12 +309,20 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 			}
 		}
 		dismiss.Get()
-		if l != nil && l.scroll != nil {
-			l.scroll.Y()
+		if l != nil {
+			if !at.hidden {
+				l.selection = at
+			}
+			if l.scrollY != nil {
+				l.scrollY.Get()
+			}
+			if l.layout.list != nil {
+				l.layout.list.Size().Get()
+			}
 		}
 		box, area := turn.Bounds(), s.area[slot]
 		if box.W <= 0 || box.H <= 0 {
-			return
+			return placement{}
 		}
 		if area.W <= 0 || area.H <= 0 {
 			area = box
@@ -314,7 +337,7 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 		}
 		if held || at.hidden {
 			at.placed = false
-			return
+			return placement{}
 		}
 
 		// The selected lines, in the turn.
@@ -404,6 +427,17 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 		// stand over the turn before, which paints under it, not the one after.
 		roomTop, roomBottom := area.Y-box.Y, min(area.Y+area.H-box.Y, box.H)
 		roomLeft, roomRight := max(area.X-box.X, 0), min(area.X+area.W-box.X, box.W)
+		return placement{top, bottom, left, right, roomTop, roomBottom, roomLeft, roomRight,
+			min(bottom, roomBottom) > max(top, roomTop)}
+	})
+	// A move changes the style, not the buttons. A new element starts with
+	// a zero Size and is transparent until its first layout has finished.
+	visible := ui.NewMemo(func() bool { return anchor.Get().visible })
+	ui.Dynamic(func() {
+		if !visible.Get() {
+			at.placed = false
+			return
+		}
 		pill := kit.Floating(c, ui.Row().Key("selection")).Style(st.Position(st.Absolute), st.Padding(4), st.Gap(4), st.Radius(18))
 		pill.Children(func() {
 			button := func(key, label string, do func()) ui.Element {
@@ -413,36 +447,34 @@ func (s *State) selection(c *ui.Context, session string, turn ui.Element, readon
 					hide()
 				})
 			}
-			button("quote", i18n.T(c, "message_quote"), func() { actions.Quote(Quote(text)) }).Disabled(readonly)
+			button("quote", i18n.T(c, "message_quote"), func() { actions.Quote(Quote(at.text)) }).Disabled(readonly)
 			button("copy", i18n.T(c, "message_copy"), func() {
-				s.copyText(c, text)
+				s.copyText(c, at.text)
 				kit.Copied(c)
 			})
-			button("new", i18n.T(c, "chat_new"), func() { actions.Start(Quote(text)) })
+			button("new", i18n.T(c, "chat_new"), func() { actions.Start(Quote(at.text)) })
 		})
 		// Track only the pill's own layout. Selection and focus remain on the text.
-		if min(bottom, roomBottom) <= max(top, roomTop) {
-			pill.Hidden(true)
-			return
-		}
 		size := pill.Size()
 		pill.OnPressOutside(hide)
 		pill.Style(st.Dynamic(func() st.Attr {
 			sz := size.Get()
 			w, h := sz.Width, sz.Height
 			at.pill.W, at.pill.H = w, h
-			if w == 0 {
+			if w == 0 || h == 0 {
+				at.placed = false
 				return st.Opacity(0)
 			}
-			y := top - selectionGap - h
-			if y < roomTop {
-				y = bottom + selectionGap
+			p := anchor.Get()
+			y := p.top - selectionGap - h
+			if y < p.roomTop {
+				y = p.bottom + selectionGap
 			}
-			if y+h > roomBottom {
+			if y+h > p.roomBottom {
 				// The selection fills the view: the pill stays in it, at its top.
-				y = min(roomTop+selectionGap, roomBottom-h)
+				y = min(p.roomTop+selectionGap, p.roomBottom-h)
 			}
-			x := max(min((left+right-w)/2, roomRight-w), roomLeft)
+			x := max(min((p.left+p.right-w)/2, p.roomRight-w), p.roomLeft)
 			at.pill.X, at.pill.Y, at.placed = x, y, true
 			return st.Of(st.Top(y), st.Left(x))
 		}))
