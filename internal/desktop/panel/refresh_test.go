@@ -5,6 +5,8 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -175,5 +177,49 @@ func TestRefreshCheckpointContentWithSameCount(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("Before") || !tt.HasText("After") {
 		t.Fatalf("stale checkpoint: %q", tt.Texts())
+	}
+}
+
+func TestLauncherPressUsesCurrentResourceAfterRefresh(t *testing.T) {
+	state := New(&viewmodel.Workspace{})
+	var opened string
+	var second bool
+	update := func(name string) {
+		state.SetResources([]Resource{
+			{Kind: "example", Label: "files", Icon: icons.File, Key: ui.KeyF, Open: func(*State) { opened = name }},
+			{Kind: "other", Label: "search", Icon: icons.Search, Available: func(*State) bool { return second }},
+		})
+	}
+	update("old")
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { View(c, state, nil, func(ui.Modifiers, ui.Key) string { return "F" }) })
+	}, 700, 500, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	label := i18n.In("en", "files")
+	item, ok := tt.AccessByRole(ui.RoleButton, label)
+	if !ok || !tt.HasText("F") {
+		t.Fatal(tt.Texts())
+	}
+	point := item.Bounds.Center()
+	tt.Press(point, 0)
+	tt.Frame()
+	update("new")
+	for range 4 {
+		state.Refresh()
+		tt.Frame()
+	}
+	tt.Release(point)
+	tt.Frame()
+	if opened != "new" {
+		t.Fatalf("lost press or invoked stale opener: %q", opened)
+	}
+	second = true
+	state.Refresh()
+	tt.Frame()
+	if !tt.HasText(i18n.In("en", "search")) {
+		t.Fatal(tt.Texts())
 	}
 }

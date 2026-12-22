@@ -73,7 +73,7 @@ func View(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 		return body{t, len(s.Tabs) == 0, s.owns(t), mt}
 	}, func(view body) {
 		if view.empty {
-			ui.Dynamic(func() { s.updates.read(); launcher(c, s, keys) })
+			launcher(c, s, keys)
 			return
 		}
 		t, host := s.Active, view.tab
@@ -620,24 +620,43 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 // launcher lists the resources to open: full-width 40 DIP rows, the icon,
 // the label and the shortcut, up to 440 wide and centered both ways.
 func launcher(c *ui.Context, s *State, keys Shortcut) {
-	p := theme.Of(c)
+	type choice struct {
+		kind            Kind
+		icon            *ui.SVG
+		label, shortcut string
+	}
+	items := ui.NewMemoFunc(func() []choice {
+		s.updates.read()
+		choices := make([]choice, 0, len(s.ResourceList()))
+		for _, r := range s.ResourceList() {
+			if !s.lists(r.Kind) {
+				continue
+			}
+			item := choice{kind: r.Kind, icon: r.Icon, label: i18n.T(c, r.Label)}
+			if mods, key := s.Shortcut(r); key != 0 && keys != nil {
+				item.shortcut = keys(mods, key)
+			}
+			choices = append(choices, item)
+		}
+		return choices
+	}, slices.Equal[[]choice])
 	ui.Column().Key("launcher").Style(style.Grow(1), style.MinHeight(0), style.Justify(style.Center)).Children(func() {
 		ui.Column().Key("launcher-rows").Style(style.Width(style.Fill), style.MaxWidth(440+2*24), style.Padding(24), style.Gap(8), style.AlignSelf(style.Center)).Children(func() {
-			for _, r := range s.ResourceList() {
-				label := i18n.T(c, r.Label)
-				if !s.lists(r.Kind) {
-					continue
-				}
-				b := ui.ButtonBase().Key(r.Kind).Label(label).Style(style.Width(style.Fill), style.Height(40), style.PaddingX(12), style.Gap(10), style.Radius(p.Radius), style.Background(p.Secondary), style.TextColor(p.SecondaryForeground), style.Cursor(style.CursorPointer))
-				b.Style(style.Hover(style.Background(p.SecondaryHover)))
-				b.Children(func() {
-					ui.Icon(r.Icon).Style(style.FontSize(16))
-					ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1))
-					if mods, key := s.Shortcut(r); key != 0 && keys != nil {
-						kbd(c, keys(mods, key))
-					}
-				}).OnClick(func() { s.Open(r.Kind) })
-			}
+			ui.For(items.Get, func(r choice) Kind { return r.kind }, func(r choice) {
+				ui.Dynamic(func() {
+					p := theme.Of(c)
+					label := r.label
+					b := ui.ButtonBase().Key(r.kind).Label(label).Style(style.Width(style.Fill), style.Height(40), style.PaddingX(12), style.Gap(10), style.Radius(p.Radius), style.Background(p.Secondary), style.TextColor(p.SecondaryForeground), style.Cursor(style.CursorPointer))
+					b.Style(style.Hover(style.Background(p.SecondaryHover)))
+					b.Children(func() {
+						ui.Icon(r.icon).Style(style.FontSize(16))
+						ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1))
+						if r.shortcut != "" {
+							kbd(c, r.shortcut)
+						}
+					}).OnClick(func() { s.Open(r.kind) })
+				})
+			})
 		})
 	})
 }
