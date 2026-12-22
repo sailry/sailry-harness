@@ -81,9 +81,10 @@ func (network *Network) onChange(callback func()) func() {
 	}
 }
 
+// Peer mutations advance revision under the same lock as the change. A
+// remote Client can also notify here for unrelated session activity.
 func (network *Network) changed() {
 	network.mu.Lock()
-	network.revision++
 	callbacks := make([]func(), 0, len(network.callbacks))
 	for _, callback := range network.callbacks {
 		callbacks = append(callbacks, callback)
@@ -106,11 +107,11 @@ func (network *Network) version() (uint64, int) {
 
 func (network *Network) snapshot() []networkPeer {
 	network.mu.Lock()
-	defer network.mu.Unlock()
 	peers := make([]networkPeer, 0, len(network.peers))
 	for _, peer := range network.peers {
 		peers = append(peers, *peer)
 	}
+	network.mu.Unlock()
 	slices.SortFunc(peers, func(first, second networkPeer) int {
 		return slices.Compare(first.address.ID[:], second.address.ID[:])
 	})

@@ -14,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -52,7 +53,11 @@ type liveHost struct {
 	update  *hostUpdate
 
 	projectedOwner         *Runtime
+	projectedClient        *client.Client
 	projectedRev           uint64
+	projectedSources       []string
+	projectedTools         []protocol.HostTool
+	projectedAlias         string
 	projectedConnected     bool
 	projectedInfo          *protocol.HostInfo
 	projectedInfoError     string
@@ -64,22 +69,20 @@ type liveHost struct {
 }
 
 type hostsProjectionKey struct {
-	valid                bool
-	data                 *viewmodel.Data
-	localNode            protocol.NodeID
-	localRev             uint64
-	localConnected       bool
-	delivered            uint64
-	networkRev           uint64
-	networkPeers         int
-	resourceCatalog      *protocol.ResourceCatalog
-	bindingsLen          int
-	removalsLen          int
-	confirmedRemovalsLen int
-	hostPage             string
-	hostsLen             int
-	projectedHostsLen    int
-	hostReleasePub       bool
+	valid             bool
+	data              *viewmodel.Data
+	localNode         protocol.NodeID
+	localName         string
+	devices           *map[string]preferences.Device
+	network           *Network
+	networkRev        uint64
+	networkPeers      int
+	resourceCatalog   *protocol.ResourceCatalog
+	bindingsLen       int
+	hostPage          string
+	hostsLen          int
+	projectedHostsLen int
+	hostReleasePub    bool
 }
 
 func (r *Runtime) hostIDString() string {
@@ -93,23 +96,25 @@ func (r *Runtime) hostIDString() string {
 
 func (r *Runtime) currentHostsProjectionKey(d *viewmodel.Data) hostsProjectionKey {
 	networkRev, networkPeers := r.network.version()
+	var localName string
+	if r.connections != nil {
+		localName = r.connections.localName
+	}
 	return hostsProjectionKey{
-		valid:                true,
-		data:                 d,
-		localNode:            r.controller.Target(),
-		localRev:             r.controller.Revision(),
-		localConnected:       r.controller.Connected(),
-		delivered:            r.delivered,
-		networkRev:           networkRev,
-		networkPeers:         networkPeers,
-		resourceCatalog:      r.resourceCatalog,
-		bindingsLen:          len(r.bindings),
-		removalsLen:          len(r.sessionRemovals),
-		confirmedRemovalsLen: len(r.confirmedRemovals),
-		hostPage:             r.App.Host,
-		hostsLen:             len(r.hosts),
-		projectedHostsLen:    len(d.Hosts),
-		hostReleasePub:       r.hostRelease().Published(),
+		valid:             true,
+		data:              d,
+		localNode:         r.controller.Target(),
+		localName:         localName,
+		devices:           r.Preferences.Data.Devices,
+		network:           r.network,
+		networkRev:        networkRev,
+		networkPeers:      networkPeers,
+		resourceCatalog:   r.resourceCatalog,
+		bindingsLen:       len(r.bindings),
+		hostPage:          r.App.Host,
+		hostsLen:          len(r.hosts),
+		projectedHostsLen: len(d.Hosts),
+		hostReleasePub:    r.hostRelease().Published(),
 	}
 }
 
@@ -128,10 +133,11 @@ func (r *Runtime) hostsNeedProject(d *viewmodel.Data) bool {
 		if state.owner != expectedOwner || state.projectedOwner != state.owner {
 			return true
 		}
-		if state.owner != nil {
-			if state.projectedRev != state.owner.controller.Revision() || state.projectedConnected != state.owner.controller.Connected() {
-				return true
-			}
+		if state.owner != nil && (state.projectedClient != state.owner.controller || state.projectedConnected != state.owner.controller.Connected()) {
+			return true
+		}
+		if state.projectedAlias != r.hostAlias(id) || state.capabilitiesChanged() {
+			return true
 		}
 		if state.projectedInfo != state.info || state.projectedInfoError != state.infoError || state.projectedLinkError != state.linkError || state.projectedVersion != state.view.Runtime.Version {
 			return true
@@ -145,6 +151,32 @@ func (r *Runtime) hostsNeedProject(d *viewmodel.Data) bool {
 		}
 	}
 	return false
+}
+
+// Session activity advances the same Client revision as host capabilities.
+// Check only the host fields on a new immutable snapshot, without cloning them.
+func (s *liveHost) capabilitiesChanged() bool {
+	c := s.projectedClient
+	if c == nil || c.Revision() == s.projectedRev {
+		return false
+	}
+	snap, rev := c.ReadSnapshot()
+	if !slices.Equal(snap.ProjectSources, s.projectedSources) || !hostToolsEqual(snap.HostTools, s.projectedTools) {
+		return true
+	}
+	s.projectedRev = rev
+	return false
+}
+
+// A new sidebar projection can share the previous immutable host list. The
+// same dependencies govern the follow-up check after queued callbacks run.
+func (r *Runtime) projectUpdatedHosts(d *viewmodel.Data) {
+	if r.hostsNeedProject(r.App.Data) {
+		r.projectHosts(d)
+		return
+	}
+	d.Hosts = r.App.Data.Hosts
+	r.hostsProjection.data = d
 }
 
 func (r *Runtime) initHosts() {
@@ -199,6 +231,9 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	if r.hosts == nil {
 		r.hosts = map[string]*liveHost{}
 	}
+	// Capture the network revision before copying the peers so a concurrent
+	// peer change cannot be marked as projected before we have observed it.
+	key := r.currentHostsProjectionKey(d)
 	localID := r.hostIDString()
 	local := r.ensureHost(localID, r, true)
 	local.view.Runtime.Version = link.CurrentProductVersion()
@@ -214,16 +249,14 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 		}
 	}
 	if r.network != nil {
-		devices := map[string]viewmodel.Device{}
-		for _, device := range r.projectDevices() {
-			devices[device.ID] = device
-		}
-		for _, peer := range r.network.snapshot() {
-			id := peer.address.ID.String()
+		peers := r.network.snapshot()
+		devices := r.projectPeerDevices(peers)
+		for i, peer := range peers {
+			device := devices[i+1]
+			id := device.ID
 			if peer.controller != nil {
 				peerClients[id] = peer.controller
 			}
-			device := devices[id]
 			if !device.Execution {
 				continue
 			}
@@ -278,8 +311,9 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	for _, id := range order {
 		state := r.hosts[id]
 		projectHost(state)
-		if alias := r.hostAlias(id); !state.view.Local && alias != "" {
-			state.view.Name = alias
+		state.projectedAlias = r.hostAlias(id)
+		if !state.view.Local && state.projectedAlias != "" {
+			state.view.Name = state.projectedAlias
 		}
 		present[id] = state.view
 		name := state.view.Name
@@ -293,6 +327,8 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 			hostClient = peerClients[id]
 		}
 		caps := effectiveHostCapabilities(state, hostClient)
+		state.projectedClient, state.projectedRev = hostClient, caps.snapRev
+		state.projectedSources, state.projectedTools = caps.projectSources, caps.snapTools
 		d.Hosts = append(d.Hosts, viewmodel.Host{
 			ID:             id,
 			Name:           name,
@@ -316,13 +352,7 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	r.App.SetHosts(present)
 	for _, state := range r.hosts {
 		state.projectedOwner = state.owner
-		if state.owner != nil {
-			state.projectedRev = state.owner.controller.Revision()
-			state.projectedConnected = state.owner.controller.Connected()
-		} else {
-			state.projectedRev = 0
-			state.projectedConnected = false
-		}
+		state.projectedConnected = !state.view.Offline
 		state.projectedInfo = state.info
 		state.projectedInfoError = state.infoError
 		state.projectedLinkError = state.linkError
@@ -333,7 +363,9 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 		}
 		state.projectedInstallActive = state.install != nil && state.install.active
 	}
-	r.hostsProjection = r.currentHostsProjectionKey(d)
+	key.hostPage, key.devices = r.App.Host, r.Preferences.Data.Devices
+	key.hostsLen, key.projectedHostsLen = len(r.hosts), len(d.Hosts)
+	r.hostsProjection = key
 }
 
 // hostLinkError is what the host's page says of a Link failure: the copy

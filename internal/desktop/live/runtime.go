@@ -664,7 +664,6 @@ func (r *Runtime) drain(c *ui.Context) {
 	if revision := r.Preferences.Revision(); revision != r.prefsRevision {
 		r.applyPreferences()
 		r.prefsRevision = revision
-		r.project()
 		delivered = true
 	}
 	kit.SetPreferences(c, kit.Preferences{ToastSeconds: r.Preferences.Data.ToastSeconds, MessageTextSize: uint8(r.App.Settings.TextSize)})
@@ -674,7 +673,7 @@ func (r *Runtime) drain(c *ui.Context) {
 	r.dirty = false
 	r.queue = nil
 	r.mu.Unlock()
-	if dirty {
+	if delivered || dirty {
 		r.project()
 	}
 	for _, f := range queue {
@@ -820,7 +819,7 @@ func (r *Runtime) project() {
 		d.Notices = combined
 	}
 	r.appendResourceDirectory(d)
-	r.projectHosts(d)
+	r.projectUpdatedHosts(d)
 	previous := r.App.Data
 	r.applyConversationData(d)
 	r.forgetRemovedSessions(removed)

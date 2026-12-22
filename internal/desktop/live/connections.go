@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"os"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -415,7 +416,17 @@ func (r *Runtime) renameHost(id, alias string) bool {
 }
 
 func (r *Runtime) projectDevices() []viewmodel.Device {
-	localID := r.controller.Target()
+	var peers []networkPeer
+	if r.network != nil {
+		peers = r.network.snapshot()
+	}
+	return r.projectPeerDevices(peers)
+}
+
+// The local device comes first, followed by one device per peer in snapshot
+// order. Hosts and Settings must use the same snapshot, even across reconnects.
+func (r *Runtime) projectPeerDevices(peers []networkPeer) []viewmodel.Device {
+	localID := r.hostIDString()
 	platform := runtime.GOOS
 	if platform == "darwin" {
 		platform = "macos"
@@ -431,83 +442,89 @@ func (r *Runtime) projectDevices() []viewmodel.Device {
 		}
 		return ""
 	}
-	devices := []viewmodel.Device{{ID: localID.String(), Name: name, Platform: platform, Execution: true, Local: true, Online: r.controller.Connected(),
-		OS: system(localID.String()), Version: link.CurrentProductVersion()}}
-	known := map[string]preferences.Device{}
-	if r.Preferences.Data.Devices != nil {
-		known = *r.Preferences.Data.Devices
+	devices := make([]viewmodel.Device, 1, 1+len(peers))
+	devices[0] = viewmodel.Device{ID: localID, Name: name, Platform: platform, Execution: true, Local: true, Online: r.controller.Connected(),
+		OS: system(localID), Version: link.CurrentProductVersion()}
+	if known := r.Preferences.Data.Devices; known == nil || *known == nil {
+		r.Preferences.Data.Devices = new(make(map[string]preferences.Device, cap(devices)))
 	}
-	if r.network != nil {
-		for _, peer := range r.network.snapshot() {
-			id := peer.address.ID.String()
-			remembered, exists := known[id]
-			device := viewmodel.Device{ID: id, Execution: true, Online: peer.online}
-			if peer.trust.Direction == link.DirectionController {
-				// Only an authenticated shell is a phone. A desktop that uses
-				// this machine as its executor has a separate owner here.
-				device.Controller = peer.trust.HasNode == nil || *peer.trust.HasNode
-			}
-			if exists {
-				device.Execution = remembered.Execution
-				if remembered.Name != nil {
-					device.Name = *remembered.Name
-				}
-				if remembered.Platform != nil {
-					device.Platform = *remembered.Platform
-				}
-			}
-			if peer.info.Platform != "" {
-				device.Execution, device.Platform = peer.info.Execution, peer.info.Platform
-				if peer.info.Name != nil {
-					device.Name = *peer.info.Name
-				}
-				device.OS, device.Version = system(id), stringValue(peer.info.SoftwareVersion)
-			}
-			if device.Name == "" {
-				device.Name = peer.rememberedName
-			}
-			if device.Online && peer.connection.Route != nil {
-				device.Route = string(*peer.connection.Route)
-				if peer.connection.RTTMS != nil {
-					device.RTT = int(*peer.connection.RTTMS)
-				}
-			}
-			if peer.trust.Direction.Valid() {
-				device.Execution = peer.trust.Direction.AllowsOutbound() && device.Execution
-			}
-			if r.connections != nil {
-				if target, ok := r.connections.syncTargets[id]; ok {
-					device.SyncStatus, device.CachedPlugins = target.Status, target.CachedPlugins
-					if target.Error != nil {
-						device.SyncError = target.Error.Message
-					}
-				}
-			}
-			devices = append(devices, device)
+	known := *r.Preferences.Data.Devices
+	for _, peer := range peers {
+		id := peer.address.ID.String()
+		remembered, exists := known[id]
+		device := viewmodel.Device{ID: id, Execution: true, Online: peer.online}
+		if peer.trust.Direction == link.DirectionController {
+			// Only an authenticated shell is a phone. A desktop that uses
+			// this machine as its executor has a separate owner here.
+			device.Controller = peer.trust.HasNode == nil || *peer.trust.HasNode
 		}
+		if exists {
+			device.Execution = remembered.Execution
+			if remembered.Name != nil {
+				device.Name = *remembered.Name
+			}
+			if remembered.Platform != nil {
+				device.Platform = *remembered.Platform
+			}
+		}
+		if peer.info.Platform != "" {
+			device.Execution, device.Platform = peer.info.Execution, peer.info.Platform
+			if peer.info.Name != nil {
+				device.Name = *peer.info.Name
+			}
+			device.OS, device.Version = system(id), stringValue(peer.info.SoftwareVersion)
+		}
+		if device.Name == "" {
+			device.Name = peer.rememberedName
+		}
+		if device.Online && peer.connection.Route != nil {
+			device.Route = string(*peer.connection.Route)
+			if peer.connection.RTTMS != nil {
+				device.RTT = int(*peer.connection.RTTMS)
+			}
+		}
+		if peer.trust.Direction.Valid() {
+			device.Execution = peer.trust.Direction.AllowsOutbound() && device.Execution
+		}
+		if r.connections != nil {
+			if target, ok := r.connections.syncTargets[id]; ok {
+				device.SyncStatus, device.CachedPlugins = target.Status, target.CachedPlugins
+				if target.Error != nil {
+					device.SyncError = target.Error.Message
+				}
+			}
+		}
+		devices = append(devices, device)
 	}
-	next := make(map[string]preferences.Device, len(known)+len(devices))
-	for id, device := range known {
-		next[id] = device
-	}
+	// Device preferences belong to the UI thread. Connection and progress
+	// updates must not copy the full history of previously paired machines.
 	for i, device := range devices {
-		remembered := preferences.Device{Execution: device.Execution, Alias: known[device.ID].Alias}
-		if device.Name != "" {
-			value := device.Name
-			remembered.Name = &value
+		old, found := known[device.ID]
+		remembered := preferences.Device{
+			Execution: device.Execution, Alias: old.Alias,
+			Name: deviceString(old.Name, device.Name), Platform: deviceString(old.Platform, device.Platform),
 		}
-		if device.Platform != "" {
-			value := device.Platform
-			remembered.Platform = &value
+		if !found || remembered != old {
+			known[device.ID] = remembered
 		}
-		next[device.ID] = remembered
 		if !device.Local && device.Execution && remembered.Alias != "" {
 			devices[i].Name = remembered.Alias
 		}
 	}
-	r.Preferences.Data.Devices = &next
-	r.App.Settings.Devices = devices
-	return devices
+	if !slices.Equal(r.App.Settings.Devices, devices) {
+		r.App.Settings.Devices = devices
+	}
+	return r.App.Settings.Devices
+}
+
+func deviceString(previous *string, value string) *string {
+	if value == "" {
+		return nil
+	}
+	if previous != nil && *previous == value {
+		return previous
+	}
+	return new(value)
 }
 
 func connectionFault(code protocol.ErrorCode, message string) error {
