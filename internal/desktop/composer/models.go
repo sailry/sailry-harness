@@ -462,13 +462,21 @@ func (s *State) mountModelChip(c *ui.Context, ctx *Context, actions Actions) {
 // Keep the native picker through unrelated publications, but never keep
 // offering a model, member or permission that has been withdrawn.
 func (s *State) observeModelCatalog(ctx *Context) func() {
+	// Custom renderers receive a value snapshot and callbacks bound to that
+	// choice. The native list observes selection inside the mounted panel.
+	type customChoice struct {
+		model, speed, role, team string
+		effort                   float64
+		single, child, hidden    bool
+	}
 	type inventory struct {
 		models, members              []Model
 		roles                        []Role
 		teams                        []Team
 		longTask, active, eligible   bool
 		settings, editRole, editTeam bool
-		saveRole, saveTeam, custom   bool
+		saveRole, saveTeam           bool
+		custom                       *customChoice
 		owner                        *MemberModel
 	}
 	var last inventory
@@ -480,7 +488,13 @@ func (s *State) observeModelCatalog(ctx *Context) func() {
 			longTask: ctx.longTaskEnabled(), active: ctx.ActiveLongTask,
 			eligible: ctx.LongTaskMode != nil && !s.Running && !ctx.Child && !ctx.modeHidden() && s.Mode != Plan,
 			settings: ctx.SelectModel != nil, editRole: ctx.EditRole != nil, editTeam: ctx.EditTeam != nil,
-			saveRole: ctx.SaveRoleModel != nil, saveTeam: ctx.SaveTeamMemberModel != nil, custom: ctx.ModelPicker != nil,
+			saveRole: ctx.SaveRoleModel != nil, saveTeam: ctx.SaveTeamMemberModel != nil,
+		}
+		if ctx.ModelPicker != nil {
+			next.custom = &customChoice{
+				model: s.Model, effort: s.Effort, speed: s.Features["speed"], role: s.Role, team: s.Team,
+				single: ctx.SingleModel, child: ctx.Child, hidden: ctx.HideModelPicker,
+			}
 		}
 		if ctx.FixedRecipient.Role != "" {
 			next.owner = s.MemberModels[ctx.FixedRecipient.Role]

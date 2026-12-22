@@ -205,3 +205,45 @@ func TestModelSelectionKeepsListMounted(t *testing.T) {
 	}
 
 }
+
+func TestCustomPickerTracksSelectionWhileOpen(t *testing.T) {
+	uitest.Parallel(t)
+	state := New("a")
+	var props kit.ModelSelectProps
+	var mounts int
+	ctx := &Context{
+		Models: []Model{{ID: "a", Name: "One"}, {ID: "b", Name: "Two", Reasoning: true, Efforts: []string{"low", "high"}, DefaultEffort: "low"}},
+		ModelPicker: func(_ *ui.Context, p kit.ModelSelectProps) {
+			mounts++
+			props = p
+			ui.Text(p.Model)
+		},
+	}
+	state.OpenModelList()
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		state.mountModelChip(c, ctx, nil)
+	}, 880, 720, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	if props.Model != "a" || props.OnChange == nil {
+		t.Fatal("missing initial custom picker")
+	}
+	first := mounts
+	state.Refresh(ToolbarPart, RunPart)
+	tt.Frame()
+	if mounts != first {
+		t.Fatal("unrelated refresh rebuilt custom picker")
+	}
+	props.OnChange("b", "high")
+	tt.Frame()
+	if props.Model != "b" || props.Effort != "high" {
+		t.Fatalf("stale selection %s %s", props.Model, props.Effort)
+	}
+	props.OnChange("b", "low")
+	tt.Frame()
+	if props.Effort != "low" {
+		t.Fatal("second choice ignored")
+	}
+}
