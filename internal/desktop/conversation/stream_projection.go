@@ -18,7 +18,13 @@ func (v *mountedStream) capturePrefix(blocks []Block) bool {
 	return captureBlocks(&v.prefix, blocks, v.shape.resource)
 }
 
+// Share the cost of one square table (cells, headers and row descriptors)
+// across all tool details in the snapshot. A tall, narrow table or a diff
+// can then exceed the row count without losing the whole turn's snapshot.
+const maxProjectedDetails = maxProjectedItems * (maxProjectedItems + 2)
+
 func captureBlocks(dst *[]Block, blocks []Block, resource uint64) bool {
+	remaining := maxProjectedDetails
 	prefix := slices.Clone(blocks)
 	for i := range prefix {
 		b := &prefix[i]
@@ -63,7 +69,8 @@ func captureBlocks(dst *[]Block, blocks []Block, resource uint64) bool {
 				}
 				if out.Diff != nil {
 					d := *out.Diff
-					if len(d.Lines) > maxProjectedItems {
+					remaining -= len(d.Lines)
+					if remaining < 0 {
 						return false
 					}
 					d.Lines = slices.Clone(d.Lines)
@@ -71,15 +78,26 @@ func captureBlocks(dst *[]Block, blocks []Block, resource uint64) bool {
 				}
 				if out.Table != nil {
 					table := *out.Table
-					if len(table.Rows) > maxProjectedItems || len(table.Columns) > maxProjectedItems {
+					remaining -= len(table.Rows) + len(table.Columns)
+					if remaining < 0 {
 						return false
 					}
-					table.Columns, table.Rows = slices.Clone(table.Columns), slices.Clone(table.Rows)
-					for k, row := range table.Rows {
-						if len(row) > maxProjectedItems {
+					cells := 0
+					for _, row := range table.Rows {
+						cells += len(row)
+						if cells > remaining {
 							return false
 						}
-						table.Rows[k] = slices.Clone(row)
+					}
+					remaining -= cells
+					// Pack the cell descriptors together instead of making
+					// a separate allocation for every short row.
+					data := make([]string, cells)
+					table.Columns, table.Rows = slices.Clone(table.Columns), slices.Clone(table.Rows)
+					for k, row := range table.Rows {
+						n := copy(data, row)
+						table.Rows[k] = data[:n:n]
+						data = data[n:]
 					}
 					out.Table = &table
 				}
@@ -165,5 +183,15 @@ func sameCallOutput(a, b *Output) bool {
 	assets := projectedAttachments{images: a.Images, files: a.Publications}
 	return a.Text == b.Text && a.Command == b.Command && a.Failure == b.Failure && a.ToolFailure == b.ToolFailure &&
 		slices.Equal(a.Paths, b.Paths) && slices.Equal(a.Notices, b.Notices) && assets.matches(b.Images, b.Publications) &&
-		(a.Diff == b.Diff || reflect.DeepEqual(a.Diff, b.Diff)) && (a.Table == b.Table || reflect.DeepEqual(a.Table, b.Table))
+		sameDiff(a.Diff, b.Diff) && sameTable(a.Table, b.Table)
+}
+
+func sameDiff(a, b *Diff) bool {
+	return a == b || a != nil && b != nil && a.Path == b.Path && a.Added == b.Added && a.Removed == b.Removed &&
+		slices.Equal(a.Lines, b.Lines)
+}
+
+func sameTable(a, b *Table) bool {
+	return a == b || a != nil && b != nil && slices.Equal(a.Columns, b.Columns) &&
+		slices.EqualFunc(a.Rows, b.Rows, slices.Equal[[]string])
 }
