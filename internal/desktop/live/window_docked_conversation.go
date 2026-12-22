@@ -41,9 +41,7 @@ func bindMountedModelControl(c *ui.Context, ctx *composer.Context, spec *view.Co
 		}
 	}
 	ctx.ModelPicker = spec.ModelPicker
-	ctx.ModelControl = func(c *ui.Context, name, draft string, compact bool, open *bool, width float32, controls func(*ui.Context)) {
-		draw(c, name, draft, compact, open, width, hint, controls)
-	}
+	ctx.ModelControl, ctx.ModelControlHint = draw, hint
 }
 
 type windowDockedConversation struct {

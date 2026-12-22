@@ -247,3 +247,57 @@ func TestCustomPickerTracksSelectionWhileOpen(t *testing.T) {
 		t.Fatal("second choice ignored")
 	}
 }
+
+func TestCustomModelButtonSurvivesBackgroundRefresh(t *testing.T) {
+	uitest.Parallel(t)
+	state := New("a")
+	ctx := &Context{Models: []Model{{ID: "a", Name: "First"}, {ID: "b", Name: "Next"}}}
+	var mounts, clicks int
+	ctx.ModelControlHint = &TrayNotice{ModelHint: true, Text: "Action", OnAction: func() { t.Error("stale action") }}
+	ctx.ModelControl = func(c *ui.Context, name, draft string, compact bool, open *bool, width float32, hint *TrayNotice, controls func(*ui.Context)) {
+		mounts++
+		ui.Button(name + draft).OnClick(hint.OnAction)
+		ui.Text(hint.Text)
+	}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		state.toolbar(c, ctx, nil, func() bool { return false })
+	}, 820, 520, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	button, ok := tt.Find("First")
+	if !ok {
+		t.Fatalf("missing control: %v", tt.Texts())
+	}
+	before := mounts
+	tt.Press(button.Center(), 0)
+	ctx.ModelControlHint = &TrayNotice{ModelHint: true, Text: "Action", OnAction: func() { clicks++ }}
+	for range 5 {
+		state.Refresh()
+		tt.Frame()
+	}
+	tt.Release(button.Center())
+	tt.Frame()
+	if mounts != before || clicks != 1 {
+		t.Errorf("background rebuilt the trigger %d times, clicks=%d", mounts-before, clicks)
+	}
+	ctx.ModelControlHint.Text = "Changed"
+	state.Refresh(NoticePart)
+	tt.Frame()
+	if !tt.HasText("Changed") {
+		t.Fatal("missed notice edit")
+	}
+	state.Draft = "!"
+	state.Refresh(DraftPart)
+	tt.Frame()
+	if !tt.HasText("First!") {
+		t.Fatal("missed draft edit")
+	}
+	state.Model = "b"
+	state.Refresh(ToolbarPart)
+	tt.Frame()
+	if !tt.HasText("Next!") {
+		t.Fatal("missed model change")
+	}
+}

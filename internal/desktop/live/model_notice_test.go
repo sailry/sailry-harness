@@ -27,14 +27,14 @@ func TestMountedModelControlKeepsSpecificModelAction(t *testing.T) {
 	notice := &view.ComposerNotice{Text: "Select a Bot model", ModelHint: true, OnAction: func() {}}
 	ctx := &composer.Context{HideModelPicker: true, Notice: notice, SelectModel: func() {}}
 	bindMountedModelControl(nil, ctx, &spec, true)
-	ctx.ModelControl(nil, "", "", false, nil, 0, nil)
+	ctx.ModelControl(nil, "", "", false, nil, 0, ctx.ModelControlHint, nil)
 	if got != notice || ctx.Notice != nil {
 		t.Fatal("the custom model control must own the Bot action even with an empty catalog")
 	}
 	notice.ModelHint = false
 	ctx.Notice = notice
 	bindMountedModelControl(nil, ctx, &spec, true)
-	ctx.ModelControl(nil, "", "", false, nil, 0, nil)
+	ctx.ModelControl(nil, "", "", false, nil, 0, ctx.ModelControlHint, nil)
 	if got != nil || ctx.Notice != notice {
 		t.Fatal("unrelated guidance must remain in the tray")
 	}

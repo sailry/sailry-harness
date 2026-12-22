@@ -1062,40 +1062,7 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 					return modelSlot{ctx.ModelControl != nil && !ctx.SingleModel && !ctx.Readonly && !ctx.Child, ctx.HideModelPicker}
 				}, func(slot modelSlot) {
 					if slot.custom {
-						ui.Dynamic(func() {
-							observe()
-							s.observe(DraftPart)
-							name := ""
-							var render func(*ui.Context)
-							if !ctx.HideModelPicker {
-								if len(ctx.Models) > 0 {
-									name = s.Chosen(ctx.Models).Name
-									if t := s.team(ctx); t != nil {
-										name = t.Name
-									} else if r := s.activeRole(ctx); r != nil {
-										name = r.Name
-									}
-									render = func(c *ui.Context) { s.controls(c, ctx, actions) }
-								} else if ctx.SelectModel != nil || ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil {
-									render = func(c *ui.Context) {
-										kit.Secondary(c, i18n.T(c, "composer_select_model")).Style(style.Width(style.Fill)).OnClick(func() {
-											s.picker = false
-											if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
-												return
-											}
-											if ctx.SelectModel != nil {
-												ctx.SelectModel()
-											}
-										})
-									}
-								}
-							}
-							s.trackModelSelection(c, ctx, ui.Rect{})
-							ctx.ModelControl(c, name, s.Draft, s.inlineToolbarCompact(), &s.picker, s.popoverWidth(c, 12), render)
-							if !s.picker {
-								s.layer = layerMain
-							}
-						})
+						s.mountModelControl(c, ctx, actions)
 					} else if slot.hidden {
 						s.mountHiddenModelHint(c, ctx)
 					} else if !l.profile {

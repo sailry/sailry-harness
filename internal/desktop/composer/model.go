@@ -26,7 +26,8 @@ type Context struct {
 	// A nil binding hides the feature and never opts a turn in.
 	LongTaskMode                                  *bool
 	ModelPicker                                   func(*ui.Context, kit.ModelSelectProps)
-	ModelControl                                  func(c *ui.Context, label, draft string, compact bool, open *bool, width float32, controls func(*ui.Context))
+	ModelControl                                  func(c *ui.Context, label, draft string, compact bool, open *bool, width float32, hint *TrayNotice, controls func(*ui.Context))
+	ModelControlHint                              *TrayNotice
 	SingleModel, HideDevelopment, HideModelPicker bool
 	TopSlot, ToolbarSlot                          func(*ui.Context)
 	ToolbarCompactSlot                            func(*ui.Context)

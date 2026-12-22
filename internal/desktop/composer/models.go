@@ -476,6 +476,84 @@ func snapshotPickerTeam(t Team) Team {
 	return t
 }
 
+// A mounted host owns the renderer. Keep its trigger while its inputs
+// match, and subscribe to the full catalog only inside the controls.
+func (s *State) mountModelControl(c *ui.Context, ctx *Context, actions Actions) {
+	type trigger struct {
+		name, draft, role, team            string
+		fixed                              FixedRecipient
+		discussion                         bool
+		compact, open, models, emptyAction bool
+		width                              float32
+		hooks                              *kit.ModelPickerHooks
+		hint, action, warning              bool
+		text, label                        string
+	}
+	key := ui.NewMemo(func() trigger {
+		s.observe(ToolbarPart)
+		s.observe(RunPart)
+		s.observe(NoticePart)
+		s.observe(DraftPart)
+		v := trigger{
+			draft: s.Draft, compact: s.inlineToolbarCompact(), open: s.picker, width: s.popoverWidth(c, 12), hooks: ctx.ModelPickerHooks,
+			role: s.Role, team: s.Team, fixed: ctx.FixedRecipient, discussion: ctx.DiscussionOnly,
+		}
+		if h := ctx.ModelControlHint; h != nil {
+			v.hint, v.text, v.label, v.warning, v.action = true, h.Text, h.ActionLabel, h.Warning, h.OnAction != nil
+		}
+		if !ctx.HideModelPicker {
+			v.models = len(ctx.Models) > 0
+			if v.models {
+				v.name = s.Chosen(ctx.Models).Name
+				if t := s.team(ctx); t != nil {
+					v.name = t.Name
+				} else if r := s.activeRole(ctx); r != nil {
+					v.name = r.Name
+				}
+			} else {
+				v.emptyAction = ctx.SelectModel != nil || ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil
+			}
+		}
+		return v
+	})
+	ui.Dynamic(func() {
+		v := key.Get()
+		var render func(*ui.Context)
+		switch {
+		case v.models:
+			render = func(c *ui.Context) { s.controls(c, ctx, actions) }
+		case v.emptyAction:
+			render = func(c *ui.Context) {
+				kit.Secondary(c, i18n.T(c, "composer_select_model")).Style(style.Width(style.Fill)).OnClick(func() {
+					s.picker = false
+					if ctx.ModelPickerHooks != nil && ctx.ModelPickerHooks.OnEmptyClick != nil && ctx.ModelPickerHooks.OnEmptyClick(c) {
+						return
+					}
+					if ctx.SelectModel != nil {
+						ctx.SelectModel()
+					}
+				})
+			}
+		}
+		var hint *TrayNotice
+		if v.hint {
+			hint = &TrayNotice{Text: v.text, ActionLabel: v.label, ModelHint: true, Warning: v.warning}
+			if v.action {
+				hint.OnAction = func() {
+					if h := ctx.ModelControlHint; h != nil && h.OnAction != nil {
+						h.OnAction()
+					}
+				}
+			}
+		}
+		s.trackModelSelection(c, ctx, ui.Rect{})
+		ctx.ModelControl(c, v.name, v.draft, v.compact, &s.picker, v.width, hint, render)
+		if !s.picker {
+			s.layer = layerMain
+		}
+	})
+}
+
 // A toolbar notification during a press must not dispose the anchor or the
 // popover. The open panel owns its draft choice until it closes.
 func (s *State) mountModelChip(c *ui.Context, ctx *Context, actions Actions) {
@@ -856,7 +934,8 @@ func (s *modelPanel) close() {
 // page's and the team list's own (up to the picker's); the picker's page
 // has its own at once.
 func (s *State) controls(c *ui.Context, ctx *Context, actions Actions) {
-	s.mountModelPanel(nil, func(page *modelPanel) { page.controls(c, ctx, actions) })
+	catalog := s.observeModelCatalog(ctx)
+	s.mountModelPanel(nil, func(page *modelPanel) { catalog(); page.controls(c, ctx, actions) })
 }
 
 func (s *modelPanel) controls(c *ui.Context, ctx *Context, actions Actions) {
