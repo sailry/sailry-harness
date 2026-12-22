@@ -132,3 +132,55 @@ func TestAttachMenuReplacesDirectClick(t *testing.T) {
 		t.Fatalf("menu local upload: asked=%d extra=%d, want 1, 0", asked, extra)
 	}
 }
+
+func TestToolbarPressSurvivesUnrelatedRefresh(t *testing.T) {
+	uitest.Parallel(t)
+	for _, button := range []string{"composer_attachment", "composer_permission_smart", "composer_long_task"} {
+		t.Run(button, func(t *testing.T) {
+			state := composer.New("a")
+			state.Permission = composer.SmartAccess
+			calls := 0
+			state.SetAttachmentCallbacks(&composer.AttachmentCallbacks{Pick: func() { t.Error("used previous picker") }})
+			ctx := &composer.Context{Models: []composer.Model{{ID: "a", Name: "A"}}, LongTaskMode: new(false)}
+			tt := trayOf(state, &owner{}, "en", func() *composer.Context { return ctx })
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			settle(tt)
+			role := ui.RoleButton
+			if button == "composer_permission_smart" {
+				role = ui.RoleMenuButton
+			}
+			b, ok := tt.AccessByRole(role, i18n.In("en", button))
+			if !ok || b.Disabled {
+				t.Fatal("missing active control")
+			}
+			at := b.Bounds.Center()
+			tt.Press(at, 0)
+			state.SetAttachmentCallbacks(&composer.AttachmentCallbacks{Pick: func() { calls++ }})
+			state.Refresh()
+			tt.Frame()
+			tt.Release(at)
+			settle(tt)
+			switch button {
+			case "composer_attachment":
+				if calls != 1 {
+					t.Fatalf("expected one call to current picker, got %d", calls)
+				}
+				ctx.Readonly = true
+				state.Refresh(composer.ToolbarPart)
+				tt.Frame()
+				if b, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", button)); !ok || !b.Disabled {
+					t.Fatal("attachment action still enabled in read-only mode")
+				}
+			case "composer_permission_smart":
+				if !tt.HasText(i18n.In("en", "composer_permission_full")) {
+					t.Fatal("permission press lost")
+				}
+			case "composer_long_task":
+				if !*ctx.LongTaskMode {
+					t.Fatal("long task press lost")
+				}
+			}
+		})
+	}
+}

@@ -856,43 +856,55 @@ func (s *State) longTaskHint(c *ui.Context, ctx *Context) string {
 	}
 }
 
-func (s *State) longTaskControl(c *ui.Context, ctx *Context) {
-	label := i18n.T(c, "composer_long_task")
-	available := !s.Running && s.longTaskAvailable(ctx)
-	selected := ctx.longTaskEnabled()
-	if !selected && !ctx.ActiveLongTask {
-		hint := i18n.T(c, "composer_long_task_auto")
-		if !available {
-			hint = s.longTaskHint(c, ctx)
+type longTaskButton struct {
+	show, selected, active, available bool
+	hint                              string
+}
+
+func (s *State) longTaskButton(c *ui.Context, ctx *Context) longTaskButton {
+	if ctx.LongTaskMode == nil || ctx.Child || ctx.Readonly {
+		return longTaskButton{}
+	}
+	b := longTaskButton{show: true, selected: ctx.longTaskEnabled(), active: ctx.ActiveLongTask, available: !s.Running && s.longTaskAvailable(ctx)}
+	switch {
+	case b.active:
+		b.hint = i18n.T(c, "composer_long_task_active")
+	case !b.available && (!b.selected || !s.Running):
+		b.hint = s.longTaskHint(c, ctx)
+	case !b.selected:
+		b.hint = i18n.T(c, "composer_long_task_auto")
+	case !ctx.modeHidden() && s.Team == "":
+		driver := s.Chosen(ctx.Models).LongTaskDriver
+		if driver == "" {
+			driver = i18n.T(c, "app")
 		}
-		kit.IconButtonHint(c, icons.Clock, label, hint, 32, false).Style(style.Radius(16)).Disabled(!available).
+		b.hint = i18n.T(c, "composer_long_task_driver", "driver", driver)
+	default:
+		b.hint = i18n.T(c, "composer_long_task_on")
+	}
+	return b
+}
+
+func (s *State) longTaskControl(c *ui.Context, ctx *Context, v longTaskButton) {
+	label := i18n.T(c, "composer_long_task")
+	if !v.selected && !v.active {
+		kit.IconButtonHint(c, icons.Clock, label, v.hint, 32, false).Style(style.Radius(16)).Disabled(!v.available).
 			Style(style.NoShrink(true)).OnClick(func() { *ctx.LongTaskMode = true; s.Refresh(ToolbarPart) })
 		return
 	}
 	// The submitted status and the idle toggle share geometry and ink.
 	// Only Stop can interrupt an admitted turn.
 	var base ui.Element
-	if ctx.ActiveLongTask {
+	if v.active {
 		base = ui.Row().Role(ui.RoleStatus)
 	} else {
 		base = ui.ButtonBase().AccessSelected(true).OnClick(func() { *ctx.LongTaskMode = false; s.Refresh(ToolbarPart) })
 	}
 	chip := kit.Subtle(c, base, kit.SubtleProps{Text: label, Icon: icons.Clock, Color: theme.Of(c).Info, Selected: true}).Style(style.NoShrink(true))
-	hint := i18n.T(c, "composer_long_task_on")
-	switch {
-	case ctx.ActiveLongTask:
+	if v.active {
 		chip.Style(style.Cursor(style.CursorDefault))
-		hint = i18n.T(c, "composer_long_task_active")
-	case !available && !s.Running:
-		hint = s.longTaskHint(c, ctx)
-	case !ctx.modeHidden() && s.Team == "":
-		driver := s.Chosen(ctx.Models).LongTaskDriver
-		if driver == "" {
-			driver = i18n.T(c, "app")
-		}
-		hint = i18n.T(c, "composer_long_task_driver", "driver", driver)
 	}
-	kit.Tooltip(c, chip, hint)
+	kit.Tooltip(c, chip, v.hint)
 }
 
 // toolbar is attach, permission, and the packages' start-aligned controls; at
@@ -930,11 +942,18 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 				start.Style(style.MinWidth(0), style.Shrink(1))
 			}
 			start.Children(func() {
-				ui.Dynamic(func() {
+				// A publication during a press must not replace unrelated controls.
+				type attachment struct{ menu, local bool }
+				attach := ui.NewMemo(func() attachment {
 					observe()
-					if ctx.AttachMenu != nil && !ctx.Readonly {
+					s.observe(AttachmentsPart)
+					return attachment{ctx.AttachMenu != nil && !ctx.Readonly, s.canPickFiles(ctx)}
+				})
+				ui.Dynamic(func() {
+					a := attach.Get()
+					if a.menu {
 						var pickLocal func()
-						if s.canPickFiles(ctx) {
+						if a.local {
 							pickLocal = func() { s.openFiles(c, ctx) }
 						}
 						kit.MenuButton(c, "composer-attach", func(b ui.Element) {
@@ -945,19 +964,38 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 						}, kit.MenuOptions{At: style.AnchorTopStart, Self: style.AnchorBottomStart, Fill: true, MaxHeight: 360})
 					} else {
 						kit.IconButton(c, icons.Plus, i18n.T(c, "composer_attachment"), 32, false).Style(style.Radius(16)).
-							Style(style.NoShrink(true)).Disabled(!s.canPickFiles(ctx)).OnClick(func() { s.openFiles(c, ctx) })
+							Style(style.NoShrink(true)).Disabled(!a.local).OnClick(func() { s.openFiles(c, ctx) })
 					}
+				})
+				ui.Dynamic(func() {
+					observe()
 					if slot := currentSlot(); slot != nil {
 						slot(c)
 					}
 					if ctx.OutputDestination != nil && !ctx.Readonly && !ctx.Child && !ctx.DiscussionOnly && !ctx.Docked {
 						ctx.OutputDestination(c)
 					}
-					if !ctx.HideDevelopment && !ctx.modeHidden() {
+				})
+				type permissions struct {
+					show, readonly, project bool
+					active                  Permission
+				}
+				permission := ui.NewMemo(func() permissions {
+					observe()
+					return permissions{!ctx.HideDevelopment && !ctx.modeHidden(), ctx.Readonly, s.Project != "", s.effectivePermission()}
+				})
+				ui.Dynamic(func() {
+					if permission.Get().show {
 						s.permissionMenu(c, ctx)
 					}
-					if ctx.LongTaskMode != nil && !ctx.Child && !ctx.Readonly {
-						s.longTaskControl(c, ctx)
+				})
+				longTask := ui.NewMemo(func() longTaskButton {
+					observe()
+					return s.longTaskButton(c, ctx)
+				})
+				ui.Dynamic(func() {
+					if v := longTask.Get(); v.show {
+						s.longTaskControl(c, ctx, v)
 					}
 				})
 				s.indicators(c, ctx, true)
