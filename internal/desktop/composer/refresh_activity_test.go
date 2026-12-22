@@ -1,6 +1,7 @@
 package composer_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -10,11 +11,32 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
+func TestEmptyActivityIgnoresConnection(t *testing.T) {
+	uitest.Parallel(t)
+	state := composer.New("")
+	ctx := &composer.Context{}
+	tt := trayOf(state, &owner{}, "en", func() *composer.Context { return ctx })
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	settle(tt)
+	before := len(tt.Remakes())
+	for range 6 {
+		ctx.Activity.Connected = !ctx.Activity.Connected
+		state.Refresh(composer.ActivityPart)
+		tt.Frame()
+	}
+	for _, rec := range tt.Remakes()[before:] {
+		if rec.Remade() && strings.Contains(rec.At, "/composer/activity.go:") {
+			t.Fatalf("empty activity was rebuilt: %+v", rec)
+		}
+	}
+}
+
 // A press spanning a publication must finish on the original trigger. A
 // replacement with identical pixels would lose the press and restart its mark.
 func TestActivityRefreshKeepsRunningTriggers(t *testing.T) {
 	uitest.Parallel(t)
-	for _, kind := range []string{"command", "child", "indicator"} {
+	for _, kind := range []string{"command", "child", "indicator", "progress"} {
 		t.Run(kind, func(t *testing.T) {
 			uitest.Parallel(t)
 			state := composer.New("")
@@ -23,6 +45,12 @@ func TestActivityRefreshKeepsRunningTriggers(t *testing.T) {
 			label := func(key string) string { return i18n.In("en", key) + ": " + i18n.In("en", "chat_running") }
 			publish := func(version int, content string) string {
 				switch kind {
+				case "progress":
+					ctx.Activity.Progress = []conversation.Step{{Text: "Start", State: conversation.StepPending}, {Text: content}}
+					if version > 1 {
+						ctx.Activity.Progress[0].State = conversation.StepCompleted
+					}
+					return i18n.In("en", "task_progress")
 				case "command":
 					ctx.Activity.Commands = []composer.Command{{ID: "work", Command: content}}
 					return label("background_one")

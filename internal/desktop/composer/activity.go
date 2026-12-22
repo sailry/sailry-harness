@@ -156,16 +156,7 @@ func (s *State) activity(c *ui.Context, ctx *Context, actions Actions) {
 		// Scroll activity in the space left by the pinned interaction controls.
 		capsuleRow(c).Style(style.Grow(1), style.Basis(0), style.Height(28), style.Align(style.Center)).Children(func() {
 			s.badges(c, ctx, actions)
-			type progress struct {
-				steps    []conversation.Step
-				animated bool
-			}
-			tasks := ui.NewMemoFunc(func() progress {
-				s.observe(ActivityPart)
-				a := ctx.Activity
-				return progress{slices.Clone(a.Progress), a.Connected && !a.Unsynced}
-			}, func(a, b progress) bool { return a.animated == b.animated && slices.Equal(a.steps, b.steps) })
-			ui.Dynamic(func() { p := tasks.Get(); s.progress(c, p.steps, p.animated) })
+			s.progress(c, ctx)
 			s.commandActivity(c, ctx, actions)
 			s.subagents(c, ctx, actions)
 		})
@@ -378,25 +369,56 @@ func (s *State) badge(c *ui.Context, b StatusBadge, actions Actions) {
 
 // progress is the running turn's task capsule, while steps remain: its
 // done/total and a popover of the steps.
-func (s *State) progress(c *ui.Context, steps []conversation.Step, animated bool) {
-	done := 0
-	for _, st := range steps {
-		if st.State == conversation.StepCompleted || st.State == conversation.StepSkipped {
-			done++
+func (s *State) progress(c *ui.Context, ctx *Context) {
+	type tally struct{ done, total int }
+	counts := ui.NewMemo(func() tally {
+		s.observe(ActivityPart)
+		steps := ctx.Activity.Progress
+		done := 0
+		for _, st := range steps {
+			if st.State == conversation.StepCompleted || st.State == conversation.StepSkipped {
+				done++
+			}
 		}
-	}
-	if done >= len(steps) {
-		s.act.progress = false
-		return
-	}
-	label := i18n.T(c, "composer_todo_count", "completed", done, "total", len(steps))
-	trigger := chip(c, i18n.T(c, "task_progress"), s.act.progress, func() {
-		ui.Icon(icons.Tasks).Style(style.FontSize(14))
-		chipText(c, label)
-	}).HasPopup(ui.PopupDialog)
-	open := activityToggle(trigger, &s.act.progress)
-	activityPanel(c, trigger, open, 320, 12, func() {
-		ui.ScrollView().Style(style.MaxHeight(320), style.PaddingStart(8)).Children(func() { conversation.Steps(c, steps, animated) })
+		return tally{done, len(steps)}
+	})
+	// A progress update can land mid-press. Keep the trigger and popover
+	// mounted while any tasks remain, and observe details only while open.
+	visible := ui.NewMemo(func() bool { v := counts.Get(); return v.done < v.total })
+	ui.Dynamic(func() {
+		if !visible.Get() {
+			s.act.progress = false
+			return
+		}
+		trigger := chip(c, i18n.T(c, "task_progress"), s.act.progress, func() {
+			ui.Icon(icons.Tasks).Style(style.FontSize(14))
+			ui.Dynamic(func() {
+				v := counts.Get()
+				chipText(c, i18n.T(c, "composer_todo_count", "completed", v.done, "total", v.total))
+			})
+		}).HasPopup(ui.PopupDialog)
+		open := activityToggle(trigger, &s.act.progress)
+		activityPanel(c, trigger, open, 320, 12, func() {
+			ui.ScrollView().Style(style.MaxHeight(320), style.PaddingStart(8)).Children(func() {
+				type row struct {
+					index    int
+					step     conversation.Step
+					animated bool
+				}
+				rows := ui.NewMemoFunc(func() []row {
+					s.observe(ActivityPart)
+					a := ctx.Activity
+					items := make([]row, len(a.Progress))
+					for i, step := range a.Progress {
+						items[i] = row{i, step, step.State == conversation.StepInProgress && a.Connected && !a.Unsynced}
+					}
+					return items
+				}, slices.Equal)
+				ui.For(rows.Get, func(r row) int { return r.index }, func(r row) {
+					conversation.Steps(c, []conversation.Step{r.step}, r.animated)
+				})
+			})
+		})
 	})
 }
 
@@ -455,7 +477,7 @@ func (s *State) commandActivity(c *ui.Context, ctx *Context, actions Actions) {
 	})
 	visibleChip := ui.NewMemo(func() workChip {
 		a := current.Get()
-		return workChip{len(a.running), a.connected}
+		return workChip{len(a.running), len(a.running) > 0 && a.connected}
 	})
 	ui.Dynamic(func() {
 		chip := visibleChip.Get()
@@ -498,7 +520,8 @@ func (s *State) commandActivity(c *ui.Context, ctx *Context, actions Actions) {
 	}
 	visible := ui.NewMemoFunc(func() ports {
 		a := current.Get()
-		return ports{a.connected, s.serviceList(a.running)}
+		list := s.serviceList(a.running)
+		return ports{len(list) > 0 && a.connected, list}
 	}, func(a, b ports) bool { return a.connected == b.connected && slices.Equal(a.list, b.list) })
 	ui.Dynamic(func() {
 		p := visible.Get()
