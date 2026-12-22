@@ -84,3 +84,6 @@ type ProviderActions struct {
 	// enabled package publishes a figure for it.
 	Usage func(c *ui.Context, node, channel string) *ChannelUsage
 }
+
+// ObserveProviders subscribes a provider presentation key to model deliveries.
+func (m *Model) ObserveProviders() { m.observe() }

@@ -143,8 +143,19 @@ func CatalogWidth(c *ui.Context, el ui.Element) float32 {
 	return min(1024, c.Size().Get().Width-48)
 }
 
+func catalogColumns(width float32) int { return max(1, min(3, int((width+16)/308))) }
+
 func CatalogGrid(c *ui.Context, width float32, cards func()) {
-	cols := max(1, min(3, int((width+16)/308)))
+	catalogGrid(c, catalogColumns(width), cards)
+}
+
+// ResponsiveCatalogGrid retains its tiles as long as the column count is unchanged.
+func ResponsiveCatalogGrid(c *ui.Context, body ui.Element, cards func()) {
+	cols := ui.NewMemo(func() int { return catalogColumns(CatalogWidth(c, body)) })
+	ui.Dynamic(func() { catalogGrid(c, cols.Get(), cards) })
+}
+
+func catalogGrid(c *ui.Context, cols int, cards func()) {
 	ui.Box().Key("tiles").Style(s.Columns(s.Repeat(cols, s.Fr(1))), s.Gap(16), s.Width(s.Fill)).Children(cards)
 }
 

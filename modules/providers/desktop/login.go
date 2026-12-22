@@ -141,7 +141,18 @@ func (m *Controller) LoginDialog(c *ui.Context) {
 	if m.loginUpdates == nil {
 		m.loginUpdates = ui.NewSignal(struct{}{})
 	}
+	type loginState struct {
+		open, busy, cancelling, callback bool
+		title, code, url, expires        string
+		flow                             settings.Flow
+	}
+	state := ui.NewMemo(func() loginState {
+		m.ObserveProviders()
+		v := m.ProviderAuthorization()
+		return loginState{v.Open, v.Busy, v.Cancelling, v.Callback, v.Title, v.Code, v.URL, v.Expires, v.Flow}
+	})
 	ui.Dynamic(func() {
+		state.Get()
 		m.loginUpdates.Get()
 		view := m.ProviderAuthorization()
 		settings.AuthorizationDialog(c, "login", view, func() {

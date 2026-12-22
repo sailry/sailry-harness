@@ -370,3 +370,77 @@ func TestFilteredProviderModelDisclosure(t *testing.T) {
 		t.Fatal("new model hidden by filter")
 	}
 }
+
+func TestProviderDeliveriesKeepCardsAndCurrentSwitchTarget(t *testing.T) {
+	s := settings.New()
+	m := For(s)
+	m.Live = true
+	m.Channels = nil
+	for _, name := range []string{"One", "Two", "Three", "Four", "Five", "Six"} {
+		m.Channels = append(m.Channels, preview.Channel{ID: name, Name: name, Brand: "sample", Enabled: true, KeySet: true})
+	}
+	var bound uint64
+	m.ProviderActions.Usage = func(_ *ui.Context, _, id string) *settings.ChannelUsage {
+		if id != "One" {
+			return nil
+		}
+		version := m.Channels[0].Revision
+		return &settings.ChannelUsage{Lines: []settings.UsageLine{{Value: "12 credits"}}, Card: func(_ *ui.Context, _ ui.Element) { bound = version }}
+	}
+	var revision uint64
+	m.ProviderActions.Enable = func(_, id string, rev uint64, enabled bool) {
+		if id == "One" && !enabled {
+			revision = rev
+		}
+	}
+	tt := uitest.New(func(c *ui.Context) { i18n.Bind(c, testCatalog); Page().Render(c, s) }, 1080, 810, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	t.Cleanup(tt.Close)
+	tt.Frame()
+	tt.Frame()
+	label := testCatalog.In("en", "provider_enabled") + " One"
+	sw, ok := tt.Find(label)
+	if !ok {
+		t.Fatal("missing switch")
+	}
+	tt.Press(sw.Center(), 0)
+	before := len(tt.Remakes())
+	for i := range 6 {
+		m.Channels = append([]preview.Channel(nil), m.Channels...)
+		m.Channels[0].Revision = uint64(i + 1)
+		m.Refresh()
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && r.Made != 0 {
+			t.Fatalf("equivalent delivery remounted grid: %+v", r)
+		}
+	}
+	if bound != 6 {
+		t.Fatalf("stale hover card version %d", bound)
+	}
+	m.Channels[1].Name = "Renamed"
+	m.Refresh()
+	tt.Frame()
+	tt.Release(sw.Center())
+	tt.Frame()
+	if revision != 6 || m.Channels[0].Enabled || !tt.HasText("Renamed") {
+		t.Fatalf("revision %d, enabled %t, renamed %t", revision, m.Channels[0].Enabled, tt.HasText("Renamed"))
+	}
+
+	if err := tt.Focus(testCatalog.In("en", "provider_list_search")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Ren")
+	m.Refresh()
+	tt.Frame()
+	tt.Type("amed")
+	if m.query != "Renamed" || !tt.HasText("Renamed") || tt.HasText("Three") {
+		t.Fatalf("search after delivery: %q", m.query)
+	}
+	m.Channels[1].Name = "Two"
+	m.Refresh()
+	tt.Frame()
+	if tt.HasText("Renamed " + testCatalog.In("en", "provider_model_count", "count", 0)) {
+		t.Fatal("stale match after rename")
+	}
+}
