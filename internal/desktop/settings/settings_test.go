@@ -286,6 +286,36 @@ func TestExtensions(t *testing.T) {
 			t.Error("the first download closed the second's dialog")
 		}
 	})
+	t.Run("library details stay mounted", func(t *testing.T) {
+		m := NewModel(preview.SettingsData())
+		tt := ui.NewTester(func() { libraryDialogs(ui.Current(), m) }, 900, 720)
+		defer tt.Close()
+		for _, open := range []bool{false, true} {
+			if open {
+				m.library.open, m.library.info = true, m.Library[0].ID
+				m.Refresh()
+			}
+			tt.Frame()
+			tt.Advance(time.Second)
+			before := len(tt.Remakes())
+			for range 4 {
+				m.Library[0].Percent++
+				m.Refresh()
+				tt.Frame()
+			}
+			for _, r := range tt.Remakes()[before:] {
+				if r.Remade() {
+					t.Fatalf("download progress rebuilt library details (open=%v) at %s", open, r.At)
+				}
+			}
+		}
+		m.Library[0].Name = "Updated model name"
+		m.Refresh()
+		tt.Frame()
+		if !tt.HasText(m.Library[0].Name) {
+			t.Fatal("model details missed a name change")
+		}
+	})
 	// A details dialog's Close, pressed with the pointer, closes it.
 	t.Run("details close", func(t *testing.T) {
 		m := NewModel(preview.SettingsData())

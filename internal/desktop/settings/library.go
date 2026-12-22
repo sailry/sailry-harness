@@ -2,6 +2,7 @@ package settings
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -354,16 +355,43 @@ func librarySkeleton(c *ui.Context) {
 // the model's source, the version to install, its license and size and an
 // embedding model's prefixes, over Install for the version shown.
 func libraryDialogs(c *ui.Context, m *Model) {
-	ui.Dynamic(func() { m.observe(); libraryDialogBody(c, m) })
-}
-func libraryDialogBody(c *ui.Context, m *Model) {
-	e := &m.library
-	if !e.open {
-		e.info, e.removing = "", ""
-		return
+	// A library refresh may replace the backing slice or change download
+	// progress. Neither should discard the selected version or text inputs.
+	type dialogs struct {
+		info, removing *preview.LibraryModel
 	}
+	state := ui.NewMemoFunc(func() dialogs {
+		m.observe()
+		e := &m.library
+		if !e.open {
+			e.info, e.removing = "", ""
+			return dialogs{}
+		}
+		var next dialogs
+		if e.info != "" {
+			if x := m.libraryModel(e.info); x != nil {
+				info := *x
+				info.Percent = 0
+				info.Versions = slices.Clone(x.Versions)
+				next.info = &info
+			}
+		}
+		if e.removing != "" {
+			if x := m.libraryModel(e.removing); x != nil {
+				next.removing = &preview.LibraryModel{ID: x.ID, Name: x.Name, Kind: x.Kind}
+			}
+		}
+		return next
+	}, func(a, b dialogs) bool { return a == b || reflect.DeepEqual(a, b) })
+	ui.Dynamic(func() {
+		d := state.Get()
+		libraryDialogBody(c, m, d.info, d.removing)
+	})
+}
+func libraryDialogBody(c *ui.Context, m *Model, info, removing *preview.LibraryModel) {
+	e := &m.library
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	if x := m.libraryModel(e.info); x != nil {
+	if x := info; x != nil {
 		open := true
 		embedding := x.Kind == ModelsEmbedding
 		// The prefixes follow the definition shown until the user types.
@@ -416,7 +444,7 @@ func libraryDialogBody(c *ui.Context, m *Model) {
 			})
 		})
 	}
-	if x := m.libraryModel(e.removing); x != nil {
+	if x := removing; x != nil {
 		open := true
 		title, consequence := t("knowledge_delete"), t("knowledge_delete_model_effect", "name", x.Name)
 		if m.Live && x.Kind != ModelsEmbedding {
@@ -436,7 +464,9 @@ func libraryDialogBody(c *ui.Context, m *Model) {
 					m.ModelActions.LibraryDelete(x.ID)
 				}
 			} else {
-				x.Status = preview.ModelMissing
+				if current := m.libraryModel(x.ID); current != nil {
+					current.Status = preview.ModelMissing
+				}
 				kit.Toast(c, kit.Done, t("knowledge_deleted"))
 			}
 		})
