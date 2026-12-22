@@ -36,6 +36,8 @@ type liveHost struct {
 	// does: a copy key for a protocol mismatch, else the Link's own reason.
 	linkError      string
 	metricsCancel  context.CancelFunc
+	metricsTimer   func()
+	metricsUI      *ui.Context
 	metricsPending bool
 	metricsNext    time.Time
 	metricsEpoch   uint64

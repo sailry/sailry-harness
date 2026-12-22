@@ -130,6 +130,13 @@ func (a *App) hasDeviceMonitor() bool {
 	return a.DeviceManagementEnabled() && (h == nil || !h.MonitorUnavailable)
 }
 
+// RefreshHostMetrics publishes a sample to the mounted monitor only.
+func (a *App) RefreshHostMetrics(id string) {
+	if st := a.hostUI[id]; st != nil {
+		st.Refresh()
+	}
+}
+
 // hostView samples the monitor while the host page is visible.
 func (a *App) hostView(c *ui.Context) {
 	// Keep the monitor and its scroll state mounted through in-place samples.

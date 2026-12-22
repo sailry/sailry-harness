@@ -14,13 +14,14 @@ import (
 )
 
 type viewState struct {
-	open     map[string]*ui.Signal[bool]
-	revision *ui.Signal[uint64]
+	open            map[string]*ui.Signal[bool]
+	revision        *ui.Signal[uint64]
+	metricsRevision *ui.Signal[uint64]
 }
 
 func New(d *viewmodel.Data, selected string) *State {
 	order := int(SortUpdated)
-	return &State{Data: d, Selected: selected, Sort: &order, more: map[string]bool{}, Picker: &picker.State{}, viewState: viewState{open: map[string]*ui.Signal[bool]{}, revision: ui.NewSignal(uint64(0))}}
+	return &State{Data: d, Selected: selected, Sort: &order, more: map[string]bool{}, Picker: &picker.State{}, viewState: viewState{open: map[string]*ui.Signal[bool]{}, revision: ui.NewSignal(uint64(0)), metricsRevision: ui.NewSignal(uint64(0))}}
 }
 
 // Refresh publishes changes to the shell's plain models on the UI thread.

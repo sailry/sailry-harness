@@ -8,6 +8,8 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/device"
 	"github.com/sailry/sailry-harness/internal/link"
@@ -158,5 +160,83 @@ func TestDeviceProbeLifetime(t *testing.T) {
 				t.Fatal("reconnect did not allow a fresh probe")
 			}
 		}
+	}
+}
+
+func TestSidebarMetricsPollWithoutWindowDeliveries(t *testing.T) {
+	snap := protocol.DefaultSnapshot()
+	snap.Node = protocol.NodeID{0x34}
+	var reads atomic.Uint32
+	source := newCapabilityTestNode(snap, func(req protocol.Request) link.Response {
+		if req.Command.Kind == "read_host_metrics" {
+			n := reads.Add(1)
+			cpu := n * 1000
+			return link.Response{Output: protocol.Output{Kind: "host_metrics", Data: protocol.HostMetricsSample{Node: snap.Node, SampledAtMs: uint64(n), CpuBasisPoints: &cpu}}}
+		}
+		return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeNotConfigured}}
+	})
+	r, _, _ := newWindowServicesFixture(t, source, nil)
+	id := snap.Node.String()
+	state := r.hosts[id]
+	var view *ui.Context
+	var deliveries atomic.Uint32
+	visible := ui.NewSignal(true)
+	tt := uitest.Fast(func(c *ui.Context) {
+		view = c
+		theme.Apply(c, "", theme.Light)
+		ui.Show(visible, func() { r.mountWindow(c) })
+		r.App.Sidebar.FooterHost = id
+		r.projectSidebarMetrics(id, true)
+		sidebar.Navigation(c, r.App.Sidebar)
+		r.hostMetricsFrame(c, state, true, false)
+	}, 320, 770, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	r.workers.Wait()
+	tt.Frame()
+	if !tt.HasText("10%") {
+		t.Fatalf("initial metric not published: %q", tt.Texts())
+	}
+	r.delivery.mu.Lock()
+	target := r.delivery.current
+	apply := target.apply
+	target.apply = func(feeds map[string]struct{}) { deliveries.Add(1); apply(feeds) }
+	r.delivery.mu.Unlock()
+	for _, want := range []string{"20%", "30%", "40%"} {
+		start := len(tt.Remakes())
+		tt.Advance(time.Second)
+		r.workers.Wait()
+		tt.Frame()
+		if !tt.HasText(want) || deliveries.Load() != 0 {
+			t.Fatalf("want %s without a window delivery, got %d deliveries: %q", want, deliveries.Load(), tt.Texts())
+		}
+		for _, rec := range tt.Remakes()[start:] {
+			if rec.Remade() {
+				t.Fatalf("metrics rebuilt another control: %+v", rec)
+			}
+		}
+	}
+	r.hostMetricsFrame(view, state, false, false)
+	tt.Advance(3 * time.Second)
+	r.workers.Wait()
+	if reads.Load() != 4 || state.metricsTimer != nil || state.metricsPending {
+		t.Fatalf("hidden footer continued polling: %d", reads.Load())
+	}
+	r.hostMetricsFrame(view, state, true, false)
+	r.workers.Wait()
+	tt.Frame()
+	if state.metricsTimer == nil {
+		t.Fatal("monitor did not resume")
+	}
+	visible.Set(false)
+	tt.Frame()
+	if state.metricsTimer != nil || state.metricsUI != nil || state.metricsDemand {
+		t.Fatal("detached window retained its monitor")
+	}
+	tt.Advance(3 * time.Second)
+	r.workers.Wait()
+	if reads.Load() != 5 {
+		t.Fatalf("detached monitor received %d samples", reads.Load())
 	}
 }

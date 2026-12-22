@@ -17,6 +17,13 @@ func (r *Runtime) mountWindow(c *ui.Context) {
 	if r.closed {
 		return
 	}
+	ui.OnCleanup(func() {
+		for _, state := range r.hosts {
+			if state.metricsUI == c {
+				state.stopMetrics()
+			}
+		}
+	})
 	ui.OnCleanup(r.delivery.bind(c.Post, func(feeds map[string]struct{}) {
 		if feeds == nil {
 			r.App.Notify()

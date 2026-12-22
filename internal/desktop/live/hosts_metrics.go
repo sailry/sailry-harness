@@ -21,6 +21,15 @@ func (state *liveHost) cancelMonitorProbes() {
 		state.infoCancel = nil
 	}
 	state.infoPending = false
+	state.stopMetrics()
+}
+
+func (state *liveHost) stopMetrics() {
+	state.metricsUI = nil
+	if state.metricsTimer != nil {
+		state.metricsTimer()
+		state.metricsTimer = nil
+	}
 	if state.metricsCancel != nil {
 		state.metricsCancel()
 		state.metricsCancel = nil
@@ -53,25 +62,41 @@ func (r *Runtime) hostMetricsFrame(c *ui.Context, state *liveHost, demand, detai
 		state.view.MetricsError = "Host is disconnected"
 	}
 	if !demand || state.owner == nil {
-		if state.metricsCancel != nil {
-			state.metricsCancel()
-			state.metricsCancel = nil
+		if state.metricsDemand || state.metricsPending {
+			state.stopMetrics()
 		}
-		if state.metricsDemand {
-			state.metricsEpoch++
-			state.metricsPending = false
-		}
-		state.metricsDemand = false
 		return
+	}
+	if state.metricsUI != nil && state.metricsUI != c {
+		state.stopMetrics()
 	}
 	if !state.metricsDemand || detailed && !state.metricsDetail {
 		state.metricsNext = time.Time{}
+		if state.metricsTimer != nil {
+			state.metricsTimer()
+			state.metricsTimer = nil
+		}
 	}
+	state.metricsUI = c
 	state.metricsDemand, state.metricsDetail = true, detailed
-	if !state.metricsPending && !c.Now().Before(state.metricsNext) {
-		r.readHostMetrics(state, detailed)
+	r.pollMetrics(state)
+}
+
+// A monitor owns one pending command or one timer. Neither the polling
+// deadline nor a successful sample needs a new application frame.
+func (r *Runtime) pollMetrics(state *liveHost) {
+	c := state.metricsUI
+	if c == nil || !state.metricsDemand || state.metricsPending || state.metricsTimer != nil || state.view.MonitorUnavailable {
+		return
 	}
-	r.wakeAfter(c, time.Second)
+	if wait := state.metricsNext.Sub(c.Now()); wait > 0 {
+		state.metricsTimer = c.After(wait, func() {
+			state.metricsTimer = nil
+			r.pollMetrics(state)
+		})
+		return
+	}
+	r.readHostMetrics(state, state.metricsDetail)
 }
 
 func (r *Runtime) readHostMetrics(state *liveHost, detailed bool) {
@@ -82,7 +107,7 @@ func (r *Runtime) readHostMetrics(state *liveHost, detailed bool) {
 	ctx, cancel := context.WithCancel(owner.ctx)
 	state.metricsCancel = cancel
 	state.metricsPending = true
-	epoch := state.metricsEpoch
+	epoch, window := state.metricsEpoch, state.metricsUI
 	r.async(func() {
 		defer cancel()
 		output, err := owner.controller.Do(ctx, protocol.Command{Kind: "read_host_metrics", Data: protocol.CommandReadHostMetricsPayload{Detailed: detailed}})
@@ -90,12 +115,15 @@ func (r *Runtime) readHostMetrics(state *liveHost, detailed bool) {
 		if err == nil && (output.Kind != "host_metrics" || !ok || sample.Node != owner.controller.Target()) {
 			err = errors.New("Host metrics response belongs to another Node")
 		}
-		r.enqueue(func(c *ui.Context) {
+		apply := func(c *ui.Context) {
 			if r.hosts[state.view.ID] != state || state.owner != owner || state.metricsEpoch != epoch {
 				return
 			}
 			state.metricsPending, state.metricsCancel = false, nil
 			state.metricsNext = c.Now().Add(time.Second)
+			if window != nil {
+				defer r.publishMetrics(state)
+			}
 			if state.disableMonitorOnFault(err) {
 				return
 			}
@@ -117,8 +145,33 @@ func (r *Runtime) readHostMetrics(state *liveHost, detailed bool) {
 			state.metrics = metrics
 			state.view.Metrics, state.view.MetricsError = metrics, ""
 			state.metricsError = ""
-		})
+		}
+		if window == nil {
+			r.enqueue(apply)
+		} else if ctx.Err() == nil {
+			window.Post(func() { apply(window) })
+		}
 	})
+}
+
+func (r *Runtime) publishMetrics(state *liveHost) {
+	if state.view.MonitorUnavailable {
+		// Losing access changes the monitor controls as well.
+		r.App.Notify()
+		return
+	}
+	id := state.view.ID
+	if state.metricsDetail {
+		r.App.RefreshHostMetrics(id)
+	}
+	if side := r.App.Sidebar; side.FooterHost == id && side.Metrics != nil {
+		last := side.Metrics
+		r.projectSidebarMetrics(id, true)
+		if last != side.Metrics {
+			side.RefreshMetrics()
+		}
+	}
+	r.pollMetrics(state)
 }
 
 // hostMetrics is a Node's sample as the host page shows it: every value the
