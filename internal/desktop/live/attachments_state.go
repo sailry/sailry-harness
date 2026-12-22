@@ -93,6 +93,7 @@ type attachmentState struct {
 	slots                  chan struct{}
 	saving                 bool
 	imageSessions          map[string]*attachmentImageState
+	recent                 []recentThumbnail
 	imageConnected         bool
 	imageSlots             chan struct{}
 	gifBudget              *semaphore.Weighted
@@ -135,6 +136,7 @@ func (r *Runtime) closeAttachments() {
 		state.releaseImageSession(cache)
 	}
 	clear(state.imageSessions)
+	state.clearRecentThumbnails()
 	for _, document := range state.documents {
 		state.releaseThumbnail(document.thumbnail)
 	}

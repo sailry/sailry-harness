@@ -99,7 +99,7 @@ func (r *Runtime) loadAttachmentThumbnail(ctx context.Context, edge int, load fu
 	if ctx.Err() != nil {
 		return false
 	}
-	if r.retainedThumbnailPixels()+reserved > attachmentThumbnailBudget {
+	if !r.reserveVisibleThumbnailSpace(reserved) {
 		if root := r.localRuntime(); root.attachments != nil {
 			root.attachments.thumbnailBudgetBlocked = true
 		}

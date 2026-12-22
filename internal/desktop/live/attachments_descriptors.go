@@ -750,6 +750,11 @@ func (r *Runtime) attachmentThumbnailFor(cache *attachmentImageState, key string
 		state.releaseThumbnail(source)
 		delete(cache.images, key)
 	}
+	if ok && len(state.recent) != 0 {
+		if poster := r.restoreTabThumbnail(cache, key, descriptor, request); poster != nil {
+			return poster
+		}
+	}
 	if request == thumbnailFacts || !ok || cache.loading[key] != nil || cache.failed[key] || cache.missing[key] || descriptor.remoteURL == "" && !state.imageConnected {
 		return nil
 	}
@@ -881,6 +886,7 @@ func (r *Runtime) pruneAttachmentImages() {
 		return
 	}
 	before := state.thumbnailPixels
+	r.pruneRecentThumbnails()
 	for key, document := range state.documents {
 		if document.visible || document.placement.mounted() {
 			document.visible = false
@@ -933,6 +939,7 @@ func (r *Runtime) pruneAttachmentImages() {
 			clear(cache.visible)
 			continue
 		}
+		r.keepTabThumbnails(id, cache)
 		state.releaseImageSession(cache)
 		delete(state.imageSessions, session)
 	}
