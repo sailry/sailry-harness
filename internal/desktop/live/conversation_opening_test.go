@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -12,7 +13,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
-	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
@@ -73,6 +73,13 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 					}
 					h := protocol.DefaultConversationHistory()
 					h.Page = cacheTestPage(id, 1, "Recent message")
+					if scenario == "handoff" {
+						// Keep the turn ID through handoff so the same keyed row
+						// must replace the preview with the authoritative answer.
+						h.Page = cacheTestPage(id, 2, "Recent message")
+						h.Page.Entries[1].Parts[0].Data = "Table\n\n| File | Status |\n| --- | --- |\n" +
+							strings.Repeat("| [test](file.go) | Pass |\n", 25)
+					}
 					if scenario == "wrong-session" {
 						h.Page.Session = protocol.SessionID{2}
 					}
@@ -98,11 +105,14 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 				cv := r.App.Data.Find(id.String())
 				comp := r.App.Composer(cv.ID)
 				comp.Draft = "keep draft"
+				var actions *conversationActions
 				tt := uitest.Fast(func(c *ui.Context) {
-					var actions shell.ConversationActions
 					r.App.BindSession(cv.ID, func() {
 						r.beginConversationFrame()
-						_, actions = r.conversation(c, cv, comp)
+						_, next := r.conversation(c, cv, comp)
+						if actions == nil || !actions.RebindConversation(next) {
+							actions = next.(*conversationActions)
+						}
 						r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, actions)
 						r.finishFrame()
 						r.finishConversationFrame()
@@ -151,6 +161,23 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 					return
 				}
 				if scenario == "handoff" {
+					before := len(tt.Remakes())
+					revision := actions.TranscriptPreviewRevision()
+					if revision == 0 || actions.TranscriptGeneration() != 0 || actions.TranscriptPageRevision() != 0 || actions.TranscriptResourceRevision() != 0 {
+						t.Fatal("preview has no independent revision")
+					}
+					for range 8 {
+						r.App.NotifySession(cv.ID)
+						tt.Frame()
+					}
+					if actions.TranscriptPreviewRevision() != revision || !tt.HasText("Pass") {
+						t.Fatal("preview changed on unrelated notification")
+					}
+					for _, rec := range tt.Remakes()[before:] {
+						if rec.Remade() && strings.Contains(rec.At, "transcript_list.go:") {
+							t.Fatalf("notification rebuilt the preview row: %v", rec)
+						}
+					}
 					// A slow live stream must not blank a successful preview when
 					// the preview read's own deadline has passed.
 					time.Sleep(10 * time.Second)
@@ -180,9 +207,42 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 				if cv.Session.Loading || len(cv.Turns) != 1 || cv.Turns[0].User != "Live message" || comp.Draft != "keep draft" || source.reads != 1 {
 					t.Fatal("live handoff lost or duplicated history", cv.Session)
 				}
+				if scenario == "handoff" && (actions.TranscriptPreviewRevision() != 0 || actions.TranscriptGeneration() == 0 ||
+					!tt.HasText("Accepted reply") || tt.HasText("Pass")) {
+					t.Fatal("live handoff retained the provisional answer")
+				}
 			})
 		})
 	}
+}
+
+func TestOpeningPreviewRevisionFollowsPageAndRoot(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, _, cv, _ := cacheTestRuntime(t)
+		r.snapshot()
+		tree := protocol.WorktreeID{1}
+		r.snapshotCopy.Sessions[0].Worktree = tree
+		r.snapshotCopy.Worktrees = []protocol.Worktree{{ID: tree, Path: "/active"}, {ID: protocol.WorktreeID{2}, Path: "/other"}}
+		cv.Session.ReadOnly = true
+		p := conversationPresentation{preview: true, generation: 1}
+		r.saveConversationPresentation(cv, p)
+		x := &conversationActions{r: r, cv: cv}
+		first := x.TranscriptPreviewRevision()
+		r.snapshotCopy.Worktrees[1].Path = "/elsewhere"
+		if first == 0 || x.TranscriptPreviewRevision() != first {
+			t.Fatal("unrelated worktree changed preview revision")
+		}
+		r.snapshotCopy.Worktrees[0].Path = "/moved"
+		moved := x.TranscriptPreviewRevision()
+		if moved == 0 || moved == first {
+			t.Fatal("preview retained links to the old worktree root")
+		}
+		p.generation++
+		r.saveConversationPresentation(cv, p)
+		if next := x.TranscriptPreviewRevision(); next == 0 || next == moved {
+			t.Fatal("new preview page retained the old revision")
+		}
+	})
 }
 
 func TestOpeningPreviewStopWaitsForLiveTurn(t *testing.T) {

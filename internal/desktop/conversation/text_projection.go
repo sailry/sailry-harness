@@ -48,6 +48,7 @@ type textPresentation struct {
 	elapsed                                      time.Duration
 	reading, compact, notice, userExpanded       bool
 	hideMenus, hideChanges                       bool
+	preview                                      bool
 	editing                                      bool
 	edit                                         string
 }
@@ -395,7 +396,18 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		return nil
 	} else if ok {
 		key.generation, key.catalog = host.TranscriptGeneration(), host.TranscriptPageRevision()
-		if key.generation == 0 || key.catalog == 0 {
+		key.resources = host.TranscriptResourceRevision()
+		if key.generation == 0 && key.catalog == 0 && !t.InputOnly && !t.Arriving && t.Delivery == NoDelivery &&
+			t.Compaction == nil && !t.Reply.Status.Active() && t.Reply.Phase == PhaseNone {
+			// A read-only preview can own links and tools before the feed
+			// exists. Its revision is scoped to this action owner and must
+			// never compare equal to a live resource revision.
+			if preview, ok := host.(interface{ TranscriptPreviewRevision() uint64 }); ok {
+				key.resources = preview.TranscriptPreviewRevision()
+				key.preview = key.resources != 0
+			}
+		}
+		if !key.preview && (key.generation == 0 || key.catalog == 0) {
 			// During opening and reconnection there is no immutable feed.
 			// Live blocks have local bindings. A static input thumbnail
 			// can also have a stable owner before the feed is published.
@@ -415,7 +427,6 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 				key.invalidation = 0
 			}
 		}
-		key.resources = host.TranscriptResourceRevision()
 	} else if !m.dataReply(t) {
 		return nil
 	}

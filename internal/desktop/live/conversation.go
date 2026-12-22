@@ -979,6 +979,7 @@ type conversationActions struct {
 	mountedDraft   *windowDockedConversation
 	resourceSource *conversationResourceSource
 	transcriptSlot string
+	preview        *transcriptPreview
 	// restore is the submission a failed send offers to put back.
 	restore          *composer.Message
 	restoreDraft     string // the composer's fingerprint when it was captured

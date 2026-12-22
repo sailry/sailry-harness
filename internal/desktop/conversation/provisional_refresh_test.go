@@ -53,6 +53,40 @@ func TestOpeningHistoryRetainsPlainRowsWithoutFeedVersions(t *testing.T) {
 	}
 }
 
+type previewFeed struct {
+	movingFeed
+	preview uint64
+}
+
+func (a *previewFeed) TranscriptPreviewRevision() uint64 { return a.preview }
+
+func TestPreviewResourceBindingsBeforeLiveFeed(t *testing.T) {
+	s, session, feed := New(), &Session{}, &previewFeed{preview: 1}
+	turns := []Turn{reviewTurn()}
+	turns[0].Reply.Blocks[1].Text = "[report](report.html)"
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "chat", turns, session, feed)
+	}, 1080, 800, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	update := func() { s.UpdateSession("chat", turns, session, feed) }
+	notify := func() { s.NotifySession("chat") }
+	checkRowRefresh(t, tt, false, update)
+	checkRowRefresh(t, tt, false, notify)
+	turns[0].Reply.Blocks[1].Text = "[updated](updated.html)"
+	checkRowRefresh(t, tt, true, notify)
+	feed.preview++
+	checkRowRefresh(t, tt, true, update)
+	feed = &previewFeed{preview: feed.preview}
+	checkRowRefresh(t, tt, true, update)
+	// A live revision can have the same number as the last preview.
+	feed.generation, feed.revision, feed.preview = 1, feed.preview, 0
+	checkRowRefresh(t, tt, true, update)
+	checkRowRefresh(t, tt, false, notify)
+}
+
 func TestPendingInputBeforeFirstFeedPublication(t *testing.T) {
 	s, session, feed := New(), &Session{}, &movingFeed{}
 	turns := []Turn{{ID: "pending", User: "Send this", InputOnly: true, Arriving: true, Delivery: Sending}}
