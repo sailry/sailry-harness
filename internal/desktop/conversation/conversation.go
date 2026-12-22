@@ -786,15 +786,12 @@ func (s *State) mountList(l *transcriptList, reserve *ui.Signal[float32]) {
 				}
 			}
 		})
-		// Cache marks the entire source dirty. Install it only when the
-		// mask becomes necessary, never on a feed or clock notification.
+		// Effect reuses the source while the mask is active. An explicit
+		// Cache would keep a viewport-sized layer even after Effect(nil).
 		var masked bool
 		ui.Effect(func() {
 			h, moved := reserve.Get(), scrolled.Get()
 			if h > 0 || moved && theme.Of(c).Variant != nil {
-				if !masked {
-					list.Cache()
-				}
 				fadeUnder(c, list, h, moved)
 				masked = true
 			} else if masked {

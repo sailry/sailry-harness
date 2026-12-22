@@ -42,6 +42,40 @@ func TestTranscriptLayerIgnoresUnchangedDelivery(t *testing.T) {
 	}
 }
 
+func TestTranscriptLayerFollowsDockVisibility(t *testing.T) {
+	s, session := New(), &Session{}
+	turns := []Turn{{ID: "row", User: "With dock", InputOnly: true}}
+	height := ui.NewSignal(float32(140))
+	tt := ui.NewTesterWith(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		Docked(c, s, "chat", turns, session, still{}, func() { ui.Box().Style(st.Height(height.Get)) })
+	}, 810, 680, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tt.Close()
+	tt.SetScale(2)
+	tt.Frame()
+	tt.Frame()
+	if tt.Stats().Layers == 0 {
+		t.Fatal("missing dock mask")
+	}
+	height.Set(0)
+	tt.Frame()
+	tt.Frame()
+	before := tt.Stats().Layers
+	turns[0].User = "Without dock"
+	s.UpdateSession("chat", turns, session, still{})
+	tt.Frame()
+	if !tt.HasText("Without dock") || tt.Stats().Layers != before {
+		t.Fatalf("expected direct painting without dock, got %d additional layers", tt.Stats().Layers-before)
+	}
+	height.Set(140)
+	tt.Frame()
+	tt.Frame()
+	if tt.Stats().Layers == before || !tt.HasText("Without dock") {
+		t.Fatal("restoring the dock did not restore the mask and transcript")
+	}
+}
+
 func TestRunningTurnKeepsGuidanceAndToolHistory(t *testing.T) {
 	for _, shape := range []string{"guidance", "tool table", "question", "retry", "citation"} {
 		t.Run(shape, func(t *testing.T) {
