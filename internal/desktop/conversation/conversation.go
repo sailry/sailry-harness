@@ -895,8 +895,10 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 			}
 			s.selection(c, session, col, sess != nil && sess.ReadOnly, actions)
 		}()
-		if first {
-			s.older(c, session, t.ID, sess)
+		if s.cache != nil && s.cache.mount != nil {
+			s.cache.mount.olderMarker(t.ID)
+		} else if first && sess != nil && sess.Older > 0 {
+			s.listOf(session).older(c, t.ID, sess.OlderFailed)
 		}
 		if t.Compaction != nil {
 			s.compaction(c, t)

@@ -39,17 +39,16 @@ type projectedBlock struct {
 }
 
 type textPresentation struct {
-	generation, invalidation, catalog, resources           uint64
-	target                                                 Actions
-	speakers                                               SpeakerMode
-	user, anchor                                           string
-	sent, finished                                         time.Time
-	elapsed                                                time.Duration
-	controls                                               Controls
-	reading, compact, last, notice, userExpanded           bool
-	older                                                  int
-	loadingOlder, failed, readonly, hideMenus, hideChanges bool
-	connection                                             Connection
+	generation, invalidation, catalog, resources uint64
+	target                                       Actions
+	speakers                                     SpeakerMode
+	user, anchor                                 string
+	sent, finished                               time.Time
+	elapsed                                      time.Duration
+	controls                                     Controls
+	reading, compact, last, notice, userExpanded bool
+	readonly, hideMenus, hideChanges             bool
+	connection                                   Connection
 }
 
 func (m *sessionMount) completedText(i int, prev *textProjection) *textProjection {
@@ -389,7 +388,7 @@ func (m *sessionMount) presentation(i int) textPresentation {
 		invalidation: m.invalidation, speakers: s.speakerMode(), user: t.User,
 		sent: t.Sent, finished: r.Finished, elapsed: r.Elapsed, controls: t.Controls, notice: r.Notice,
 		reading: reading, compact: m.state.CompactDisplay, last: i == len(m.turns)-1,
-		older: s.Older, loadingOlder: s.LoadingOlder, failed: s.OlderFailed, readonly: s.ReadOnly, connection: s.Connection,
+		readonly: s.ReadOnly, connection: s.Connection,
 		hideMenus: s.HideTurnMenus, hideChanges: s.HideTurnChanges,
 		anchor: m.state.anchorsMD[m.id], userExpanded: m.state.opened("user-more-" + t.ID),
 	}

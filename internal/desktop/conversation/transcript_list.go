@@ -557,8 +557,9 @@ func (l *transcriptList) view() ui.Element {
 		}
 		var previousText *textProjection
 		var published *publishedRow
-		position := ui.NewMemo(func() projection {
-			revision, i := m.revision.Get(), row.Index()
+		index := ui.NewMemo(func() int {
+			m.revision.Get()
+			i := row.Index()
 			// The projection can be newer than ListRow.Index while a page
 			// is prepended. Avoid mounting a transient empty row and tearing
 			// down open details before the list publishes the new index.
@@ -571,10 +572,14 @@ func (l *transcriptList) view() ui.Element {
 					}
 				}
 			}
+			return i
+		})
+		position := ui.NewMemo(func() projection {
+			revision, i := m.revision.Get(), index.Get()
 			previousText = m.completedText(i, previousText)
 			if previousText != nil {
 				published = nil
-				return projection{index: i, text: previousText}
+				return projection{text: previousText}
 			}
 			if v := m.stream; v != nil && v.row == i && v.shape.id == id {
 				published = nil
@@ -583,6 +588,11 @@ func (l *transcriptList) view() ui.Element {
 				published = m.publishedSnapshot(i, revision, published)
 				if published != nil {
 					revision = published.revision
+					// A completed row without search highlights is addressed by ID.
+					// Active bindings and search still depend on the absolute index.
+					if published.history {
+						return projection{revision: revision}
+					}
 				}
 			}
 			return projection{revision: revision, index: i, bound: published != nil && published.bound}
@@ -591,7 +601,7 @@ func (l *transcriptList) view() ui.Element {
 		// without remounting the list or subscribing it to streaming text.
 		ui.Dynamic(func() {
 			pos := position.Get()
-			i := pos.index
+			i := index.Peek()
 			if i < 0 {
 				return
 			}

@@ -26,20 +26,31 @@ func loading(c *ui.Context) {
 	})
 }
 
+// The marker moves when an older page arrives. Only the old and new
+// first rows need to update it, without replacing either message.
+func (m *sessionMount) olderMarker(id string) {
+	type marker struct{ visible, failed bool }
+	state := ui.NewMemo(func() marker {
+		m.revision.Get()
+		s := m.session
+		if s == nil || s.Older == 0 || len(m.turns) == 0 || m.turns[0].ID != id {
+			return marker{}
+		}
+		return marker{true, s.OlderFailed}
+	})
+	ui.Dynamic(func() {
+		if value := state.Get(); value.visible {
+			m.state.listOf(m.slot).older(m.c, id, value.failed)
+		}
+	})
+}
+
 // older marks where scrolling requests the preceding page.
-func (s *State) older(c *ui.Context, id, turn string, sess *Session) {
-	if sess == nil || sess.Older == 0 {
-		return
-	}
+func (l *transcriptList) older(c *ui.Context, turn string, failed bool) {
 	p := theme.Of(c)
-	slot := s.renderSlot
-	if slot == "" {
-		slot = id
-	}
-	l := s.listOf(slot)
 	l.olderTurn = turn
 	ui.Row().Key("older").Ref(&l.olderMarker).Style(st.Position(st.Absolute), st.Top(0), st.Left(padX), st.Right(padX)).Style(st.Height(turnTop), st.Justify(st.Center), st.Align(st.Center), st.TextColor(p.MutedForeground)).Children(func() {
-		if sess.OlderFailed {
+		if failed {
 			ui.Text(i18n.T(c, "chat_history_failed")).Style(st.FontSize(kit.RowFont), st.TextColor(p.MutedForeground))
 		} else {
 			kit.Loader(c, 14)
