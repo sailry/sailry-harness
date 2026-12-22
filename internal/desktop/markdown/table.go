@@ -11,19 +11,16 @@ type tableState struct {
 	serial uint64
 }
 
-// Each measured cell receives a new serial after its paragraph changes. The
-// newest serial in a row therefore changes even for a late link resolution or
-// the last opaque frame. Empty cells need no serial: the parser can recreate
-// them with fresh revisions on every append.
+// A row owns its layout. Updating a single cell or fading a newly added
+// row must leave all selectable text elements mounted.
 type tableRow struct {
 	index, number, next int
-	populated           int
 	header              bool
-	opacity             float32
-	measurement         uint64
+	opacity             *ui.Signal[float32]
+	cells               []*ui.Signal[uint64]
 }
 
-func (st *viewState) tableRows(c *ui.Context, i int, base spanStyle) ([]tableRow, []float32) {
+func (st *viewState) tableRows(c *ui.Context, i int, base spanStyle, previous []*tableRow) ([]*tableRow, []float32) {
 	d := st.doc
 	th := &st.th
 	b := d.Block(i)
@@ -44,12 +41,23 @@ func (st *viewState) tableRows(c *ui.Context, i int, base spanStyle) ([]tableRow
 	if b.Open {
 		copy(widths, ts.widths)
 	}
-	var rows []tableRow
+	rows := make([]*tableRow, 0, len(previous))
 	for r := i + 1; r < d.Block(i).Next; r = d.Block(r).Next {
 		row := d.Block(r)
-		item := tableRow{index: r, number: len(rows), next: row.Next, header: row.Header, opacity: 1}
+		var item *tableRow
+		if len(rows) < len(previous) {
+			item = previous[len(rows)]
+		}
+		if item == nil || item.index != r || item.next != row.Next || item.header != row.Header {
+			item = &tableRow{index: r, number: len(rows), next: row.Next, header: row.Header,
+				opacity: ui.NewSignal(float32(1)).OwnedWrite(), cells: make([]*ui.Signal[uint64], cols)}
+		}
+		opacity := float32(1)
 		if st.fade != nil && b.Open {
-			item.opacity = st.fade(row.Start)
+			opacity = st.fade(row.Start)
+		}
+		if item.opacity.Peek() != opacity {
+			item.opacity.Set(opacity)
 		}
 		k := 0
 		for cell := r + 1; cell < d.Block(r).Next; cell = d.Block(cell).Next {
@@ -68,11 +76,13 @@ func (st *viewState) tableRows(c *ui.Context, i int, base spanStyle) ([]tableRow
 					p.width += measureSpans(c, pc.spans)
 				}
 			}
-			// Clearing an earlier cell can leave the row's newest serial unchanged.
-			if len(p.pieces) != 0 {
-				item.populated++
+			// Zero identifies an empty cell, even if the parser recreates
+			// its block on every append.
+			if item.cells[k] == nil {
+				item.cells[k] = ui.NewSignal(p.measurement).OwnedWrite()
+			} else if item.cells[k].Peek() != p.measurement {
+				item.cells[k].Set(p.measurement)
 			}
-			item.measurement = max(item.measurement, p.measurement)
 			widths[k] = max(widths[k], min(p.width, maxW)+2*padX+1)
 			k++
 		}
