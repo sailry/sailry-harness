@@ -461,22 +461,28 @@ func (s *State) rows(c *ui.Context, rail ui.Element, read func() [][]*Call) {
 					connector(c)
 				}
 			})
-			group := ui.NewMemoFunc(func() []*Call {
+			group := toolRowBinding(func() []*Call {
 				keys := order.Get()
 				if e.index >= len(keys) || keys[e.index] != e {
 					return nil
 				}
 				return groups.Get()[e.index]
-			}, func(a, b []*Call) bool {
-				return slices.EqualFunc(a, b, func(x, y *Call) bool { return sameCall(*x, *y) })
+			}, func(x, y *Call) bool { return sameCall(*x, *y) }, func(src []*Call) []*Call {
+				calls := make([]Call, len(src))
+				dst := make([]*Call, len(src))
+				for i, call := range src {
+					calls[i] = *call
+					dst[i] = &calls[i]
+				}
+				return dst
 			})
 			ui.Dynamic(func() {
 				scope(func() {
 					if strings.HasPrefix(e.key, "tool-kind-") {
-						s.kindGroup(c, e.key, group.Get)
+						s.kindGroup(c, e.key, group)
 						return
 					}
-					if run := group.Get(); len(run) == 1 {
+					if run := group(); len(run) == 1 {
 						s.row(c, *run[0])
 					}
 				})

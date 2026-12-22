@@ -109,6 +109,22 @@ func (s *State) liveTools(c *ui.Context, run *liveToolRun, shimmer bool) {
 	s.boundTools(c, func() []Call { return *run.calls.Get() }, shimmer)
 }
 
+// A memo keeps its previous value for equal inputs. Borrowing a row from
+// the incoming frame would pin the entire batch until this row changes,
+// potentially one full frame per call. Own just the row on a real change.
+func toolRowBinding[T any](read func() []T, equal func(T, T) bool, copyRow func([]T) []T) func() []T {
+	var current *[]T
+	row := ui.NewMemo(func() *[]T {
+		next := read()
+		if current == nil || !slices.EqualFunc(*current, next, equal) {
+			snapshot := copyRow(next)
+			current = &snapshot
+		}
+		return current
+	})
+	return func() []T { return *row.Get() }
+}
+
 // A single raw tool block can contain many independently clickable rows.
 // The row identity is its first call, including as the last group grows.
 // Count duplicate IDs within the replay. An approval can split or merge
@@ -150,8 +166,8 @@ func (s *State) boundTools(c *ui.Context, read func() []Call, shimmer bool) {
 	order := ui.NewMemoFunc(func() []key { return runs.Get().keys }, slices.Equal[[]key])
 	ui.Column().Style(st.Gap(railGap)).Children(func() {
 		ui.For(order.Get, func(k key) key { return k }, func(k key) {
-			calls := ui.NewMemoFunc(func() []Call { return runs.Get().rows[k] }, func(a, b []Call) bool { return slices.EqualFunc(a, b, sameCall) })
-			grouped := ui.NewMemo(func() bool { return len(calls.Get()) > 1 && !compact })
+			calls := toolRowBinding(func() []Call { return runs.Get().rows[k] }, sameCall, slices.Clone[[]Call])
+			grouped := ui.NewMemo(func() bool { return len(calls()) > 1 && !compact })
 			joined := ui.NewMemo(func() bool { keys := order.Get(); return len(keys) > 0 && keys[0] != k })
 			ui.Column().Key(k).Style(st.Shrink(0)).Children(func() {
 				ui.Dynamic(func() {
@@ -163,15 +179,15 @@ func (s *State) boundTools(c *ui.Context, read func() []Call, shimmer bool) {
 					scope(func() {
 						if grouped.Get() {
 							s.wrapping(c, "tool-run-"+k.first, false, func(hovered, open bool, sw *kit.Sweep) {
-								if run := calls.Get(); len(run) > 1 {
+								if run := calls(); len(run) > 1 {
 									summary(c, conciseSummary(c, run), hovered, true, open, sw)
 								}
 							}, 8, 8, func(rail ui.Element) {
-								s.toolRunBody(c, rail, calls.Get)
+								s.toolRunBody(c, rail, calls)
 							})
 							return
 						}
-						if run := calls.Get(); len(run) > 0 {
+						if run := calls(); len(run) > 0 {
 							if compact {
 								s.conciseToolRow(c, run)
 							} else {
