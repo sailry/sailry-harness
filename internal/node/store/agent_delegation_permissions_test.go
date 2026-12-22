@@ -196,13 +196,23 @@ func TestChildReusePermissionBounds(t *testing.T) {
 				if err != nil {
 					return err
 				}
-				continued, _, err := DelegateAgent(ctx, db, node, parent, reuse, nil, true, now)
+				continued, events, err := DelegateAgent(ctx, db, node, parent, reuse, nil, true, now)
 				if scenario.allowed {
 					if err != nil {
 						return err
 					}
 					wantCfg := child.Turn.Config
 					wantCfg.Permission = scenario.parent
+					if scenario.child == scenario.parent {
+						if continued.Session.Revision != child.Session.Revision {
+							return errors.New("unchanged child received another revision")
+						}
+						for _, e := range events {
+							if e.Kind == "session_changed" {
+								return errors.New("unchanged child emitted a session change")
+							}
+						}
+					}
 					if continued.Session.ID != child.Session.ID || continued.Run.Turn == child.Run.Turn || !reflect.DeepEqual(continued.Turn.Config, wantCfg) {
 						return fmt.Errorf("permitted reuse config = %+v, want %+v", continued.Turn.Config, wantCfg)
 					}

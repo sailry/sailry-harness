@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"reflect"
 	"regexp"
 	"slices"
 	"strings"
@@ -261,7 +262,7 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	if guidance != nil {
 		inherit = guidance.Turn
 	}
-	var upgradedEvents []protocol.Event
+	var inheritModel, sessionChanged bool
 	if created {
 		session = protocol.DefaultSession()
 		session.ID, session.Project, session.Worktree, session.Config, session.Revision = protocol.NewSessionID(), previous.Project, parentRun.Worktree, capture.Config, 1
@@ -352,18 +353,8 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 		if !withinSessionPermissions(capture.Config, session.Config) {
 			return empty, nil, fault(protocol.ErrorCodePermissionDenied, "child exceeds parent permissions")
 		}
-		if guidance == nil && session.Config.Permission != capture.Config.Permission {
-			session.Config.Permission = capture.Config.Permission
-			session.Revision++
-			if _, err = db.ExecContext(ctx, "UPDATE sessions SET revision=?2 WHERE id=?1", session.ID.String(), session.Revision); err != nil {
-				return empty, nil, err
-			}
-			if err = insertSessionRevision(ctx, db, session); err != nil {
-				return empty, nil, err
-			}
-			upgradedEvents = []protocol.Event{{Kind: "session_changed", Data: session}}
-		}
-		role, err = roleFromDelegation(ctx, db, *origin)
+		var fixedModel bool
+		role, fixedModel, err = roleFromDelegation(ctx, db, *origin)
 		if err != nil {
 			return empty, nil, err
 		}
@@ -385,12 +376,25 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 				return empty, nil, fault(protocol.ErrorCodeConflict, "child role is immutable")
 			}
 		}
-		if session.Profile != nil {
+		// A new task in an idle child inherits the calling turn's model.
+		// Keep the child's own mode, worktree and tool options. Guidance
+		// joins a running turn and must keep its frozen model.
+		inheritModel = guidance == nil && !fixedModel
+		before := session.Config
+		if guidance == nil {
+			session.Config.Permission = capture.Config.Permission
+		}
+		if inheritModel {
+			session.Config.Provider, session.Config.Model = capture.Config.Provider, capture.Config.Model
+			session.Config.Effort, session.Config.Features = capture.Config.Effort, capture.Config.Features
+			session.Config.Credential = capture.Config.Credential
+		} else if session.Profile != nil {
 			copy := session.Profile.Provider
 			provider = &copy
 		} else {
 			provider = nil
 		}
+		sessionChanged = !reflect.DeepEqual(before, session.Config)
 	}
 	if provider == nil {
 		return empty, nil, fault(protocol.ErrorCodeNotConfigured, "captured child provider is unavailable")
@@ -403,12 +407,16 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	if (selected != nil || len(message.Attachments) > 0) && session.Worktree != parentRun.Worktree {
 		return empty, nil, invalid("selected input and attachments require the parent worktree")
 	}
+	if created || inheritModel {
+		profile := &protocol.SessionProfile{Source: node, Provider: *provider}
+		sessionChanged = sessionChanged || inheritModel && !reflect.DeepEqual(session.Profile, profile)
+		session.Profile = profile
+	}
 	if created {
 		session.CreationOrder, err = NextCounter(ctx, db, CounterSessions)
 		if err != nil {
 			return empty, nil, err
 		}
-		session.Profile = &protocol.SessionProfile{Source: node, Provider: *provider}
 		var project any
 		if session.Project != nil {
 			project = session.Project.String()
@@ -430,6 +438,14 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 			if _, err = db.ExecContext(ctx, "INSERT INTO agent_state(owner,key,body) VALUES(?1,?2,?3)", session.ID.String(), sessionTitleKey, body); err != nil {
 				return empty, nil, err
 			}
+		}
+	} else if sessionChanged {
+		session.Revision++
+		if _, err = db.ExecContext(ctx, "UPDATE sessions SET revision=?2 WHERE id=?1", session.ID.String(), session.Revision); err != nil {
+			return empty, nil, err
+		}
+		if err = insertSessionRevision(ctx, db, session); err != nil {
+			return empty, nil, err
 		}
 	}
 	turn := protocol.DefaultQueuedTurn()
@@ -578,11 +594,12 @@ func delegateAgent(ctx context.Context, db *sql.Conn, node protocol.NodeID, pare
 	originCopy := &origin
 	inv.Session.Delegation = &originCopy
 	events := []protocol.Event{}
-	if len(upgradedEvents) > 0 {
-		events = append(events, upgradedEvents...)
-	}
 	if created {
 		events = append(events, protocol.Event{Kind: "session_changed", Data: inv.Session})
+	} else if sessionChanged {
+		// Session observers keep the founding delegation. Only the new
+		// invocation belongs to the current call.
+		events = append(events, protocol.Event{Kind: "session_changed", Data: session})
 	}
 	if guidance != nil {
 		changed, err := activityEvent(ctx, db, parentRun.Session)
@@ -616,22 +633,27 @@ func ReadChildRole(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (*pr
 	if origin.Role == nil {
 		return nil, nil
 	}
-	return roleFromDelegation(ctx, db, *origin)
+	role, _, err := roleFromDelegation(ctx, db, *origin)
+	return role, err
 }
-func roleFromDelegation(ctx context.Context, db *sql.Conn, origin protocol.Delegation) (*protocol.RoleProfile, error) {
+
+// The founding roster determines whether this child has an explicit model.
+// A member override can pin even the same model the parent used at creation.
+func roleFromDelegation(ctx context.Context, db *sql.Conn, origin protocol.Delegation) (*protocol.RoleProfile, bool, error) {
 	if origin.Role == nil {
-		return nil, nil
+		return nil, false, nil
 	}
 	parent, err := readTurnCapture(ctx, db, origin.Turn)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	for _, role := range parent.Roles.Profiles {
 		if role.ID == *origin.Role {
-			return &role, nil
+			_, override := parent.Roles.Models[role.ID]
+			return &role, override || role.Model != nil, nil
 		}
 	}
 	// A child whose role its parent's roster no longer names runs, and reads,
 	// as a child of the turn's own model: a Bot is the only kind of role.
-	return nil, nil
+	return nil, false, nil
 }
