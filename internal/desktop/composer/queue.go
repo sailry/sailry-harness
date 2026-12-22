@@ -72,57 +72,80 @@ func queueLabel(c *ui.Context, q Queued) string {
 // above the queue tray when both are visible) with an 8 DIP gap so its tinted
 // fill never tucks behind or bleeds through the frosted composer box.
 func (s *State) noticeTray(c *ui.Context, ctx *Context) {
-	p := theme.Of(c)
 	const gap float32 = 8
-	shown := ctx.Notice != nil && !ctx.inlineModelHint() && strings.TrimSpace(ctx.Notice.Text) != ""
-	queueShown := len(ctx.Queue) > 0 || s.queue.editing != "" || ctx.Outgoing != nil
-	inset := float32(18)
-	if queueShown {
-		inset = 26
+	type presentation struct {
+		Text, ActionLabel string
+		Warning           bool
+	}
+	shown := ui.NewMemo(func() presentation {
+		s.observe(NoticePart)
+		n := ctx.Notice
+		if n == nil || n.ModelHint || strings.TrimSpace(n.Text) == "" {
+			return presentation{}
+		}
+		v := presentation{Text: n.Text, Warning: n.Warning}
+		if n.OnAction != nil {
+			v.ActionLabel = n.ActionLabel
+		}
+		return v
+	})
+	inset := func() float32 {
+		s.observe(QueuePart)
+		if len(ctx.Queue) > 0 || s.queue.editing != "" || ctx.Outgoing != nil {
+			return 26
+		}
+		return 18
 	}
 	ui.Column().Key("notice-slot").Style(style.Width(style.Fill), style.PaddingX(inset), trayHeight).Children(func() {
-		if !shown {
-			return
-		}
-		notice := ctx.Notice
-		fill := surfaceFill(p)
-		borderColor := p.Border
-		textColor := p.MutedForeground
-		if !p.Dark {
-			fill = fill.Alpha(0.5)
-		}
-		if notice.Warning {
-			wash, ink := float32(0.12), float32(0.45)
-			if p.Dark {
-				wash, ink = 0.16, 0.2
+		ui.Dynamic(func() {
+			notice := shown.Get()
+			if notice.Text == "" {
+				return
 			}
-			fill = p.Warning.Alpha(wash)
-			borderColor = p.Warning.Alpha(0.28)
-			textColor = p.Warning.Mix(p.Foreground, ink)
-		}
-		tray := ui.Column().Key("notice").Style(style.Width(style.Fill), style.MarginBottom(gap), style.Padding(4), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(borderColor), trayFade)
-		s.noticeBox = kit.Frost(c, tray, fill, kit.SurfaceTint)
-		tray.Label(notice.Text).Children(func() {
-			row := ui.Row().Key("notice-row").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(32), style.Gap(8), style.Align(style.Center))
-			row.Style(style.PaddingX(10)).Children(func() {
-				if notice.Warning {
-					ui.Box().Key("icon").Style(style.Size(20), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0)).Children(func() {
-						ui.Icon(icons.TriangleAlert).Style(style.FontSize(14), style.TextColor(textColor))
-					})
+			p := theme.Of(c)
+			fill := surfaceFill(p)
+			borderColor := p.Border
+			textColor := p.MutedForeground
+			if !p.Dark {
+				fill = fill.Alpha(0.5)
+			}
+			if notice.Warning {
+				wash, ink := float32(0.12), float32(0.45)
+				if p.Dark {
+					wash, ink = 0.16, 0.2
 				}
-				ui.Text(notice.Text).Style(style.FontSize(kit.RowFont), style.TextColor(textColor), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
-				if notice.ActionLabel != "" && notice.OnAction != nil {
-					btn := ui.ButtonBase().Key("action").Label(notice.ActionLabel).Style(style.Height(24), style.PaddingX(10), style.Radius(p.RadiusLg), style.Cursor(style.CursorPointer), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0)).FocusRingColor(p.Ring)
+				fill = p.Warning.Alpha(wash)
+				borderColor = p.Warning.Alpha(0.28)
+				textColor = p.Warning.Mix(p.Foreground, ink)
+			}
+			tray := ui.Column().Key("notice").Style(style.Width(style.Fill), style.MarginBottom(gap), style.Padding(4), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(borderColor), trayFade)
+			s.noticeBox = kit.Frost(c, tray, fill, kit.SurfaceTint)
+			tray.Label(notice.Text).Children(func() {
+				row := ui.Row().Key("notice-row").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(32), style.Gap(8), style.Align(style.Center))
+				row.Style(style.PaddingX(10)).Children(func() {
 					if notice.Warning {
-						active := style.Background(p.Warning.Alpha(.24))
-						btn.Style(style.Background(p.Warning.Alpha(.14)), style.Hover(active), style.FocusVisible(active), style.Pressed(style.Background(p.Warning.Alpha(.32))))
-					} else {
-						btn.Style(style.Hover(style.Background(p.Hover)), style.FocusVisible(style.Background(p.Hover)))
+						ui.Box().Key("icon").Style(style.Size(20), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0)).Children(func() {
+							ui.Icon(icons.TriangleAlert).Style(style.FontSize(14), style.TextColor(textColor))
+						})
 					}
-					btn.Children(func() {
-						ui.Text(notice.ActionLabel).Style(style.FontSize(kit.CaptionFont), style.TextColor(textColor), style.SingleLine(true))
-					}).OnClick(notice.OnAction)
-				}
+					ui.Text(notice.Text).Style(style.FontSize(kit.RowFont), style.TextColor(textColor), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+					if notice.ActionLabel != "" {
+						btn := ui.ButtonBase().Key("action").Label(notice.ActionLabel).Style(style.Height(24), style.PaddingX(10), style.Radius(p.RadiusLg), style.Cursor(style.CursorPointer), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0)).FocusRingColor(p.Ring)
+						if notice.Warning {
+							active := style.Background(p.Warning.Alpha(.24))
+							btn.Style(style.Background(p.Warning.Alpha(.14)), style.Hover(active), style.FocusVisible(active), style.Pressed(style.Background(p.Warning.Alpha(.32))))
+						} else {
+							btn.Style(style.Hover(style.Background(p.Hover)), style.FocusVisible(style.Background(p.Hover)))
+						}
+						btn.Children(func() {
+							ui.Text(notice.ActionLabel).Style(style.FontSize(kit.CaptionFont), style.TextColor(textColor), style.SingleLine(true))
+						}).OnClick(func() {
+							if n := ctx.Notice; n != nil && n.OnAction != nil {
+								n.OnAction()
+							}
+						})
+					}
+				})
 			})
 		})
 	})

@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestWarningNoticeTrayStacksAboveSurfaceAndTriggersAction(t *testing.T) {
@@ -86,6 +87,35 @@ func TestModelHintHasOneAction(t *testing.T) {
 		settle(tt)
 		if calls != 1 {
 			t.Fatalf("model action invoked %d times", calls)
+		}
+	}
+}
+
+func TestNoticePressUsesCurrentActionAcrossPublications(t *testing.T) {
+	state := composer.New("demo")
+	var called int
+	notice := func(version int) *composer.TrayNotice {
+		return &composer.TrayNotice{Text: "Choose a coordinator", ActionLabel: "Choose", OnAction: func() { called = version }}
+	}
+	ctx := &composer.Context{Activity: composer.Activity{Connected: true}, Notice: notice(0)}
+	tt := trayOf(state, &owner{}, "en", func() *composer.Context { return ctx })
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	settle(tt)
+	for i, part := range []composer.Part{composer.QueuePart, composer.NoticePart} {
+		b, ok := tt.AccessByRole(ui.RoleButton, "Choose")
+		if !ok {
+			t.Fatal("missing notice action")
+		}
+		at := b.Bounds.Center()
+		tt.Press(at, 0)
+		ctx.Notice = notice(i + 1)
+		state.Refresh(part)
+		tt.Frame()
+		tt.Release(at)
+		tt.Frame()
+		if called != i+1 {
+			t.Errorf("lost action across part %d: called %d", part, called)
 		}
 	}
 }

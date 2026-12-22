@@ -403,24 +403,33 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 		// the queue tray and the reference picker over the surface, the context bar
 		// under it.
 		ui.Column().Style(style.Width(style.Fill), style.NoShrink(true)).Children(func() {
-			ui.Dynamic(func() {
-				s.observe(NoticePart)
-				if ctx.Notice != nil {
-					s.observe(QueuePart)
+			// Host rows may subscribe to more state than the notice below
+			// them. Changing a shortcut must not replace a pressed action.
+			ui.Show(func() bool { s.observe(NoticePart); return ctx.Welcome != nil }, func() {
+				height := func() float32 {
+					s.observe(NoticePart)
+					if strip := ctx.Welcome; strip != nil {
+						return strip.Height
+					}
+					return 0
 				}
-				if strip := ctx.Welcome; strip != nil {
-					ui.Column().Style(style.Width(style.Fill), style.MinHeight(strip.Height), style.Justify(style.End)).Children(func() {
-						if strip.Draw != nil && (ctx.Notice == nil || ctx.inlineModelHint()) {
+				ui.Column().Style(style.Width(style.Fill), style.MinHeight(height), style.Justify(style.End)).Children(func() {
+					ui.Dynamic(func() {
+						s.observe(NoticePart)
+						if strip := ctx.Welcome; strip != nil && strip.Draw != nil && (ctx.Notice == nil || ctx.inlineModelHint()) {
 							strip.Draw(c)
 						}
-						s.noticeTray(c, ctx)
 					})
-				} else {
+					s.noticeTray(c, ctx)
+				})
+			}, func() {
+				ui.Dynamic(func() {
+					s.observe(NoticePart)
 					if ctx.AboveSlot != nil {
 						ui.Column().Style(style.Width(style.Fill), style.MinWidth(0), style.Margin(0, 0, aboveGap, 0)).Children(func() { ctx.AboveSlot(c) })
 					}
-					s.noticeTray(c, ctx)
-				}
+				})
+				s.noticeTray(c, ctx)
 			})
 			s.queueTray(c, ctx, actions)
 			surface := s.surface(c, ctx, actions, submit)
