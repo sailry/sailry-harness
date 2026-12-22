@@ -68,6 +68,8 @@ type nativeState struct {
 	detailsHeading func(*ui.Context) error
 	workspace      WorkspaceLayout
 	navigationID   uint64
+	slotRevision   uint64
+	slots          [2]*NativeElement
 	// rowLead is set while a group whose rows have icons draws its rows;
 	// only the frame's own goroutine touches it.
 	rowLead         bool
@@ -155,6 +157,7 @@ func (binding *NativeBinding) close() {
 	binding.state.focus = ""
 	binding.state.detailsHeading = nil
 	binding.state.workspace = WorkspaceLayout{}
+	binding.state.slots = [2]*NativeElement{}
 	binding.state.shortcuts = nil
 	binding.state.header = nil
 	binding.state.nodeReports = nil

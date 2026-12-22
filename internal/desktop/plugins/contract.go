@@ -44,6 +44,7 @@ type NativeElement struct {
 	RenderChild func(*ui.Context, *NativeElement) (ui.Element, error) `json:"-"`
 	Focus       func() bool                                           `json:"-"`
 	retainChild func(*NativeElement)
+	retainSlot  func(*NativeElement, *NativeElement) bool
 	look        *elementLook
 	cache       *elementCache
 	// panelAxis is the axis of the resizable group this panel is in.

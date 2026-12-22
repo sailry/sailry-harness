@@ -72,16 +72,46 @@ func (mounted *Mounted) Render(context *ui.Context) (ui.Element, error) {
 	revision := mounted.revision
 	var result ui.Element
 	var err error
-	// Native controls read the active theme while building the package tree.
-	// Keep those subscriptions local to this mount, including scoped themes.
+	// Script work can change callback generations without changing the UI.
+	// Keep the native branch subscribed only to the published presentation.
+	type inputs struct {
+		revision uint64
+		size     ui.Size
+		palette  *theme.Palette
+	}
+	frame := ui.NewSignal[*NativeElement](nil)
+	ui.Watch(func() inputs {
+		return inputs{revision.Get(), size.Get(), theme.Of(context)}
+	}, func(in, prev inputs) {
+		var next *NativeElement
+		if !mounted.closed {
+			next, err = mounted.prepareSnapshot(context, in.size, in.palette)
+			if err != nil {
+				mounted.failure = err
+			}
+		}
+		current := frame.Peek()
+		if current == next {
+			// The same snapshot may need a fresh layout after measuring
+			// a scroll region, or a disabled presentation on suspend.
+			frame.Notify()
+		} else if in.size != prev.size || in.palette != prev.palette || !mounted.retainPresentation(current, next) {
+			frame.Set(next)
+		}
+	})
 	ui.Dynamic(func() {
-		revision.Get()
-		if mounted.closed {
+		root := frame.Get()
+		if root == nil || mounted.closed {
+			if mounted.suspended && !mounted.closed {
+				result = ui.Box()
+			}
 			return
 		}
-		result, err = mounted.renderSnapshot(context, size.Get(), theme.Of(context))
+		result, err = mounted.renderFrame(context, root)
 		if err != nil {
 			mounted.failure = err
+		} else if mounted.suspended && result != (ui.Element{}) {
+			result.Disabled(true).DimDisabled(false)
 		}
 	})
 	return result, err
@@ -108,16 +138,9 @@ func (mounted *Mounted) animate(element *NativeElement, property string, target 
 	return track
 }
 
-func (mounted *Mounted) renderSnapshot(context *ui.Context, bounds ui.Size, palette *theme.Palette) (ui.Element, error) {
+func (mounted *Mounted) prepareSnapshot(context *ui.Context, bounds ui.Size, palette *theme.Palette) (*NativeElement, error) {
 	if mounted.suspended {
-		if mounted.last == nil {
-			return ui.Box(), nil
-		}
-		element, err := mounted.renderFrame(context, mounted.last)
-		if err == nil && element != (ui.Element{}) {
-			element.Disabled(true).DimDisabled(false)
-		}
-		return element, err
+		return mounted.last, nil
 	}
 	mounted.focusContext = context
 	// Completions drained here already contribute to the snapshot below.
@@ -125,27 +148,23 @@ func (mounted *Mounted) renderSnapshot(context *ui.Context, bounds ui.Size, pale
 	mounted.preparing = true
 	defer func() { mounted.preparing = false }()
 	if err := mounted.pump(false); err != nil {
-		return ui.Element{}, err
+		return nil, err
 	}
 	size := [2]float32{bounds.Width, bounds.Height}
 	if bounds.Width > 0 && bounds.Height > 0 && size != mounted.viewport {
 		if _, err := mounted.call("setViewport", map[string]float32{"width": bounds.Width, "height": bounds.Height}); err != nil {
-			return ui.Element{}, err
+			return nil, err
 		}
 		mounted.viewport = size
 	}
 	if palette != mounted.palette {
 		if _, err := mounted.call("setTheme", runtimeTheme(palette)); err != nil {
-			return ui.Element{}, err
+			return nil, err
 		}
 		mounted.palette = palette
 	}
 	mounted.preparing = false
-	element, err := mounted.snapshot()
-	if err != nil {
-		return ui.Element{}, err
-	}
-	return mounted.renderFrame(context, element)
+	return mounted.snapshot()
 }
 
 func (mounted *Mounted) renderFrame(context *ui.Context, root *NativeElement) (ui.Element, error) {
@@ -295,6 +314,7 @@ func (mounted *Mounted) renderElement(context *ui.Context, element *NativeElemen
 		if component.workspace != nil {
 			mounted.workspace = component.workspace
 			element.retainChild = mounted.retainDeferredWidgets
+			element.retainSlot = mounted.retainPresentation
 		}
 		result, err = component.Render(context, *element, children, emit)
 		if err != nil {
@@ -317,7 +337,11 @@ func (mounted *Mounted) renderElement(context *ui.Context, element *NativeElemen
 		return ui.Element{}, err
 	}
 	if callback, exists := element.Callbacks["on_click"]; exists {
-		result.OnClick(func() { emit(callback, json.RawMessage(`{}`)) })
+		cache := element.cached()
+		if cache.click == nil {
+			cache.click = new(callback)
+		}
+		result.OnClick(func() { emit(*cache.click, json.RawMessage(`{}`)) })
 	}
 	if element.keyInput != nil {
 		bindPluginKeys(result, element.keyInput)

@@ -17,6 +17,7 @@ import (
 type elementCache struct {
 	properties map[string]any
 	widgetKey  string
+	click      *CallbackRef
 	native     *nativeParse
 	// chart is the chart source derived from the props, by the chart kind.
 	chart any

@@ -663,10 +663,14 @@ func (r *Runtime) mountPluginView(view *ui.Context, mounted *pluginMountedView, 
 		return err
 	}
 	if mounted.key.role == "navigation" {
+		var slots uint64
 		publish := func() {
 			if mounted.seen && root.App.Page == shell.PluginPage && root.pluginViews.mounts[mounted.key] == mounted && root.pluginNavigationRetained(mounted) {
 				root.showPluginDetails(mounted)
-				root.invalidatePluginViews(pluginSlotsChanged)
+				if revision := native.WorkspaceSlotRevision(); revision != slots {
+					slots = revision
+					root.invalidatePluginViews(pluginSlotsChanged)
+				}
 			}
 		}
 		native.Details = func(render func(*ui.Context) error) { mounted.details = render; publish() }

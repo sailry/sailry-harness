@@ -291,7 +291,13 @@ type WorkspaceLayout struct {
 
 func (binding *NativeBinding) WorkspaceLayout() WorkspaceLayout { return binding.state.workspace }
 
+// WorkspaceSlotRevision advances only when the shell needs to redraw its
+// deferred columns. Their render functions still receive every snapshot.
+func (binding *NativeBinding) WorkspaceSlotRevision() uint64 { return binding.state.slotRevision }
+
 func (binding *NativeBinding) clearWorkspace() {
+	binding.state.slots = [2]*NativeElement{}
+	binding.state.slotRevision++
 	binding.state.workspace = WorkspaceLayout{}
 	binding.state.navigationID = 0
 	binding.state.detailsHeading = nil
@@ -321,9 +327,30 @@ func (binding *NativeBinding) renderWorkspace(view *ui.Context, element NativeEl
 		DefaultDetailsWidth: nativeProp(props, "default_details_width", float32(400)),
 		DetailsLabel:        nativeProp(props, "details_label", ""),
 	}
-	var navigationID uint64
+	var slots [2]*NativeElement
 	if navigation {
-		navigationID = element.Children[2].ID
+		if element.Children[2] == nil {
+			return ui.Element{}, hostInvalid("workspace navigation is missing")
+		}
+		slots[0] = element.Children[2]
+	}
+	if details {
+		if element.Children[1] == nil {
+			return ui.Element{}, hostInvalid("workspace details are missing")
+		}
+		slots[1] = element.Children[1]
+	}
+	for index, next := range slots {
+		old := binding.state.slots[index]
+		if next == nil && old == nil || element.retainSlot != nil && element.retainSlot(old, next) {
+			continue
+		}
+		binding.state.slots[index] = next
+		binding.state.slotRevision++
+	}
+	var navigationID uint64
+	if current := binding.state.slots[0]; current != nil {
+		navigationID = current.ID
 	}
 	// The sidebar is built before the page, so it draws the previous
 	// snapshot once. A changed snapshot asks for one more frame; stable
