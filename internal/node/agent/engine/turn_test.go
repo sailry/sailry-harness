@@ -1721,10 +1721,16 @@ func TestGuidanceBatchOverflow(t *testing.T) {
 	}
 	m.mu.Lock()
 	batch, last := carried(m.calls[1]), carried(m.calls[6])
+	recovered := [][]string{carried(m.calls[3]), carried(m.calls[5])}
 	m.mu.Unlock()
 	// The whole batch reached the model: nothing was cut to make it fit.
 	if !reflect.DeepEqual(batch, []string{"one", "two"}) {
 		t.Fatalf("overflowing request carried %v", batch)
+	}
+	for i, inputs := range recovered {
+		if !reflect.DeepEqual(inputs, batch) {
+			t.Errorf("recovery %d carried %v, want all pending inputs %v", i+1, inputs, batch)
+		}
 	}
 	if len(last) == 0 || last[len(last)-1] != "three" {
 		t.Fatalf("late guidance request carried %v", last)

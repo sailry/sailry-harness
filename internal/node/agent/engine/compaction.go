@@ -228,7 +228,7 @@ type compactionPlan struct {
 	manual, keepRecent bool
 	// native allows the route's own compaction to be tried first.
 	native      bool
-	preserved   *canonical.Record
+	preserved   []canonical.Record
 	retainMedia bool
 	window      uint32
 	// carry is the opaque checkpoint whose readable handoff this compaction
@@ -256,12 +256,24 @@ func (r *Runtime) compactWith(x *execution, binding model.Binding, route model.R
 	if !useful {
 		return nil
 	}
-	var preserved *canonical.Record
+	var preserved []canonical.Record
 	var retainMedia bool
 	if !manual {
 		if latest, _ := latestCompactionInput(selection.Tail); latest < 0 {
 			if latest, processed := latestCompactionInput(selection.Prefix); latest >= 0 {
-				preserved = &selection.Prefix[latest]
+				preserved = append(preserved, selection.Prefix[latest])
+				// Inputs joined at one boundary belong together. Even
+				// partial output after the batch can precede an overflow.
+				// Stop only at an assistant exchange between inputs.
+				for {
+					previous, answered := latestCompactionInput(selection.Prefix[:latest])
+					if previous < 0 || answered {
+						break
+					}
+					preserved = append(preserved, selection.Prefix[previous])
+					latest = previous
+				}
+				slices.Reverse(preserved)
 				retainMedia = keepRecent || !processed
 			}
 		}
@@ -897,6 +909,9 @@ func (r *Runtime) saveCompaction(x *execution, state store.AgentState, plan comp
 	records = append(records, record)
 	if len(selection.Tail) == 0 {
 		continuation := "Context was compacted. The preceding summary covers the earlier conversation. Do not mention the summary or compaction. Continue calling tools as necessary to complete the task."
+		if len(preserved) > 0 {
+			continuation += " The following user messages are in chronological order. Address the latest question or correction first, even if the summary suggests a different next step."
+		}
 		if manual {
 			continuation = "Context was compacted at the user's request. The preceding summary covers the earlier conversation. Do not mention the summary or compaction. Continue from the summarized context."
 		}
@@ -908,9 +923,9 @@ func (r *Runtime) saveCompaction(x *execution, state store.AgentState, plan comp
 		continued.Metadata.Runtime = &notice
 		records = append(records, continued)
 	}
-	if preserved != nil {
+	for _, input := range preserved {
 		var blocks []canonical.Block
-		for _, block := range preserved.Message().Content {
+		for _, block := range input.Message().Content {
 			switch block.Kind {
 			case "text":
 			case "image", "document", "file":
@@ -926,7 +941,7 @@ func (r *Runtime) saveCompaction(x *execution, state store.AgentState, plan comp
 		if len(blocks) > 0 {
 			// A split can cover the current user input. Keep its exact content
 			// and original attachment binding alongside the retained exchanges.
-			carry := canonical.NewRecord(preserved.Turn, "message", canonical.NewMessage(canonical.User, blocks...), r.clock.Now())
+			carry := canonical.NewRecord(input.Turn, "message", canonical.NewMessage(canonical.User, blocks...), r.clock.Now())
 			carry.Provenance.Author = "assistant"
 			carry.Metadata.Runtime = &runtime
 			records = append(records, carry)

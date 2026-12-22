@@ -7,9 +7,48 @@ import (
 
 	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
+	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+// An overflow can produce an accurate summary of the old work that omits
+// the new question. The recovery must still carry the exact new input.
+func TestFollowupAfterStaleHandoff(t *testing.T) {
+	const first = "Inspect the service"
+	const next = "Where is the preview?"
+	const third = "Only show the actual image."
+	overflow := fantasy.StreamPart{Type: fantasy.StreamPartTypeError, Error: &model.Failure{Kind: model.ContextOverflow, Message: "context full"}}
+	m := &scriptedModel{scripts: []script{
+		response(text("I inspected the service"), finish()),
+		response(overflow),
+		response(text(`{"user_intent":["Inspect the service"],"next_step":"Continue the service review"}`), finish()),
+		response(text("Preview available"), finish()),
+		response(text("Image attached"), finish()),
+	}}
+	f := newFixture(t, m)
+	f.start()
+	for _, input := range []string{first, next, third} {
+		f.waitRun(f.submit(input), protocol.ConversationStatusCompleted)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if len(m.calls) != 5 {
+		t.Fatalf("expected three turns, one summary and a retry, got %d calls", len(m.calls))
+	}
+	for _, i := range []int{1, 3, 4} {
+		body := promptText(m.calls[i])
+		if i == 3 && (!strings.Contains(body, "Continue the service review") || !strings.Contains(body, "latest question or correction")) {
+			t.Fatal("recovery did not distinguish stale next steps from the current request")
+		}
+		if strings.Count(body, next) != 1 || strings.LastIndex(body, first) > strings.Index(body, next) {
+			t.Fatalf("request %d lost or displaced the question", i)
+		}
+		if i == 4 && (strings.Count(body, third) != 1 || strings.Index(body, third) < strings.Index(body, next)) {
+			t.Fatal("first request after recovery did not end with the new user input")
+		}
+	}
+}
 
 // A second message must reach the actual request, even if the first turn
 // only just ended. Use equal-length prompts to expose accidental prefix
