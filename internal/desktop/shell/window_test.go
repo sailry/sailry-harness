@@ -48,7 +48,11 @@ func TestIdleWindowFinishesDeliveryWithoutPainting(t *testing.T) {
 	d := preview.Load()
 	d.Projects = d.Projects[:1]
 	d.Unassigned = nil
-	d.Projects[0].Conversations = d.Projects[0].Conversations[1:3]
+	d.Projects[0].Conversations = d.Projects[0].Conversations[:2]
+	history := d.Find(preview.Big)
+	preview.LoadAll(history)
+	history.Status, history.Queue, history.Commands = preview.Idle, nil, nil
+	history.Turns[len(history.Turns)-1] = preview.PlainTurns(history.ID+"/end", 1, 0)[0]
 	a := New(d)
 	var drained, finished int
 	a.Hooks.BeforeFrame = func(*ui.Context) { drained++ }
@@ -57,6 +61,9 @@ func TestIdleWindowFinishesDeliveryWithoutPainting(t *testing.T) {
 	defer tt.Close()
 	tt.Advance(time.Second)
 	tt.Frame()
+	if len(history.Turns) != 1000 || a.DraftComposer(history.ID) == nil {
+		t.Fatal("expected a mounted long conversation and composer")
+	}
 	before := tt.Stats()
 	start := finished
 	for range 4 {
@@ -66,6 +73,9 @@ func TestIdleWindowFinishesDeliveryWithoutPainting(t *testing.T) {
 	}
 	if got := tt.Stats().Frames - before.Frames; got != 0 {
 		t.Errorf("unchanged projections painted %d frames", got)
+	}
+	if got := tt.Stats().Made - before.Made; got != 0 {
+		t.Errorf("unchanged projections built %d nodes", got)
 	}
 	if drained != finished || finished != start+4 {
 		t.Errorf("delivery cleanup mismatch: start=%d drained=%d finished=%d", start, drained, finished)
