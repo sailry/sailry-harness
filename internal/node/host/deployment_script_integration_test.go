@@ -25,7 +25,13 @@ func TestSSHUpdateRecoveryFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, functions, found := strings.Cut(strings.ReplaceAll(string(source), "\r\n", "\n"), "task_stop() {\n")
+	installer := strings.ReplaceAll(string(source), "\r\n", "\n")
+	// Cleanup uses the installer's phase reporter, defined before argument parsing.
+	header, _, found := strings.Cut(installer, "\ntask_network=()")
+	if !found {
+		t.Fatal("installer initialization boundary is missing")
+	}
+	_, functions, found := strings.Cut(installer, "task_stop() {\n")
 	if !found {
 		t.Fatal("installer recovery functions are missing")
 	}
@@ -57,8 +63,8 @@ func TestSSHUpdateRecoveryFailure(t *testing.T) {
 			}
 			// Run the installer's actual recovery functions against isolated
 			// files. Its managed stop command refuses before any service call.
-			script := "set -euo pipefail\n" + functions + `
-task_package=sailry
+			script := header + "\n" + functions + `
+task_phase='service start'
 task_root="$PWD/current"
 task_existing="$PWD/previous"
 task_backup="$PWD/backup"
@@ -76,7 +82,8 @@ task_update=1
 			command.Stdin = strings.NewReader(script)
 			output, err := command.CombinedOutput()
 			var exit *exec.ExitError
-			if !errors.As(err, &exit) || exit.ExitCode() != 73 || !strings.Contains(string(output), fixture.message) {
+			if !errors.As(err, &exit) || exit.ExitCode() != 73 || !strings.Contains(string(output), fixture.message) ||
+				!strings.Contains(string(output), "Host update failed during service start") {
 				t.Fatalf("unconfirmed recovery became a definite failure: %v, %s", err, output)
 			}
 			for name, want := range map[string]string{"backup/marker": "existing backup", "stage/marker": "recovery stage", "stage/previous-backup/marker": "previous backup"} {
