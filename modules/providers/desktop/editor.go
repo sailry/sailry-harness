@@ -96,6 +96,8 @@ type providerEditor struct {
 	def             int
 	probing         bool
 	saving          bool // probing is the save's, not a discovery's
+	discovering     *ui.Signal[bool]
+	discovered      *ui.Signal[struct{}]
 	// returnTo reopens the welcome guide from the first step's Back, when
 	// the guide opened the editor; nil otherwise.
 	returnTo func()

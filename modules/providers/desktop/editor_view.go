@@ -24,13 +24,28 @@ func providerEditorDialog(c *ui.Context, m *Controller) {
 	if m.editorUpdates == nil {
 		m.editorUpdates = ui.NewSignal(struct{}{})
 	}
-	ui.Dynamic(func() { m.editorUpdates.Get(); renderEditor(c, m) })
+	// Keep the native dialog and its focus scope while this editor is open.
+	// Replaying its enter/exit transition leaves two panels on screen.
+	type page struct {
+		generation  uint64
+		step        providerStep
+		open, login bool
+	}
+	ui.DynamicOn(func() page {
+		m.editorUpdates.Get()
+		e := &m.provider
+		return page{e.generation, e.step, e.open, e.login()}
+	}, func(page) { renderEditor(c, m) })
 }
 func renderEditor(c *ui.Context, m *Controller) {
 	e := &m.provider
 	if !e.open {
 		e.key, e.originalKey, e.keyShown = "", "", false
 		return
+	}
+	if e.discovering == nil {
+		e.discovering = ui.NewSignal(false)
+		e.discovered = ui.NewSignal(struct{}{})
 	}
 	t := func(k string) string { return i18n.T(c, k) }
 	title := map[providerStep]string{stepBrand: "provider_add_title", stepMethod: "provider_choose_method", stepConfigure: "provider_configure"}[e.step]
@@ -96,6 +111,7 @@ func renderEditor(c *ui.Context, m *Controller) {
 		}
 
 		ui.Dynamic(func() {
+			m.editorUpdates.Get()
 			p := theme.Of(c)
 			header := func() {
 				ui.Column().Key("top").Style(style.Padding(10, 20, 12, 20), style.Shrink(0)).Children(func() {
@@ -456,7 +472,7 @@ func routeField(c *ui.Context, m *Controller, e *providerEditor, key, label stri
 		return map[routeAxis]bool{axisProtocol: r.API == cur.API, axisProduct: r.Product == cur.Product, axisRegion: r.Region == cur.Region}[axis]
 	}))
 	kit.Field(c, key, label, "", func() {
-		kit.Segmented(c, "segments", draft(&chosen, func() { e.switchRoute(choices[chosen]); m.updateEditor() }), names, kit.SegmentedProps{Block: true, Disabled: e.probing || e.editing != "" && axis != axisProtocol}).Label(label)
+		kit.Segmented(c, "segments", draft(&chosen, func() { e.switchRoute(choices[chosen]); m.updateEditor() }), names, kit.SegmentedProps{Block: true, Disabled: e.saving || e.editing != "" && axis != axisProtocol}).Label(label)
 	})
 	return true
 }
@@ -475,7 +491,7 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 						e.keyInput = nil
 					}
 				})
-				kit.SecretInput(c, keyInput, draft(&e.keyShown), kit.SecretInputProps{Label: label, Placeholder: hint, Disabled: e.probing}).Style(style.Width(style.Fill))
+				kit.SecretInput(c, keyInput, draft(&e.keyShown), kit.SecretInputProps{Label: label, Placeholder: hint, Disabled: e.saving}).Style(style.Width(style.Fill))
 				return
 			}
 			ui.TextInput(draft(value, func() {
@@ -484,10 +500,10 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 						e.models[i].changedCapabilities()
 					}
 				}
-			})).Key("input").Label(label).Placeholder(hint).Style(style.Width(style.Fill)).Disabled(e.probing)
+			})).Key("input").Label(label).Placeholder(hint).Style(style.Width(style.Fill)).Disabled(e.saving)
 		})
 	}
-	ui.Column().Key("form").Style(style.Gap(16)).Children(func() {
+	ui.Column().Key("form").Disabled(e.discovering).DimDisabled(false).Style(style.Gap(16)).Children(func() {
 		input("name", t("settings_name"), t("provider_name_hint"), &e.name, false)
 		providerTargets(c, m, e)
 		// The protocol is a choice where the method has several, and the
@@ -569,14 +585,14 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 					ui.Column().Key("headers").Style(style.Gap(8)).Children(func() {
 						ui.Row().Key("title").Style(style.Gap(4), style.Align(style.Center)).Children(func() {
 							ui.Text(t("provider_headers")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).PopoverForeground))
-							kit.Action(c, icons.Plus, t("mcp_add_header"), e.probing).Key("add").Style(style.Size(24, 24)).OnClick(func() { e.headers = append(e.headers, header{}); m.updateEditor() })
+							kit.Action(c, icons.Plus, t("mcp_add_header"), e.saving).Key("add").Style(style.Size(24, 24)).OnClick(func() { e.headers = append(e.headers, header{}); m.updateEditor() })
 						})
 						ui.Column().Key("rows").Style(style.Gap(6)).Children(func() {
 							for i := range e.headers {
 								ui.Row().Key([2]int{e.headersRemoved, i}).Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-									ui.TextInput(draft(&e.headers[i].Name)).Key("name").Label(t("provider_headers")+" "+t("mcp_slot_name")).Placeholder(t("mcp_slot_name")).Style(style.Grow(2), style.Basis(0), style.MinWidth(0), style.Font("monospace")).Disabled(e.probing)
-									ui.TextInput(draft(&e.headers[i].Value)).Key("value").Label(t("provider_headers")+" "+t("mcp_slot_value")).Placeholder(t("mcp_slot_value")).Style(style.Grow(3), style.Basis(0), style.MinWidth(0), style.Font("monospace")).Disabled(e.probing)
-									kit.Action(c, icons.Close, t("settings_delete"), e.probing).Key("remove").OnClick(func() {
+									ui.TextInput(draft(&e.headers[i].Name)).Key("name").Label(t("provider_headers")+" "+t("mcp_slot_name")).Placeholder(t("mcp_slot_name")).Style(style.Grow(2), style.Basis(0), style.MinWidth(0), style.Font("monospace")).Disabled(e.saving)
+									ui.TextInput(draft(&e.headers[i].Value)).Key("value").Label(t("provider_headers")+" "+t("mcp_slot_value")).Placeholder(t("mcp_slot_value")).Style(style.Grow(3), style.Basis(0), style.MinWidth(0), style.Font("monospace")).Disabled(e.saving)
+									kit.Action(c, icons.Close, t("settings_delete"), e.saving).Key("remove").OnClick(func() {
 										e.headers = slices.Delete(e.headers, i, i+1)
 										e.headersRemoved++
 										m.updateEditor()
@@ -600,49 +616,59 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 	t := func(k string) string { return i18n.T(c, k) }
 	ui.Column().Key("model-settings").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 		ui.Row().Key("models-heading").Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
-			ui.Row().Style(style.Gap(6), style.Grow(1), style.Align(style.Center)).Label(i18n.T(c, "provider_model_count", "count", len(e.models))).Children(func() {
-				ui.Icon(icons.Cpu).Style(style.FontSize(16), style.TextColor(theme.Of(c).MutedForeground))
-				ui.Text(t("provider_models")).Style(style.FontSize(kit.RowFont))
-				kit.Tag(c, strconv.Itoa(len(e.models)))
-			})
-			label := t("provider_discover")
-			if e.probing {
-				label = t("provider_querying")
-			}
-			if e.probing && !e.saving {
-				kit.BusyAction(c, label).Key("discover")
-			} else {
-				kit.Action(c, icons.Reload, label, e.probing).Key("discover").OnClick(func() {
-					if !e.login() && !requireProviderCatalog(c, m, e.owner) {
-						return
-					}
-					if m.Live && m.ProviderActions.Discover != nil {
-						e.probing = true
-						defer m.updateEditor()
-						generation := e.generation
-						draft := settings.ProviderDraft{Channel: preview.Channel{Node: e.owner, Group: e.group, Targets: slices.Clone(e.targets), TargetIDs: maps.Clone(e.targetIDs), TargetRevisions: maps.Clone(e.targetRevisions), ID: e.id, API: e.current().API, Endpoint: e.channelEndpoint(), Method: e.current().ID, APIVersion: strings.TrimSpace(e.apiVersion), Region: strings.TrimSpace(e.region), Project: strings.TrimSpace(e.project), Location: strings.TrimSpace(e.location)}, Key: e.keyUpdate(), OAuth: e.oauth, ExpectedRevision: e.revision, EditorGeneration: generation, Group: e.group, Targets: slices.Clone(e.targets), TargetRevisions: maps.Clone(e.targetRevisions)}
-						m.ProviderActions.Discover(draft, func(models []preview.ChannelModel) {
-							if e.generation != generation || !e.open {
-								return
-							}
-							e.probing = false
-							e.mergeDiscovered(models)
-							m.updateEditor()
-						})
-						return
-					}
-					// The preview's listing: Discovered merged in, manual models
-					// and the default kept.
-					for _, x := range preview.Discovered {
-						if !slices.ContainsFunc(e.models, func(d modelDraft) bool { return d.id == x.ID }) {
-							e.models = append(e.models, draftsOf([]preview.ChannelModel{x})...)
-						}
-					}
-					kit.Toast(c, kit.Done, t("provider_discovered_preview"))
-					m.updateEditor()
+			count := ui.NewMemo(func() int { e.discovered.Get(); return len(e.models) })
+			ui.Dynamic(func() {
+				n := count.Get()
+				ui.Row().Style(style.Gap(6), style.Grow(1), style.Align(style.Center)).Label(i18n.T(c, "provider_model_count", "count", n)).Children(func() {
+					ui.Icon(icons.Cpu).Style(style.FontSize(16), style.TextColor(theme.Of(c).MutedForeground))
+					ui.Text(t("provider_models")).Style(style.FontSize(kit.RowFont))
+					kit.Tag(c, strconv.Itoa(n))
 				})
-			}
-			settings.IconButton(c, "add-model", icons.Plus, t("provider_add_model"), false, e.probing).OnClick(func() {
+			})
+			ui.Dynamic(func() {
+				pending := e.discovering.Get()
+				label := t("provider_discover")
+				if e.probing {
+					label = t("provider_querying")
+				}
+				if pending {
+					kit.BusyAction(c, label).Key("discover")
+				} else {
+					kit.Action(c, icons.Reload, label, e.probing).Key("discover").OnClick(func() {
+						if e.probing || !e.login() && !requireProviderCatalog(c, m, e.owner) {
+							return
+						}
+						if m.Live && m.ProviderActions.Discover != nil {
+							e.probing = true
+							e.discovering.Set(true)
+							generation := e.generation
+							draft := settings.ProviderDraft{Channel: preview.Channel{Node: e.owner, Group: e.group, Targets: slices.Clone(e.targets), TargetIDs: maps.Clone(e.targetIDs), TargetRevisions: maps.Clone(e.targetRevisions), ID: e.id, API: e.current().API, Endpoint: e.channelEndpoint(), Method: e.current().ID, APIVersion: strings.TrimSpace(e.apiVersion), Region: strings.TrimSpace(e.region), Project: strings.TrimSpace(e.project), Location: strings.TrimSpace(e.location)}, Key: e.keyUpdate(), OAuth: e.oauth, ExpectedRevision: e.revision, EditorGeneration: generation, Group: e.group, Targets: slices.Clone(e.targets), TargetRevisions: maps.Clone(e.targetRevisions)}
+							m.ProviderActions.Discover(draft, func(models []preview.ChannelModel) {
+								if e.generation != generation || !e.open {
+									return
+								}
+								e.probing = false
+								e.mergeDiscovered(models)
+								e.discovering.Set(false)
+								if len(models) > 0 {
+									e.discovered.Notify()
+								}
+							})
+							return
+						}
+						// The preview's listing: Discovered merged in, manual models
+						// and the default kept.
+						for _, x := range preview.Discovered {
+							if !slices.ContainsFunc(e.models, func(d modelDraft) bool { return d.id == x.ID }) {
+								e.models = append(e.models, draftsOf([]preview.ChannelModel{x})...)
+							}
+						}
+						kit.Toast(c, kit.Done, t("provider_discovered_preview"))
+						e.discovered.Notify()
+					})
+				}
+			})
+			settings.IconButton(c, "add-model", icons.Plus, t("provider_add_model"), false, e.saving).Disabled(func() bool { return e.saving || e.discovering.Get() }).OnClick(func() {
 				if !requireProviderCatalog(c, m, e.owner) {
 					return
 				}
@@ -660,6 +686,7 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 		selected := ui.NewSignal(e.def)
 		defaults := ui.NewSelector(selected)
 		matches := ui.NewMemoFunc(func() []int {
+			e.discovered.Get()
 			query := strings.ToLower(strings.TrimSpace(filter.Get()))
 			indices := make([]int, 0, len(e.models))
 			for i := range e.models {
@@ -693,9 +720,16 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 			}
 			settings.ModalList(c, "models", "", "", "", len(e.models), func() {
 				ui.For(matches, func(i int) int { return i }, func(i int) {
-					e.models[i].pending = e.probing
+					title := ui.NewMemo(func() string {
+						e.discovered.Get()
+						d := &e.models[i]
+						if d.id == d.model.ID && d.model.Name != "" {
+							return d.model.Name
+						}
+						return d.id
+					})
 					ui.Dynamic(func() {
-						providerModel(c, m, e, i, defaults.Is(i), func() {
+						providerModel(c, m, e, i, title.Get(), defaults.Is(i), func() {
 							e.def = i
 							selected.Set(i)
 						})
@@ -713,7 +747,7 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 func billingRateInput(c *ui.Context, e *providerEditor, label string) {
 	value := draft(&e.billingRate)
 	ui.Box().Key("billing-rate").Style(style.Width(style.Fill)).Children(func() {
-		ui.TextInput(value).Key("input").Label(label+" (%)").Placeholder(formatBillingRate(nil)).Invalid(func() bool { _, valid := parseBillingRate(value.Get()); return !valid }).Style(style.PaddingEnd(32), style.Width(style.Fill)).Disabled(e.probing)
+		ui.TextInput(value).Key("input").Label(label+" (%)").Placeholder(formatBillingRate(nil)).Invalid(func() bool { _, valid := parseBillingRate(value.Get()); return !valid }).Style(style.PaddingEnd(32), style.Width(style.Fill)).Disabled(e.saving)
 		ui.Row().Key("unit").Style(style.Position(style.Absolute), style.Top(0), style.Bottom(0), style.Right(12), style.Align(style.Center)).IgnoreInput(true).Children(func() {
 			ui.Text("%").Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
 		})
@@ -749,7 +783,7 @@ func providerHostSelect(c *ui.Context, hosts []settings.ProviderHost, e *provide
 	const id = "provider-hosts"
 	kit.Field(c, "hosts", label, "", func() {
 		kit.MenuButton(c, id, func(b ui.Element) {
-			kit.SelectTrigger(c, b.Label(label).Disabled(e.probing), display, func() bool { return false }, func() bool { return kit.MenuOpen(c, id) }).Style(style.Width(style.Fill))
+			kit.SelectTrigger(c, b.Label(label).Disabled(e.saving), display, func() bool { return false }, func() bool { return kit.MenuOpen(c, id) }).Style(style.Width(style.Fill))
 		}, func(menu *kit.Menu) {
 			for _, host := range hosts {
 				owner := host.Node == e.owner
@@ -770,14 +804,9 @@ func providerHostSelect(c *ui.Context, hosts []settings.ProviderHost, e *provide
 
 // providerModel is the model's title, Default, its check to make it the
 // default and its removal; open, its ID, context limit and reasoning efforts.
-func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, selected bool, selectDefault func()) {
+func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, title string, selected bool, selectDefault func()) {
 	p := theme.Of(c)
 	t := func(k string) string { return i18n.T(c, k) }
-	d := &e.models[i]
-	title := d.id
-	if title == d.model.ID && d.model.Name != "" {
-		title = d.model.Name
-	}
 	if title == "" {
 		title = t("provider_new_model")
 	}
@@ -785,13 +814,19 @@ func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, selec
 	if selected {
 		meta = t("provider_model_default")
 	}
-	settings.ListRow{Meta: meta, Expanded: &d.open, OnClick: func() { d.open = !d.open },
+	// Discovery may extend the slice. Keep disclosure local and resolve
+	// the current row on interaction instead of capturing its old address.
+	open := e.models[i].open
+	settings.ListRow{Meta: meta, Expanded: &open, OnClick: func() {
+		open = !open
+		e.models[i].open = open
+	},
 		Trailing: func() {
 			tip := t("provider_set_default")
 			if selected {
 				tip = t("provider_default")
 			}
-			b := kit.Action(c, icons.Check, tip, selected).Key("default").Disabled(e.probing)
+			b := kit.Action(c, icons.Check, tip, selected).Key("default").Disabled(func() bool { return e.saving || e.discovering.Get() })
 			if selected {
 				b.Style(style.TextColor(p.Success), style.Opacity(1))
 			}
@@ -812,8 +847,15 @@ func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, selec
 			}
 		}, RemoveLabel: t("settings_delete"),
 		Content: func() {
-			e.lookupModelCapabilities(c, m, d)
-			ui.Dynamic(func() { modelForm(c, d, e.current().API) })
+			ui.Column().Style(style.Width(style.Fill)).Disabled(e.discovering).DimDisabled(false).Children(func() {
+				ui.Dynamic(func() {
+					e.discovered.Get()
+					row := &e.models[i]
+					row.pending = e.saving
+					e.lookupModelCapabilities(c, m, row)
+					modelForm(c, row, e.current().API)
+				})
+			})
 		},
 	}.Render(c, [2]int{e.removed, i}, title)
 }
