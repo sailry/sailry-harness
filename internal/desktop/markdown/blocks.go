@@ -17,12 +17,12 @@ func (st *viewState) blocks(c *ui.Context, i int, tight bool, base spanStyle) {
 				st.streamParagraph(c, j, base, nil)
 				return
 			}
-			st.block(c, j, base, nil)
+			st.block(c, j, base)
 		})
 	})
 }
 
-func (st *viewState) block(c *ui.Context, i int, base spanStyle, items *ui.Signal[[]listItem]) {
+func (st *viewState) block(c *ui.Context, i int, base spanStyle) {
 	prev := st.cur
 	st.cur = i
 	defer func() { st.cur = prev }()
@@ -98,53 +98,111 @@ func (st *viewState) block(c *ui.Context, i int, base spanStyle, items *ui.Signa
 			box.Style(bar, s.BorderColor(color), s.PaddingStart(th.em(.85)))
 			st.blocks(c, i, false, base)
 		case parser.List:
-			box.Role(ui.RoleList)
-			depth, width := st.listMetrics(c, i)
-			gap := th.BlockSpacing
-			if b.Tight {
-				gap = th.ItemSpacing
-			}
-			box.Style(s.Gap(th.em(gap)))
-			build := func(j, n int) {
-				// The parser may have moved its block storage since mount.
-				b := st.doc.Block(i)
-				row := ui.Row().Style(s.Align(s.Start)).Role(ui.RoleListItem)
-				st.target(j, row)
-				row.Children(func() {
-					st.marker(b, j, n, depth, width)
-					ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { st.blocks(c, j, b.Tight, base) })
-				})
-			}
-			if items != nil {
-				ui.For(items, func(it listItem) int { return it.index }, func(it listItem) {
-					render := func() {
-						prev := outerView(c)
-						setBuilding(c, st)
-						defer setBuilding(c, prev)
-						build(it.index, it.number)
-					}
-					// For mounts items outside the parent block's binding. Track
-					// custom block dependencies on the retained item itself.
-					if o.Block != nil {
-						ui.Dynamic(render)
-					} else {
-						render()
-					}
-				})
-				return
-			}
-			n := b.Number
-			for j := i + 1; j < b.Next; j = st.doc.Block(j).Next {
-				build(j, n)
-				n++
-			}
+			st.list(c, i, base, box, nil)
 		case parser.Table:
 			st.table(c, i, base)
 		}
 	})
 }
 
-func (st *viewState) marker(list *parser.Block, j, n, depth int, width float32) {
+// Separate the override from the default container. A hook that falls through
+// on every append must not take the previous list or table down with it.
+func (st *viewState) streamContainer(c *ui.Context, r *blockRow) {
+	box := ui.Column().Style(s.MinWidth(0))
+	st.target(r.index, box)
+	if r.kind == parser.Table {
+		box.Style(s.Opacity(func() float32 {
+			r.frame.Get()
+			if st.fade != nil {
+				return st.fade(r.start)
+			}
+			return 1
+		}))
+	}
+	box.Children(func() {
+		standard := func() {
+			if r.kind == parser.Table {
+				st.streamTable(c, r)
+				return
+			}
+			list := ui.Column().Style(s.MinWidth(0))
+			list.Children(func() { st.list(c, r.index, spanStyle{}, list, r) })
+		}
+		if st.o.Block == nil {
+			standard()
+			return
+		}
+		fallback := ui.NewSignal(false).OwnedWrite()
+		ui.Dynamic(func() {
+			r.version.Get()
+			prev, outer := st.cur, outerView(c)
+			st.cur = r.index
+			setBuilding(c, st)
+			defer func() {
+				st.cur = prev
+				setBuilding(c, outer)
+			}()
+			fallback.Set(!st.o.Block(c, st.doc, r.index))
+		})
+		ui.Show(fallback, standard)
+	})
+}
+
+func (st *viewState) list(c *ui.Context, i int, base spanStyle, box ui.Element, retained *blockRow) {
+	b, th := st.doc.Block(i), &st.th
+	box.Role(ui.RoleList)
+	var items *ui.Signal[[]listItem]
+	var depth int
+	var width func() float32
+	if retained != nil && retained.items != nil {
+		items = retained.items
+		width = retained.listWidth.Get
+		box.Style(s.Gap(retained.listGap.Get))
+	} else {
+		d, w := st.listMetrics(c, i)
+		depth, width = d, func() float32 { return w }
+		gap := th.BlockSpacing
+		if b.Tight {
+			gap = th.ItemSpacing
+		}
+		box.Style(s.Gap(th.em(gap)))
+	}
+	build := func(j, n int) {
+		// The parser may have moved its block storage since mount.
+		b := st.doc.Block(i)
+		row := ui.Row().Style(s.Align(s.Start)).Role(ui.RoleListItem)
+		st.target(j, row)
+		row.Children(func() {
+			st.marker(b, j, n, depth, width)
+			ui.Column().Style(s.Grow(1), s.MinWidth(0)).Children(func() { st.blocks(c, j, b.Tight, base) })
+		})
+	}
+	if items != nil {
+		ui.For(items, func(it listItem) int { return it.index }, func(it listItem) {
+			render := func() {
+				prev := outerView(c)
+				setBuilding(c, st)
+				defer setBuilding(c, prev)
+				build(it.index, it.number)
+			}
+			// For mounts items outside the parent block's binding. Track
+			// custom block dependencies on the retained item itself.
+			if st.o.Block != nil {
+				ui.Dynamic(render)
+			} else {
+				render()
+			}
+		})
+		return
+	}
+	n := b.Number
+	for j := i + 1; j < b.Next; j = st.doc.Block(j).Next {
+		build(j, n)
+		n++
+	}
+}
+
+func (st *viewState) marker(list *parser.Block, j, n, depth int, width func() float32) {
 	th, item := &st.th, st.doc.Block(j)
 	box := ui.Row().Style(s.Width(width), s.NoShrink(true)).Unselectable()
 	if st.fade != nil {
@@ -174,9 +232,9 @@ func (st *viewState) marker(list *parser.Block, j, n, depth int, width float32) 
 				cb.Style(s.BorderWidth(1.5), s.BorderColor(th.Muted))
 			}
 		case list.Ordered:
-			ui.Text(itoa(n)+string(list.Marker)).Style(s.TextColor(th.Muted), s.Width(width-th.em(.4)), s.TextAlign(s.End), s.FontFeatures("tnum"))
+			ui.Text(itoa(n)+string(list.Marker)).Style(s.TextColor(th.Muted), s.Width(func() float32 { return width() - th.em(.4) }), s.TextAlign(s.End), s.FontFeatures("tnum"))
 		default:
-			ui.Text([...]string{"•", "◦", "▪"}[min(depth, 2)]).Style(s.TextColor(th.Muted), s.Width(width-th.em(.5)), s.TextAlign(s.Center))
+			ui.Text([...]string{"•", "◦", "▪"}[min(depth, 2)]).Style(s.TextColor(th.Muted), s.Width(func() float32 { return width() - th.em(.5) }), s.TextAlign(s.Center))
 		}
 	})
 }

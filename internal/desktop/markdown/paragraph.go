@@ -57,7 +57,10 @@ func (st *viewState) streamParagraph(c *ui.Context, i int, base spanStyle, versi
 // Inline objects are real children of RichText in MyGo 1. Keeping the joiners
 // and objects in their original order also keeps selection offsets exact.
 func (st *viewState) paragraph(c *ui.Context, i int, base spanStyle) ui.Element {
-	p := st.para(i, base)
+	return st.renderParagraph(c, i, st.para(i, base))
+}
+
+func (st *viewState) renderParagraph(c *ui.Context, i int, p *para) ui.Element {
 	// Data-only runs need no inline child nodes or second composition at layout.
 	// Keep the same paragraph as the selection and copy target.
 	if p.dataOnly() {

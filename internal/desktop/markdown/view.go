@@ -137,8 +137,8 @@ type Options struct {
 	// Block, when set, is asked first for each block, and builds it in
 	// its place when it returns true.
 	Block func(c *ui.Context, d *parser.Document, i int) bool
-	// DefaultLists lets the view retain individual list items when Block
-	// never overrides the list container itself.
+	// DefaultLists skips rechecking Block on each append when it never
+	// overrides the list container itself.
 	DefaultLists bool
 
 	// Reveal is how Stream shows text as it comes: DefaultReveal when nil.
@@ -527,13 +527,18 @@ func (st *viewState) prepare(c *ui.Context, src string, streaming bool) bool {
 		*o.RevealedPrefix = src[:shown]
 	}
 	st.doc.SetStreaming(streaming || revealing)
-	if !strings.HasPrefix(src[:shown], st.doc.Source()) {
+	visible, previous := src[:shown], st.doc.Source()
+	if !strings.HasPrefix(visible, previous) {
 		// Another text, not more of it: blocks where blocks were may
 		// show other text.
 		st.forget()
 		documentChanged = true
+		st.doc.Set(visible)
+	} else if len(visible) > len(previous) {
+		// Retained spans should share the parser's growing buffer instead
+		// of pinning a separate full source for each completed paragraph.
+		st.doc.Append(visible[len(previous):])
 	}
-	st.doc.Set(src[:shown])
 	if o.Anchor != "" && (documentChanged || st.anchor != o.Anchor || st.anchorVersion != o.AnchorVersion) {
 		st.scrollTo = st.anchorNamed(strings.TrimPrefix(o.Anchor, "#"))
 	}

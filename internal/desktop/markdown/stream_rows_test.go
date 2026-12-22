@@ -1,0 +1,124 @@
+package markdown
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/egoist/mygo/ui/markdown/parser"
+)
+
+func TestStreamRetainsCompositeRowsDuringReveal(t *testing.T) {
+	for _, tc := range []struct {
+		name, prefix, tail string
+	}{
+		{"table", "| Title | Value |\n| --- | ---: |\n" + strings.Repeat("| fixed | row |\n", 24) + "| last | growing", " longer |\n| added | more |\n"},
+		{"ordered list", "999975. fixed\n" + strings.Repeat("1. row\n", 23) + "1. growing", " longer\n1. added\n"},
+		{"block fallback", "- fixed\n" + strings.Repeat("- row\n", 23) + "- growing", " longer\n\n- added\n"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			prefix := tc.prefix
+			src, done := ui.NewSignal(prefix), ui.NewSignal(false)
+			var v *ViewElement
+			o := &Options{Reveal: &Reveal{Unit: ByCharacter}, RevealedPrefix: &prefix, DefaultLists: tc.name != "block fallback"}
+			o.Block = func(_ *ui.Context, _ *parser.Document, _ int) bool { return false }
+			tt := ui.NewTester(func() { v = Stream(src, done, o) }, 540, 240)
+			defer tt.Close()
+			tt.Frame()
+			container := v.st.targets[1]
+			stable := make(map[int]uint64)
+			for _, el := range v.st.elems {
+				if el.block < v.st.doc.Len()-4 {
+					stable[el.block] = el.id
+				}
+			}
+			if len(stable) < 20 || !container.Valid() {
+				t.Fatalf("missing initial content: %d text elements", len(stable))
+			}
+			check := func() {
+				t.Helper()
+				if !container.Valid() || container != v.st.targets[1] {
+					t.Fatal("tail update replaced the whole container")
+				}
+				matched := 0
+				for _, el := range v.st.elems {
+					if id, ok := stable[el.block]; ok && id == el.id {
+						matched++
+					}
+				}
+				if matched != len(stable) {
+					t.Fatalf("only %d of %d stable text elements survived", matched, len(stable))
+				}
+			}
+			before := len(tt.Remakes())
+			src.Set(tc.prefix + tc.tail)
+			tt.Frame()
+			for range 50 {
+				tt.Advance(20 * time.Millisecond)
+				check()
+				if v.Revealed().Get() {
+					break
+				}
+			}
+			if !v.Revealed().Get() || !tt.HasText("growing longer") || !tt.HasText("added") {
+				t.Fatalf("missing appended content: %q", tt.Texts())
+			}
+			done.Set(true)
+			tt.Frame()
+			check()
+			for _, remake := range tt.Remakes()[before:] {
+				if remake.Remade() && remake.Made >= len(stable) {
+					t.Fatalf("tail update rebuilt a container: %+v", remake)
+				}
+			}
+		})
+	}
+}
+
+func TestStreamTableInvalidation(t *testing.T) {
+	const start = "| Name | Value |\n| --- | --- |\n| [late][ref] | value |\n| kept | |\n\n"
+	src, custom := ui.NewSignal(start), ui.NewSignal(false)
+	var v *ViewElement
+	var opened string
+	o := &Options{Reveal: &Reveal{Unit: AtOnce, Fade: -1}, OnLink: func(dest string) { opened = dest }}
+	o.Block = func(_ *ui.Context, d *parser.Document, i int) bool {
+		if d.Block(i).Kind == parser.Table && custom.Get() {
+			ui.Text("Custom table")
+			return true
+		}
+		return false
+	}
+	tt := ui.NewTester(func() { v = Stream(src, false, o) }, 500, 240)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("[late][ref]") {
+		t.Fatalf("missing initial reference: %q", tt.Texts())
+	}
+	src.Set(start + "[ref]: https://example.org\n")
+	tt.Frame()
+	link, ok := tt.AccessByRole(ui.RoleLink, "late")
+	if !ok {
+		t.Fatalf("missing late reference: %q", tt.Texts())
+	}
+	tt.ClickAt(link.Bounds.Center())
+	if opened != "https://example.org" {
+		t.Fatalf("link target = %q", opened)
+	}
+	custom.Set(true)
+	tt.Frame()
+	if !tt.HasText("Custom table") || tt.HasText("kept") {
+		t.Fatalf("stale default table: %q", tt.Texts())
+	}
+	custom.Set(false)
+	tt.Frame()
+	if tt.HasText("Custom table") || !tt.HasText("kept") {
+		t.Fatalf("stale override: %q", tt.Texts())
+	}
+	old := v.st.targets[1]
+	src.Set("| Replacement |\n| --- |\n| fresh |\n")
+	tt.Frame()
+	if old.Valid() || tt.HasText("kept") || !tt.HasText("fresh") || v.st.tables[0] == nil || len(v.st.tables[0].widths) != 1 {
+		t.Fatalf("replacement retained previous rows or widths: %q", tt.Texts())
+	}
+}

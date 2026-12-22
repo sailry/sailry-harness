@@ -102,6 +102,10 @@ func Stream[V ui.StringValue, D ui.BoolValue](src V, done D, o *Options) *ViewEl
 					st.streamParagraph(c, r.index, spanStyle{}, r.version)
 					return
 				}
+				if r.kind == parser.Table || r.kind == parser.List {
+					st.streamContainer(c, r)
+					return
+				}
 				ui.Dynamic(func() {
 					r.version.Get()
 					prev := outerView(c)
@@ -110,7 +114,7 @@ func Stream[V ui.StringValue, D ui.BoolValue](src V, done D, o *Options) *ViewEl
 					if r.kind == parser.FootnoteDefinition {
 						st.footnote(c, r.index, r.firstNote)
 					} else {
-						st.block(c, r.index, spanStyle{}, r.items)
+						st.block(c, r.index, spanStyle{})
 					}
 				})
 			})
@@ -206,8 +210,11 @@ type blockRow struct {
 	open, fading    bool
 	revisions       []uint32
 	items           *ui.Signal[[]listItem]
-	listWidth       float32
+	listWidth       *ui.Signal[float32]
+	listGap         *ui.Signal[float32]
 	tight           bool
+	align           []parser.Align
+	frame           *ui.Signal[int] // table measurements also follow opacity-only frames
 }
 
 // An appended list shares one parser block, but only its changing items need
@@ -220,11 +227,19 @@ type listItem struct {
 
 func (st *viewState) syncList(c *ui.Context, r *blockRow, b *parser.Block) bool {
 	_, width := st.listMetrics(c, r.index)
-	reset := r.items == nil || r.listWidth != width || r.tight != b.Tight || r.generation != st.generation
+	gap := st.th.BlockSpacing
+	if b.Tight {
+		gap = st.th.ItemSpacing
+	}
+	reset := r.items == nil
 	if reset {
 		r.items = ui.NewSignalFunc([]listItem(nil), slices.Equal)
+		r.listWidth = ui.NewSignal(width)
+		r.listGap = ui.NewSignal(st.th.em(gap))
+	} else {
+		r.listWidth.Set(width)
+		r.listGap.Set(st.th.em(gap))
 	}
-	r.listWidth, r.tight = width, b.Tight
 	old := r.items.Peek()
 	items := make([]listItem, 0, len(old))
 	for j := r.index + 1; j < b.Next; j = st.doc.Block(j).Next {
@@ -235,7 +250,9 @@ func (st *viewState) syncList(c *ui.Context, r *blockRow, b *parser.Block) bool 
 		row.fading = st.fade != nil && st.fade(max(item.Start, item.End-1)) < 1
 		if k < len(old) {
 			row.revision = old[k].revision
-			if row.fading && old[k].fading {
+			// Only multi-block items have internal gaps affected by tightness.
+			spacingChanged := r.tight != b.Tight && j+1 < item.Next && st.doc.Block(j+1).Next < item.Next
+			if row.fading && old[k].fading || spacingChanged {
 				row.revision++
 			}
 		}
@@ -248,6 +265,7 @@ func (st *viewState) syncList(c *ui.Context, r *blockRow, b *parser.Block) bool 
 		}
 		items = append(items, row)
 	}
+	r.tight = b.Tight
 	r.items.Set(items)
 	return reset
 }
@@ -263,13 +281,23 @@ func (st *viewState) syncRows(c *ui.Context) {
 		if len(rows) < len(old) {
 			r = old[len(rows)]
 		}
-		// A retained paragraph must not carry its selection to a replacement document.
+		// Retained elements cannot carry their selection into a replacement
+		// document, or a table's bindings into a different column layout.
 		if r == nil || r.index != i || r.start != b.Start || r.kind != b.Kind || r.top != top || r.firstNote != firstNote ||
-			b.Kind == parser.Paragraph && r.generation != st.generation {
+			(b.Kind == parser.Paragraph || b.Kind == parser.Table || b.Kind == parser.List) && r.generation != st.generation ||
+			b.Kind == parser.Table && !slices.Equal(r.align, b.Align) {
 			r = &blockRow{index: i, start: b.Start, kind: b.Kind, top: top, firstNote: firstNote, version: ui.NewSignal(0)}
+			if b.Kind == parser.Table {
+				r.align, r.frame = slices.Clone(b.Align), ui.NewSignal(0)
+			}
 		}
 		fading := st.fade != nil && st.fade(max(b.Start, b.End-1)) < 1
-		changed := r.generation != st.generation || r.end != b.End || r.open != b.Open || r.fading || fading || len(r.revisions) != b.Next-i
+		changed := r.generation != st.generation || r.end != b.End || r.open != b.Open || len(r.revisions) != b.Next-i
+		fadeFrame := r.fading || fading
+		container := b.Kind == parser.Table || b.Kind == parser.List
+		if !container && fadeFrame {
+			changed = true
+		}
 		retain := b.Kind == parser.List && (st.o.Block == nil || st.o.DefaultLists)
 		for j := i; j < b.Next; j++ {
 			sub := d.Block(j)
@@ -286,11 +314,11 @@ func (st *viewState) syncRows(c *ui.Context) {
 				d.Inlines(j)
 			}
 		}
-		if retain {
-			changed = st.syncList(c, r, b)
-		} else if r.items != nil {
-			r.items = nil
-			changed = true
+		if b.Kind == parser.List {
+			reset := st.syncList(c, r, b)
+			if retain {
+				changed = reset
+			}
 		}
 		r.generation, r.end, r.open, r.fading = st.generation, b.End, b.Open, fading
 		for j := i; j < b.Next; j++ {
@@ -298,7 +326,7 @@ func (st *viewState) syncRows(c *ui.Context) {
 			if j-i >= len(r.revisions) {
 				r.revisions = append(r.revisions, 0)
 			}
-			if !retain && (r.revisions[j-i] != sub.Revision() || sub.Healed()) {
+			if !retain && (r.revisions[j-i] != sub.Revision() || !container && sub.Healed()) {
 				changed = true
 			}
 			r.revisions[j-i] = sub.Revision()
@@ -306,6 +334,9 @@ func (st *viewState) syncRows(c *ui.Context) {
 		r.revisions = r.revisions[:b.Next-i]
 		if changed {
 			r.version.Set(r.version.Peek() + 1)
+		}
+		if r.frame != nil && (changed || fadeFrame) {
+			r.frame.Set(r.frame.Peek() + 1)
 		}
 		rows = append(rows, r)
 	}

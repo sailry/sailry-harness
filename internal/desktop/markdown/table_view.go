@@ -1,61 +1,81 @@
 package markdown
 
 import (
+	"slices"
+
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
+// Keep the scroll frame and the rows outside the binding that measures them.
+func (st *viewState) streamTable(c *ui.Context, r *blockRow) {
+	rows := ui.NewSignalFunc([]tableRow(nil), slices.Equal).OwnedWrite()
+	widths := ui.NewSignalFunc([]float32(nil), slices.Equal).OwnedWrite()
+	ui.Effect(func() {
+		r.frame.Get()
+		items, w := st.tableRows(c, r.index, spanStyle{})
+		widths.Set(w)
+		rows.Set(items)
+	})
+	st.tableGrid(c, r.align, widths.Get, rows)
+}
+
 func (st *viewState) table(c *ui.Context, i int, base spanStyle) {
-	d, th := st.doc, &st.th
-	b := d.Block(i)
-	_, widths := st.tableWidths(c, i, base)
+	items, widths := st.tableRows(c, i, base)
+	st.tableGrid(c, st.doc.Block(i).Align, func() []float32 { return widths }, ui.NewSignalFunc(items, slices.Equal))
+}
+
+func (st *viewState) tableGrid(c *ui.Context, align []parser.Align, widths func() []float32, rows *ui.Signal[[]tableRow]) {
+	th := &st.th
 	frame := ui.Column().Style(s.MinWidth(0), s.BorderWidth(1), s.BorderColor(th.TableBorder), s.Radius(th.TableRadius), s.Overflow(s.Clip))
 	size := frame.Size()
-	display := ui.NewMemoFunc(func() []float32 { return displayColumns(widths, size.Get().Width-2) }, nil)
+	display := ui.NewMemoFunc(func() []float32 { return displayColumns(widths(), size.Get().Width-2) }, slices.Equal)
 	frame.Children(func() {
 		ui.Column().Style(s.MinWidth(0), s.Overflow(s.ScrollX), s.Align(s.Start)).Children(func() {
 			ui.Column().Style(s.NoShrink(true)).Role(ui.RoleTable).Children(func() {
-				n := 0
-				for r := i + 1; r < b.Next; r = d.Block(r).Next {
-					row := d.Block(r)
-					line := ui.Row().Role(ui.RoleRow).Style(s.Align(s.Stretch))
+				ui.For(rows, func(row tableRow) int { return row.index }, func(row tableRow) {
+					line := ui.Row().Role(ui.RoleRow).Style(s.Align(s.Stretch), s.Opacity(row.opacity))
 					role := ui.RoleCell
-					cellBase := base
-					if row.Header {
+					if row.header {
 						role = ui.RoleColumnHeader
-						cellBase.weight = th.StrongWeight
 						line.Style(s.Background(th.TableHeader))
-					} else if n%2 == 1 && th.TableStripe.A > 0 {
+					} else if row.number%2 == 1 && th.TableStripe.A > 0 {
 						line.Style(s.Background(th.TableStripe))
 					}
-					if n > 0 {
+					if row.number > 0 {
 						line.Style(s.BorderWidth(1, 0, 0, 0), s.BorderColor(th.TableBorder))
 					}
-					n++
-					if st.fade != nil && b.Open {
-						line.Style(s.Opacity(st.fade(row.Start)))
-					}
 					line.Children(func() {
-						col := 0
-						for j := r + 1; j < row.Next && col < len(widths); j = d.Block(j).Next {
-							k := col
-							col++
+						for k, a := range align {
+							j := row.index + 1 + k
+							if j >= row.next {
+								break
+							}
 							cell := ui.Column().Role(role).Style(s.Width(func() float32 { return display.Get()[k] }), s.NoShrink(true), s.Padding(th.em(th.TableCellPadding[1]), th.em(th.TableCellPadding[0])))
 							if k > 0 {
 								cell.Style(s.BorderWidth(0, 0, 0, 1), s.BorderColor(th.TableBorder))
 							}
-							align := s.Start
-							switch b.Align[k] {
+							justify := s.Start
+							switch a {
 							case parser.AlignCenter:
-								align = s.Center
+								justify = s.Center
 							case parser.AlignRight:
-								align = s.End
+								justify = s.End
 							}
-							cell.Children(func() { st.paragraph(c, j, cellBase).Style(s.TextAlign(align)) })
+							// Use exactly the runs measured for this row, including a
+							// healed or fading cell which para would otherwise rebuild.
+							cell.Children(func() {
+								render := func() { st.renderParagraph(c, j, &st.paras[j].p).Style(s.TextAlign(justify)) }
+								if st.o.LinkInteractive != nil && !st.paras[j].p.dataOnly() {
+									ui.Dynamic(render)
+								} else {
+									render()
+								}
+							})
 						}
 					})
-				}
+				})
 			})
 		})
 	})

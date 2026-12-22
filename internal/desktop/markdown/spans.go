@@ -63,8 +63,8 @@ type para struct {
 	resolved  []string
 	resolvers uint8
 	// width is the width of its text on one line, once measured.
-	width    float32
-	measured bool
+	width       float32
+	measurement uint64 // serial of the last table measurement, zero when invalid
 }
 
 // spanStyle is the style inlines set as the builder descends.
