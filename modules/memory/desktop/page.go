@@ -172,20 +172,11 @@ func render(c *ui.Context, s *settings.State) {
 		})
 		ui.Dynamic(func() { config(); renderConfiguration(c, s, m) })
 		renderToolbar(c, s, st, m)
-		type catalogState struct{ loaded, loading, connected, failed, saving bool }
+		type catalogState struct{ loaded, empty, retry bool }
 		catalog := settings.ObserveValue(s.Model, func() catalogState {
-			return catalogState{m.Loaded, m.Loading, m.Connected, m.Error != "", st.editorSaving || st.deleteSaving}
+			return catalogState{m.Loaded, m.Loaded && len(m.Entries) == 0, !m.Loaded && !m.Loading && m.Error != ""}
 		})
-		entries := settings.ObserveRows(s.Model, func() []settings.MemoryEntryItem { return m.Entries })
-		projects := settings.ObserveRows(s.Model, func() []settings.MemoryProjectOption { return m.Projects })
-		bots := settings.ObserveRows(s.Model, func() []settings.MemoryBotOption { return m.Bots })
-		ui.Dynamic(func() {
-			catalog()
-			entries()
-			projects()
-			bots()
-			renderCatalog(c, s, st, m)
-		})
+		ui.Dynamic(func() { catalog(); renderCatalog(c, s, st, m) })
 		// Unrelated catalog updates must not replace an active text editor.
 		type editorKey struct {
 			generation                                                uint64
@@ -376,51 +367,31 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 				m.Query = query.Peek()
 				refresh()
 			}).Placeholder(t("memory_search")).Key("memory-search").Label(t("memory_search")).Style(style.Grow(1), style.Shrink(1), style.MinWidth(120))
-			type filters struct {
-				scope, bot                 string
-				projectVisible, botVisible bool
+			type filter struct {
+				value   string
+				visible bool
 			}
-			current := settings.ObserveValue(s.Model, func() filters {
-				return filters{m.Scope, m.Bot, IsScopeRegistered("project"), IsScopeRegistered("bot")}
+			scope := settings.ObserveValue(s.Model, func() filter {
+				return filter{m.Scope, IsScopeRegistered("project")}
 			})
-			projects := settings.ObserveRows(s.Model, func() []settings.MemoryProjectOption { return m.Projects })
+			ui.Dynamic(func() {
+				if f := scope(); f.visible {
+					renderScopeFilter(c, s, m, f.value, refresh)
+				}
+			})
+			current := settings.ObserveValue(s.Model, func() filter {
+				return filter{m.Bot, IsScopeRegistered("bot")}
+			})
 			bots := settings.ObserveRows(s.Model, func() []settings.MemoryBotOption { return m.Bots })
 			// Deleted owners still appear in this filter. Title edits do not
 			// change the list of owners.
 			owners := settings.ObserveRowsBy(s.Model, func() []settings.MemoryEntryItem { return m.Entries }, func(e settings.MemoryEntryItem) string { return e.Bot })
 			ui.Dynamic(func() {
 				f := current()
-				if f.projectVisible {
-					projects()
-					scopeOpts := make([]kit.SelectOption, 0, len(m.Projects)+2)
-					scopeOpts = append(scopeOpts,
-						kit.SelectOption{Value: "all", Label: t("memory_all")},
-						kit.SelectOption{Value: "global", Label: t("memory_global")},
-					)
-					for _, project := range m.Projects {
-						scopeOpts = append(scopeOpts, kit.SelectOption{Value: project.ID, Label: project.Name})
-					}
-					scope := m.Scope
-					choice := ui.NewSignal(scope)
-					el := kit.SelectField(c, "memory-scope", choice, kit.SelectProps{
-						Label:       t("memory_scope"),
-						Placeholder: t("memory_all"),
-						Options:     scopeOpts,
-					})
-					el.Style(style.Width(180), style.Shrink(0))
-					ui.Watch(choice.Get, func(value, _ string) {
-						if value == scope {
-							return
-						}
-						scope = value
-						m.Scope = scope
-						refresh()
-					})
-				}
-				if f.botVisible {
+				if f.visible {
 					bots()
 					owners()
-					bot := m.Bot
+					bot := f.value
 					choice := ui.NewSignal(bot)
 					botField := kit.SelectField(c, "memory-bot-filter", choice, kit.SelectProps{
 						Label: t("memory_bot"), Options: botOptions(c, m, bot, "memory_all_bots"),
@@ -438,6 +409,53 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 			})
 		})
 	})
+}
+
+// The project list may arrive after the menu has opened. Keep the trigger
+// and the two fixed choices mounted while only the project rows change.
+func renderScopeFilter(c *ui.Context, s *settings.State, m *settings.MemorySettingsState, scope string, refresh func()) {
+	const id = "memory-scope"
+	all, global := i18n.T(c, "memory_all"), i18n.T(c, "memory_global")
+	projects := settings.ObserveRows(s.Model, func() []settings.MemoryProjectOption { return m.Projects })
+	choice := ui.NewSignal(scope)
+	shown := func() string {
+		value := choice.Get()
+		switch value {
+		case "global":
+			return global
+		case "all":
+			return all
+		}
+		for _, project := range projects() {
+			if project.ID == value {
+				return project.Name
+			}
+		}
+		return ""
+	}
+	option := func(menu *kit.Menu, value, label string) {
+		if menu.Item(label).Checked(value == choice.Peek()).Chosen() && value != choice.Peek() {
+			choice.Set(value)
+			m.Scope = value
+			refresh()
+		}
+	}
+	kit.MenuButton(c, id, func(b ui.Element) {
+		kit.SelectTrigger(c, b.Label(i18n.T(c, "memory_scope")), func() string {
+			if label := shown(); label != "" {
+				return label
+			}
+			return all
+		}, func() bool { return shown() == "" }, func() bool { return kit.MenuOpen(c, id) })
+	}, func(menu *kit.Menu) {
+		option(menu, "all", all)
+		option(menu, "global", global)
+		menu.DynamicTail(func(items *kit.Menu) {
+			for _, project := range projects() {
+				option(items, project.ID, project.Name)
+			}
+		})
+	}, kit.MenuOptions{MaxHeight: 320, Match: true}).Style(style.Width(180), style.Shrink(0))
 }
 
 func botOptions(c *ui.Context, m *settings.MemorySettingsState, selected, emptyKey string) []kit.SelectOption {
@@ -463,39 +481,19 @@ func botOptions(c *ui.Context, m *settings.MemorySettingsState, selected, emptyK
 	return options
 }
 
-func showMemoryBot(c *ui.Context, m *settings.MemorySettingsState, id string) {
-	if i := slices.IndexFunc(m.Bots, func(bot settings.MemoryBotOption) bool { return bot.ID == id }); i >= 0 {
-		bot := m.Bots[i]
-		kit.RoleAvatar(c, bot.ID, bot.Avatar, 18)
-		kit.Tag(c, bot.Name)
-	} else {
-		kit.Tag(c, i18n.T(c, "memory_deleted_bot"))
-	}
-}
-
 func renderCatalog(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState) {
 	t := func(key string) string { return i18n.T(c, key) }
 	p := theme.Of(c)
-	busy := !m.Connected || m.Loading || st.editorSaving || st.deleteSaving
-
-	projectLabel := func(id string) string {
-		if id == "" {
-			return t("memory_global")
-		}
-		for _, proj := range m.Projects {
-			if proj.ID == id {
-				return proj.Name
-			}
-		}
-		return t("memory_project_unavailable")
-	}
-
+	busy := settings.ObserveValue(s.Model, func() bool { return !m.Connected || m.Loading || st.editorSaving || st.deleteSaving })
+	entries := settings.ObserveRows(s.Model, func() []settings.MemoryEntryItem { return m.Entries })
+	projects := settings.ObserveRows(s.Model, func() []settings.MemoryProjectOption { return m.Projects })
+	bots := settings.ObserveRows(s.Model, func() []settings.MemoryBotOption { return m.Bots })
 	kit.Group(c, "memory_catalog", "", "", nil, func() {
 		kit.Card(c, func() {
 			if !m.Loaded {
 				if m.Error != "" && !m.Loading {
 					ui.Row().Style(style.Padding(16, 0)).Children(func() {
-						kit.Secondary(c, t("memory_retry")).Key("retry").Disabled(!m.Connected).OnClick(func() {
+						kit.Secondary(c, t("memory_retry")).Key("retry").Disabled(busy).OnClick(func() {
 							if act := s.MemoryActions; act != nil && act.Refresh != nil {
 								act.Refresh()
 							}
@@ -510,49 +508,74 @@ func renderCatalog(c *ui.Context, s *settings.State, st *pageState, m *settings.
 				kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: t("memory_empty")})
 				return
 			}
-			for _, entry := range m.Entries {
-				entry := entry
-				kit.Entry(c, entry.ID, func() {
-					ui.Column().Style(style.MinWidth(0), style.Gap(kit.TitleGap)).Children(func() {
-						ui.Text(entry.Title).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.SurfaceForeground))
-						if entry.NeedsReview {
-							reviewKey := "memory_needs_review"
-							if entry.DuplicateOf != "" {
-								reviewKey = "memory_possible_duplicate"
-							}
-							ui.Text(t(reviewKey)).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
+			ui.For(entries, func(entry settings.MemoryEntryItem) string { return entry.ID }, func(entry settings.MemoryEntryItem) {
+				project := ui.NewMemo(func() string {
+					if entry.Project == "" {
+						return t("memory_global")
+					}
+					for _, p := range projects() {
+						if p.ID == entry.Project {
+							return p.Name
 						}
-						ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
-							ui.Text(kindLabel(c, entry.Kind)).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
-							if entry.Project != "" || entry.Bot == "" {
-								kit.Tag(c, projectLabel(entry.Project))
+					}
+					return t("memory_project_unavailable")
+				})
+				owner := ui.NewMemo(func() settings.MemoryBotOption {
+					for _, b := range bots() {
+						if b.ID == entry.Bot {
+							return b
+						}
+					}
+					return settings.MemoryBotOption{}
+				})
+				ui.Dynamic(func() {
+					kit.Entry(c, entry.ID, func() {
+						ui.Column().Style(style.MinWidth(0), style.Gap(kit.TitleGap)).Children(func() {
+							ui.Text(entry.Title).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.SurfaceForeground))
+							if entry.NeedsReview {
+								reviewKey := "memory_needs_review"
+								if entry.DuplicateOf != "" {
+									reviewKey = "memory_possible_duplicate"
+								}
+								ui.Text(t(reviewKey)).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 							}
-							if entry.Bot != "" {
-								showMemoryBot(c, m, entry.Bot)
+							ui.Row().Style(style.Align(style.Center), style.Gap(8)).Children(func() {
+								ui.Text(kindLabel(c, entry.Kind)).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
+								if entry.Project != "" || entry.Bot == "" {
+									kit.Tag(c, project.Get())
+								}
+								if entry.Bot != "" {
+									if bot := owner.Get(); bot.ID != "" {
+										kit.RoleAvatar(c, bot.ID, bot.Avatar, 18)
+										kit.Tag(c, bot.Name)
+									} else {
+										kit.Tag(c, t("memory_deleted_bot"))
+									}
+								}
+							})
+						})
+					}, nil, func() {
+						kit.Action(c, icons.Pencil, t("settings_edit"), false).Disabled(busy).Style(style.When(busy, style.Opacity(0.5))).Key("edit").OnClick(func() {
+							act := s.MemoryActions
+							if act != nil && act.ForgetPending != nil {
+								act.ForgetPending()
 							}
+							openMemoryEditor(st, entry, s.Live, act, s.Refresh)
+							s.Refresh()
+						})
+						kit.Action(c, icons.Trash, t("settings_delete"), false).Disabled(busy).Style(style.When(busy, style.Opacity(0.5))).Key("delete").OnClick(func() {
+							act := s.MemoryActions
+							if act != nil && act.ForgetPending != nil {
+								act.ForgetPending()
+							}
+							st.CloseDialogs()
+							st.deleteOpen = true
+							st.deleteTarget = entry
+							s.Refresh()
 						})
 					})
-				}, nil, func() {
-					kit.Action(c, icons.Pencil, t("settings_edit"), busy).Key("edit").OnClick(func() {
-						act := s.MemoryActions
-						if act != nil && act.ForgetPending != nil {
-							act.ForgetPending()
-						}
-						openMemoryEditor(st, entry, s.Live, act, s.Refresh)
-						s.Refresh()
-					})
-					kit.Action(c, icons.Trash, t("settings_delete"), busy).Key("delete").OnClick(func() {
-						act := s.MemoryActions
-						if act != nil && act.ForgetPending != nil {
-							act.ForgetPending()
-						}
-						st.CloseDialogs()
-						st.deleteOpen = true
-						st.deleteTarget = entry
-						s.Refresh()
-					})
 				})
-			}
+			})
 		})
 	})
 }
