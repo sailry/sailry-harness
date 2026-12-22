@@ -15,7 +15,7 @@ import (
 )
 
 type selectionFeed struct {
-	resourceFeed
+	publishedFeed
 	started string
 }
 
@@ -34,15 +34,21 @@ func TestSelectionPillDuringOutput(t *testing.T) {
 			const id = "table-output"
 			s := New()
 			a := &selectionFeed{}
-			a.generation = 1
+			a.generation, a.revision = 1, 1
 			sess := &Session{}
-			const table = "| Item | Description |\n| --- | --- |\n| Setting | Islands |\n| Controls | Move and attack |\n| World | Multiple regions |\n| Character | Equipment |\n"
+			const table = "| Item | Description |\n| --- | --- |\n| Setting | Islands |\n| Controls | Move and attack |\n| World | Multiple regions"
 			start := strings.Repeat("Earlier paragraph\n\n", 18)
 			end := "\nMore detail"
 			if !test.follow {
 				start, end = "", "\n"+start+end
 			}
-			turns := []Turn{{ID: "reply", User: "Show the plan", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: start + table + end}}}}}
+			source := start + table + " |\n| Character | Equipment |\n" + end
+			openTable := test.action == "message_copy"
+			if openTable {
+				// The last selected cell itself is still being written.
+				source = start + table
+			}
+			turns := []Turn{{ID: "reply", User: "Show the plan", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: source}}}}}
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
@@ -85,10 +91,14 @@ func TestSelectionPillDuringOutput(t *testing.T) {
 			initial := tt.Image()
 			update := func() {
 				a.generation++
-				turns[0].Reply.Blocks[0].Text += "\n\nNew paragraph"
+				appendix := "\n\nNew paragraph"
+				if openTable {
+					appendix = " more |\n| Added | Next"
+				}
+				turns[0].Reply.Blocks[0].Text += appendix
 				s.UpdateSession(id, turns, sess, a)
 			}
-			maxY := ui.Untrack(l.scroll.MaxY)
+			y, maxY := ui.Untrack(l.scroll.Y), ui.Untrack(l.scroll.MaxY)
 			before := len(tt.Remakes())
 			var flashes int
 			for range 5 {
@@ -107,6 +117,13 @@ func TestSelectionPillDuringOutput(t *testing.T) {
 						}
 					}
 				}
+			}
+			tt.Advance(400 * time.Millisecond)
+			if got := find("message_quote"); got != q {
+				t.Fatalf("button moved after reveal from %v to %v", q, got)
+			}
+			if got := ui.Untrack(l.scroll.Y); got != y {
+				t.Fatalf("selected lines scrolled from %v to %v", y, got)
 			}
 			if ui.Untrack(l.scroll.MaxY) <= maxY {
 				t.Fatal("selected conversation stopped growing")
@@ -134,15 +151,16 @@ func TestSelectionPillDuringOutput(t *testing.T) {
 			tt.Frame()
 			tt.Release(at)
 			tt.Frame()
-			got := a.quote
+			const selected = "Move and attack\nWorld\nMultiple regions"
+			got, want := a.quote, Quote(selected)
 			switch test.action {
 			case "chat_new":
 				got = a.started
 			case "message_copy":
-				got = tt.Clipboard()
+				got, want = tt.Clipboard(), selected
 			}
-			if !strings.Contains(got, "attack") || !strings.Contains(got, "World") || !strings.Contains(got, "Multiple regions") || strings.Contains(got, "Character") {
-				t.Fatalf("selection action received %q", got)
+			if got != want {
+				t.Fatalf("selection action received %q, want %q", got, want)
 			}
 			if _, open := tt.AccessByRole(ui.RoleButton, i18n.In("zh-CN", "message_quote")); open {
 				t.Fatal("action did not dismiss selection")

@@ -32,6 +32,9 @@ func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, 
 	}
 	binding.list, binding.turn = s.lists[listKey], turn
 	bindReplyOptions(&binding.options, &s.md)
+	if binding.list != nil {
+		binding.options.BeforeAppend = binding.list.holdSelection
+	}
 	if len(preview) != 0 && preview[0] != nil {
 		binding.options.RevealedPrefix = &preview[0].revealed
 	}

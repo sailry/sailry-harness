@@ -214,6 +214,14 @@ type selectionAt struct {
 	placed         bool
 }
 
+// HoldPlace lasts one layout. Output can change the list height both on
+// delivery and later, when the next line becomes visible during reveal.
+func (l *transcriptList) holdSelection() {
+	if l.selection != nil && !l.selection.hidden && ui.Untrack(l.layout.AtEnd) {
+		l.layout.list.HoldPlace()
+	}
+}
+
 // selectionGap is between the pill and the selection, the reference's.
 const selectionGap = 8
 

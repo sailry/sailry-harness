@@ -146,6 +146,9 @@ type Options struct {
 	// RevealedPrefix is owned by a keyed row. A replacement view resumes
 	// where its predecessor stopped, without replaying already visible text.
 	RevealedPrefix *string
+	// BeforeAppend runs before an existing view extends its visible source,
+	// including delayed reveals. Opacity-only frames do not call it.
+	BeforeAppend func()
 	// ShareSelection leaves the selection to a Selectable container around
 	// the view, as one across a chat's messages, rather than giving the
 	// view one of its own. Within another view, as a block Block builds,
@@ -535,6 +538,9 @@ func (st *viewState) prepare(c *ui.Context, src string, streaming bool) bool {
 		documentChanged = true
 		st.doc.Set(visible)
 	} else if len(visible) > len(previous) {
+		if !documentChanged && o.BeforeAppend != nil {
+			o.BeforeAppend()
+		}
 		// Retained spans should share the parser's growing buffer instead
 		// of pinning a separate full source for each completed paragraph.
 		st.doc.Append(visible[len(previous):])

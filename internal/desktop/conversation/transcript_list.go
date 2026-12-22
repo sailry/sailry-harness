@@ -192,12 +192,8 @@ func (m *sessionMount) appendText() bool {
 }
 
 func (m *sessionMount) notify() {
-	// Keep selected lines under the pointer as the tail grows. HoldPlace
-	// applies only to this layout. A user scroll or an explicit jump still wins.
-	if l := m.state.lists[m.slot]; l != nil && l.mount == m && l.selection != nil && !l.selection.hidden {
-		if ui.Untrack(l.layout.AtEnd) {
-			l.layout.list.HoldPlace()
-		}
+	if l := m.state.lists[m.slot]; l != nil && l.mount == m {
+		l.holdSelection()
 	}
 	if !m.appendText() {
 		m.stream = nil
