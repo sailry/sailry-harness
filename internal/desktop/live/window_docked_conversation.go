@@ -977,8 +977,11 @@ func (r *Runtime) projectDockedHistory(ctx context.Context, c *ui.Context, id pr
 		if p != nil {
 			cv.Turns, cv.Session = p.view.Turns, p.view.Session
 			messages.SetReferences(cv.ID, p.references)
-			r.bindTranscriptPage(id, p)
-			r.projectConversationAssets(cv, state, p.attachments)
+			saved.preview = p.preview
+			if !p.preview {
+				r.bindTranscriptPage(id, p)
+				r.projectConversationAssets(cv, state, p.attachments)
+			}
 			markDockedHistoryReadOnly(cv.Turns)
 			if cv.Session.Diagnostic != nil {
 				cv.Session.Diagnostic.Title = i18n.T(c, cv.Session.Diagnostic.Title)

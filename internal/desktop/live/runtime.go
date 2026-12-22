@@ -237,6 +237,7 @@ func (r *Runtime) snapshot() protocol.Snapshot {
 type sessionSnapshotIndex struct {
 	mu       sync.Mutex
 	sessions map[protocol.SessionID]int
+	speakers dockedCatalog
 }
 
 // snapshotAt also returns the Client revision the read-only snapshot belongs

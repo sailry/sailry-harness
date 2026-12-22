@@ -1,6 +1,7 @@
 package live
 
 import (
+	"slices"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -23,6 +24,20 @@ func (x *conversationActions) DockedResourceRevision() (uint64, string) {
 	if feed == nil || feed.bound == nil {
 		return 0, ""
 	}
+	return x.dockedScope(x.feedResources(feed))
+}
+
+// The opening page has no live feed. Retain its identity only inside
+// the same panel, until the actual snapshot arrives.
+func (x *conversationActions) DockedPreviewRevision() (uint64, string) {
+	p := x.r.conversationPresentations[x.cv]
+	if !p.preview || p.offline || p.overlay != nil {
+		return 0, ""
+	}
+	return x.dockedScope(x.previewRevision())
+}
+
+func (x *conversationActions) dockedScope(revision uint64) (uint64, string) {
 	var scope string
 	if source := x.resourceSource; source != nil {
 		if source.retired || source.owner != x.r || source.session != x.cv.ID {
@@ -35,7 +50,7 @@ func (x *conversationActions) DockedResourceRevision() (uint64, string) {
 			scope = "unadmitted"
 		}
 	}
-	return feed.resourceRevision, scope
+	return revision, scope
 }
 
 // History owns a separate read-only projection. Forward only the transcript
@@ -46,7 +61,11 @@ func (a *dockedHistoryActions) DockedTextGeneration() (uint64, uint64) {
 	if p.preview || p.offline || p.overlay != nil {
 		return 0, 0
 	}
-	return p.generation, x.r.controller.Revision()
+	return p.generation, x.r.dockedCatalogRevision()
+}
+
+func (a *dockedHistoryActions) DockedPreviewRevision() (uint64, string) {
+	return a.live.DockedPreviewRevision()
 }
 
 func (a *dockedHistoryActions) DockedResourceRevision() (uint64, string) {
@@ -55,4 +74,67 @@ func (a *dockedHistoryActions) DockedResourceRevision() (uint64, string) {
 
 func (a *dockedHistoryActions) TranscriptClock(row int) (time.Time, time.Time) {
 	return a.live.TranscriptClock(row)
+}
+
+type dockedRole struct {
+	id           protocol.RoleID
+	name, avatar string
+}
+
+type dockedTeam struct {
+	id      protocol.TeamID
+	name    string
+	members []protocol.RoleID
+}
+
+// Share the speaker lookup across all mounted rows on the UI thread.
+// A read marker in another session must not change the speaker revision.
+type dockedCatalog struct {
+	inventory, revision uint64
+	roles               []dockedRole
+	teams               []dockedTeam
+}
+
+func (d *dockedCatalog) matches(snapshot protocol.Snapshot) bool {
+	if len(d.roles) != len(snapshot.Roles) || len(d.teams) != len(snapshot.Teams) {
+		return false
+	}
+	for i, role := range snapshot.Roles {
+		if d.roles[i] != (dockedRole{role.ID, role.Name, roleAvatar(role.Appearance)}) {
+			return false
+		}
+	}
+	for i, team := range snapshot.Teams {
+		old := d.teams[i]
+		if old.id != team.ID || old.name != team.Name || !slices.Equal(old.members, team.Members) {
+			return false
+		}
+	}
+	return true
+}
+
+func (r *Runtime) dockedCatalogRevision() uint64 {
+	index := &r.snapshotIndex
+	revision := r.controller.Revision()
+	index.mu.Lock()
+	defer index.mu.Unlock()
+	d := &index.speakers
+	if d.revision != 0 && d.inventory == revision {
+		return d.revision
+	}
+	r.refreshSnapshotLocked(revision)
+	snapshot := r.snapshotCopy
+	d.inventory = r.snapshotRevision
+	if d.revision == 0 || !d.matches(snapshot) {
+		d.revision++
+		d.roles = make([]dockedRole, len(snapshot.Roles))
+		for i, role := range snapshot.Roles {
+			d.roles[i] = dockedRole{role.ID, role.Name, roleAvatar(role.Appearance)}
+		}
+		d.teams = make([]dockedTeam, len(snapshot.Teams))
+		for i, team := range snapshot.Teams {
+			d.teams[i] = dockedTeam{team.ID, team.Name, slices.Clone(team.Members)}
+		}
+	}
+	return d.revision
 }

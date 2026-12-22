@@ -162,3 +162,91 @@ func TestWindowDockedTranscriptDuringOutput(t *testing.T) {
 		})
 	}
 }
+
+// Hold a table larger than the remount warning threshold in view while
+// the sidebar opens, receives the live page and handles Node notifications.
+func TestBotSidebarTranscript(t *testing.T) {
+	for _, history := range []bool{false, true} {
+		t.Run(fmt.Sprintf("history=%v", history), func(t *testing.T) {
+			id := protocol.SessionID{1}
+			snapshot := protocol.DefaultSnapshot()
+			snapshot.Node = protocol.NodeID{1}
+			session := protocol.DefaultSession()
+			session.ID, session.Revision = id, 1
+			snapshot.Sessions = []protocol.Session{session}
+			src := &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}
+			r, _, _ := newWindowServicesFixture(t, src, nil)
+			r.beginConversationFrame()
+			r.conversationWatches[id] = func() {}
+			feed := &conversationFeed{}
+			r.conversationFeeds = map[protocol.SessionID]*conversationFeed{id: feed}
+			m := &windowDockedConversation{runtime: r, session: id, readOnlyHistory: history, spec: view.ConversationSpec{
+				Session: id, ReadOnly: history, HideTurnMenus: true, HideTurnChanges: true,
+				DefaultSpeaker: func() view.ConversationIdentity {
+					return view.ConversationIdentity{Name: "Desk", AvatarKey: "desk", Avatar: func(*ui.Context, float32) { ui.Text("D") }}
+				},
+			}}
+			t.Cleanup(m.close)
+			page := cacheTestPage(id, 1, "Bot report")
+			page.Entries[0].TimestampMs = *page.Runs[0].StartedMs
+			page.Entries[1].TimestampMs = *page.Runs[0].FinishedMs
+			page.Entries[1].Parts[0].Data = "|A|B|C|\n|---|---|---|\n" + strings.Repeat("|one|two|three|\n", 10)
+			feed.latest.Store(openingPresentation(id, client.ConversationState{Loading: true}, page, "en"))
+			r.takeSessionUpdate(id)
+			tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); m.render(c) }, 1024, 1150, "en")
+			defer tt.Close()
+			defer assertDockedDiagnostics(t, tt)
+			frame := func() { tt.Frame(); tt.Frame() }
+			frame()
+			check := func(stage string, update func()) {
+				t.Helper()
+				before := len(tt.Remakes())
+				update()
+				frame()
+				if !tt.HasText("Bot report") || !tt.HasText("three") {
+					t.Fatalf("%s lost the report: %q", stage, tt.Texts())
+				}
+				for _, rec := range tt.Remakes()[before:] {
+					if rec.Remade() && strings.Contains(rec.At, "/conversation/transcript_list.go:") {
+						t.Errorf("%s replaced %d nodes with %d at %s", stage, rec.Retired, rec.Made, rec.At)
+					}
+				}
+			}
+			notify := func() { r.App.NotifySessionOn(snapshot.Node.String(), id.String()) }
+			for range 4 {
+				check("preview", notify)
+			}
+			check("handoff", func() {
+				feed.latest.Store(r.prepareConversation(id, client.ConversationState{Connected: true, Snapshot: protocol.ConversationSnapshot{Node: snapshot.Node, Page: page}}, "en"))
+				r.takeSessionUpdate(id)
+			})
+			refresh := func() {
+				t.Helper()
+				src.snapshot.Cursor++
+				if err := r.controller.Refresh(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				notify()
+			}
+			for range 6 {
+				check("session notification", notify)
+				check("unrelated inventory", refresh)
+			}
+			if feed.bound == nil || feed.pageRevision == 0 {
+				t.Fatal("the table never received the live feed")
+			}
+			catalog := r.dockedCatalogRevision()
+			src.snapshot.Roles = []protocol.RoleProfile{{ID: protocol.RoleID{1}, Name: "Reviewer"}}
+			check("new unrelated speaker", refresh)
+			if r.dockedCatalogRevision() == catalog {
+				t.Fatal("a new speaker was not published")
+			}
+			catalog = r.dockedCatalogRevision()
+			src.snapshot.Roles = []protocol.RoleProfile{{ID: protocol.RoleID{1}, Name: "Reviewer", Revision: 2}}
+			check("unchanged speaker", refresh)
+			if r.dockedCatalogRevision() != catalog {
+				t.Fatal("an unrelated role edit invalidated the speaker catalog")
+			}
+		})
+	}
+}

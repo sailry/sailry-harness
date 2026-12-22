@@ -168,6 +168,10 @@ func (x *conversationActions) TranscriptResourceRevision() uint64 {
 	if feed == nil || feed.bound == nil {
 		return 0
 	}
+	return x.feedResources(feed)
+}
+
+func (x *conversationActions) feedResources(feed *conversationFeed) uint64 {
 	// A Node revision can be a read marker in another session. Only the
 	// session worktree and paths used by these runs affect file embeds.
 	catalog := x.r.controller.Revision()
@@ -216,7 +220,7 @@ func (x *conversationActions) DockedTextGeneration() (uint64, uint64) {
 			return 0, 0
 		}
 	}
-	return p.generation, x.r.controller.Revision()
+	return p.generation, x.r.dockedCatalogRevision()
 }
 
 // RebindConversation updates the editor's action target after a Node snapshot.

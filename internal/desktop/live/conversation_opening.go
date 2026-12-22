@@ -57,8 +57,15 @@ type transcriptPreview struct {
 // TranscriptPreviewRevision identifies a provisional display on this action
 // owner. Neither an opening preview nor a disconnected page is a live feed.
 func (x *conversationActions) TranscriptPreviewRevision() uint64 {
+	if x.mounted != nil {
+		return 0
+	}
+	return x.previewRevision()
+}
+
+func (x *conversationActions) previewRevision() uint64 {
 	p := x.r.conversationPresentations[x.cv]
-	if p.generation == 0 || x.mounted != nil || x.mountedDraft != nil {
+	if p.generation == 0 || x.mountedDraft != nil {
 		return 0
 	}
 	if p.offline {

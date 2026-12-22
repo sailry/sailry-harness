@@ -442,6 +442,7 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context, sl
 		// The surface key owns this target. Refresh its callbacks in place so
 		// an observation cannot detach every mounted row and pressed action.
 		actions := &dockedHistoryActions{}
+		live := &conversationActions{r: r, c: c, cv: cv}
 		ready := ui.NewSignal(false)
 		version := ui.NewSignal(uint64(0))
 		update := func() {
@@ -467,8 +468,9 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context, sl
 					cv.Session.References = r.scopedConversationReferences(resourceSource, state.Snapshot.Page)
 				}
 			}
+			live.resourceSource = resourceSource
 			*actions = dockedHistoryActions{
-				live: &conversationActions{r: r, c: c, cv: cv, resourceSource: resourceSource},
+				live: live,
 				current: func() bool {
 					return ctx.Err() == nil && mounted.readOnlyHistory && mounted.selectedSession() == id
 				},
