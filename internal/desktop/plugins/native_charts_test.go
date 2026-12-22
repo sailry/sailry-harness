@@ -183,3 +183,51 @@ func TestLineChart(t *testing.T) {
 		}
 	}
 }
+
+func TestStackedChartResizesWithoutRebuildingMarks(t *testing.T) {
+	binding := NewNativeBinding(t.Context())
+	var buckets []string
+	for i := range 64 {
+		buckets = append(buckets, fmt.Sprintf(`{"label":"%d","values":[2,1],"tooltip":{"heading":"Day %d","rows":[{"label":"Sent","value":"2"},{"label":"Received","value":"1"}]}}`, i, i))
+	}
+	source, err := parseStackedChart(map[string]json.RawMessage{
+		"series":  json.RawMessage(`[{"id":"sent","color":"chart_1"},{"id":"received","color":"chart_2"}]`),
+		"maximum": json.RawMessage("3"),
+		"buckets": json.RawMessage("[" + strings.Join(buckets, ",") + "]"),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Dark)
+		ui.Column().Style(sty.Size(sty.Fill)).Children(func() {
+			ui.Dynamic(func() { binding.renderStackedChart(c, source) })
+		})
+	}, 640, 300)
+	defer tt.Close()
+	tt.Frame()
+	start := len(tt.Remakes())
+	for _, width := range []float32{704, 768, 832, 2560} {
+		tt.Resize(width, 300)
+		tt.Frame()
+		for _, i := range []int{0, 31, 63} {
+			mark, ok := tt.Find(fmt.Sprintf("%d 2", i))
+			wantX := (float32(i) + .5) * width / 64
+			if !ok || math.Abs(float64(mark.Center().X-wantX)) > 1 || math.Abs(float64(mark.W-min(width/80, 28))) > 1 {
+				t.Fatalf("width %.0f mark %d has bounds %+v", width, i, mark)
+			}
+		}
+	}
+	for _, r := range tt.Remakes()[start:] {
+		if r.Remade() && r.Made >= len(buckets) {
+			t.Errorf("resize rebuilt %d nodes at %s", r.Made, r.At)
+		}
+	}
+	mark, _ := tt.Find("31 2")
+	tt.MoveTo(mark.Center())
+	tt.Advance(time.Second)
+	if !tt.HasText("Day 31") {
+		t.Fatal("resized mark lost its tooltip")
+	}
+}

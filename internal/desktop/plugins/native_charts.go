@@ -260,40 +260,35 @@ func (binding *NativeBinding) renderStackedChart(view *ui.Context, source *stack
 	for index, series := range source.Series {
 		colors[index] = nativeChartColor(view, series.Color)
 	}
-	return chart.Plot(chart.Axes{Left: ticks, Bottom: bottom, Gap: 8}, func(area ui.Element) {
+	return chart.Plot(chart.Axes{Left: ticks, Bottom: bottom, Gap: 8}, func(ui.Element) {
 		for _, tick := range ticks {
 			chart.RuleY(tick.At, 1).Style(sty.Background(theme.Of(view).Border))
 		}
-		size := area.Size()
-		ui.DynamicOn(size.Get, func(bounds ui.Size) {
-			width := bounds.Width
-			for index, bucket := range source.Buckets {
-				if bucket.Values == nil {
-					continue
-				}
-				band := float32(1) / float32(len(source.Buckets))
-				bar := band * 0.8
-				if width > 0 {
-					bar = min(bar, 28/width)
-				}
-				middle := (float32(index) + 0.5) * band
-				x := chart.Span{Lo: middle - bar/2, Hi: middle + bar/2}
-				total := float64(0)
-				tip := kit.ChartTip{Heading: bucket.Tooltip.Heading, Footer: &kit.ChartTipRow{Label: bucket.Tooltip.Footer.Label, Value: bucket.Tooltip.Footer.Value}}
-				for column, row := range bucket.Tooltip.Rows {
-					tip.Rows = append(tip.Rows, kit.ChartTipRow{Label: row.Label, Value: row.Value, Swatch: colors[column]})
-				}
-				for column, value := range *bucket.Values {
-					mark := chart.Rect(x, scale.Span(total, total+value)).Style(sty.Background(colors[column]))
-					mark.Label(bucket.marks[column])
-					kit.ChartTooltip(view, mark, tip)
-					total += value
-				}
-				if total == 0 {
-					chart.Rect(x, chart.Span{Lo: 0, Hi: 0.005}).Style(sty.Background(theme.Of(view).MutedForeground))
-				}
+		// Center each mark on its bucket and cap the resolved width. Layout
+		// follows the plot without replacing the marks or their tooltips.
+		center := sty.Of(sty.MaxWidth(28), sty.TranslatePercent(-50, 0))
+		for index, bucket := range source.Buckets {
+			if bucket.Values == nil {
+				continue
 			}
-		})
+			band := float32(1) / float32(len(source.Buckets))
+			middle := (float32(index) + 0.5) * band
+			x := chart.Span{Lo: middle, Hi: middle + band*0.8}
+			total := float64(0)
+			tip := kit.ChartTip{Heading: bucket.Tooltip.Heading, Footer: &kit.ChartTipRow{Label: bucket.Tooltip.Footer.Label, Value: bucket.Tooltip.Footer.Value}}
+			for column, row := range bucket.Tooltip.Rows {
+				tip.Rows = append(tip.Rows, kit.ChartTipRow{Label: row.Label, Value: row.Value, Swatch: colors[column]})
+			}
+			for column, value := range *bucket.Values {
+				mark := chart.Rect(x, scale.Span(total, total+value)).Style(center, sty.Background(colors[column]))
+				mark.Label(bucket.marks[column])
+				kit.ChartTooltip(view, mark, tip)
+				total += value
+			}
+			if total == 0 {
+				chart.Rect(x, chart.Span{Lo: 0, Hi: 0.005}).Style(center, sty.Background(theme.Of(view).MutedForeground))
+			}
+		}
 	}).Style(sty.Height(height), sty.Width(sty.Fill))
 }
 
