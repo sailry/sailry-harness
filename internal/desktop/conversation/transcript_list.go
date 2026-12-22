@@ -83,6 +83,7 @@ type streamShape struct {
 	sent                                           time.Time
 	resource, generation                           uint64
 	catalog, invalidation                          uint64
+	docked                                         dockedIdentity
 	speakers                                       SpeakerMode
 	compact, notice, userExpanded                  bool
 	anchor                                         string
@@ -115,11 +116,14 @@ func (m *sessionMount) streamTail() (streamShape, string) {
 	if len(t.Images)+len(t.Files) > maxProjectedItems || len(m.state.turnReferences(m.id, s, t.ID)) != 0 {
 		return streamShape{}, ""
 	}
-	if m.slot != m.id && s.speakerMode() != SpeakersOff {
-		shape.generation, shape.catalog = m.dockedTextGeneration(t)
-		if shape.generation == 0 || b.Text == "" || !m.dockedInlineText(b.Text) {
+	if _, ok := m.actions.(dockedFeed); ok && m.slot != m.id {
+		p := m.dockedProjection(t)
+		if p.generation == 0 || p.resource == 0 && (b.Text == "" || !m.dockedInlineText(b.Text)) ||
+			p.resource != 0 && m.dockedFence(b.Text, prefix) {
 			return streamShape{}, ""
 		}
+		shape.generation, shape.catalog, shape.resource = p.generation, p.catalog, p.resource
+		shape.docked = p.identity
 		shape.speakers, shape.invalidation = s.speakerMode(), m.invalidation
 	} else {
 		if host, ok := m.actions.(transcriptResources); ok && (len(prefix)+len(t.Images)+len(t.Files) != 0 || strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://")) {
@@ -719,6 +723,9 @@ func (l *transcriptList) view() ui.Element {
 				cache.elapsed, cache.phaseElapsed = nil, nil
 				if t.Reply.Status.Active() {
 					m.bindClock(&cache, i, id)
+				}
+				if m.slot != m.id && s.defaultSpeakerAvatar != nil && (pos.text != nil || cache.stream != nil) {
+					s.defaultSpeakerAvatar = m.dockedAvatar
 				}
 				turn := s.turn(m.c, m.id, i, &t, len(m.turns), m.session, m.actions)
 				ui.AfterFrame(func() {

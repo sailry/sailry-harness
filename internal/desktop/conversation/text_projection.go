@@ -40,6 +40,7 @@ type projectedBlock struct {
 type textPresentation struct {
 	generation, invalidation, catalog, resources uint64
 	target                                       Actions
+	docked                                       dockedIdentity
 	speakers                                     SpeakerMode
 	user, anchor                                 string
 	sent, finished                               time.Time
@@ -48,20 +49,6 @@ type textPresentation struct {
 	hideMenus, hideChanges                       bool
 	editing                                      bool
 	edit                                         Editing
-}
-
-// A named reply draws its avatar and decorates inline links from the host
-// catalog. The default avatar, embedded content and custom renderers can
-// instead depend on opaque callbacks supplied afresh with each projection.
-func (m *sessionMount) dockedTextGeneration(t *Turn) (uint64, uint64) {
-	s, r := m.session, &t.Reply
-	feed, ok := m.actions.(interface{ DockedTextGeneration() (uint64, uint64) })
-	if !ok || !s.HideTurnMenus || !s.HideTurnChanges || s.RenderTurnResult != nil || s.ReplyFooter != nil ||
-		len(t.Segments)+len(t.Images)+len(t.Files)+len(r.Citations) != 0 || r.Changes != nil ||
-		len(r.Blocks) != 1 || r.Blocks[0].Kind != TextBlock || r.Blocks[0].Label == "" {
-		return 0, 0
-	}
-	return feed.DockedTextGeneration()
 }
 
 func (m *sessionMount) completedText(i int, prev *textProjection) *textProjection {
@@ -77,7 +64,8 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		t.User != "" && len(m.state.turnReferences(m.id, s, t.ID)) != 0 || m.state.work["work-"+t.ID] {
 		return nil
 	}
-	var generation, catalog uint64
+	var generation uint64
+	var panel dockedProjection
 	docked := m.slot != m.id
 	if !docked {
 		feed, ok := m.actions.(interface{ TranscriptGeneration() uint64 })
@@ -86,17 +74,19 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		}
 		generation = feed.TranscriptGeneration()
 	} else {
-		generation, catalog = m.dockedTextGeneration(t)
+		panel = m.dockedProjection(t)
+		generation = panel.generation
 	}
 	if generation == 0 {
 		return nil
 	}
 	presentation := m.presentation(i)
-	presentation.generation, presentation.catalog = generation, catalog
+	presentation.generation = generation
 	if docked {
 		// A delta in the tail advances the feed generation for every row.
-		// Compare the named reply by its values and catalog instead.
+		// Compare this reply by its values, catalog and resource owner.
 		presentation.generation = 0
+		presentation.docked, presentation.catalog, presentation.resources = panel.identity, panel.catalog, panel.resource
 	} else if host, ok := m.actions.(transcriptResources); ok {
 		presentation.resources = host.TranscriptResourceRevision()
 		if presentation.resources != 0 {
