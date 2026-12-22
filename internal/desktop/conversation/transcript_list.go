@@ -545,6 +545,53 @@ func (c *turnCache) enterBlock(key string, kind BlockKind) bool {
 	return !shown || previous != kind
 }
 
+type rowPosition struct {
+	revision uint64
+	index    int
+	text     *textProjection
+	bound    bool
+}
+
+type rowSnapshot struct {
+	text      *textProjection
+	published *publishedRow
+}
+
+func (r *rowSnapshot) position(m *sessionMount, id string, i int, revision uint64) rowPosition {
+	var next *publishedRow
+	// A history row can contain a custom fence or expanded work. Its full
+	// snapshot already describes the visible payload. Check it before
+	// asking the Markdown parser whether the simpler text path applies.
+	if r.published != nil && r.published.history {
+		next = m.publishedSnapshot(i, revision, r.published)
+		if next == r.published {
+			return rowPosition{revision: next.revision}
+		}
+	}
+	r.text = m.completedText(i, r.text)
+	if r.text != nil {
+		r.published = nil
+		return rowPosition{text: r.text}
+	}
+	if v := m.stream; v != nil && v.row == i && v.shape.id == id {
+		r.published = nil
+		return rowPosition{revision: v.revision, index: i}
+	}
+	if next == nil {
+		next = m.publishedSnapshot(i, revision, r.published)
+	}
+	r.published = next
+	if next != nil {
+		revision = next.revision
+		// Search marks follow the row independently. Only active
+		// bindings need the absolute index.
+		if next.history {
+			return rowPosition{revision: revision}
+		}
+	}
+	return rowPosition{revision: revision, index: i, bound: next != nil && next.bound}
+}
+
 func (l *transcriptList) view() ui.Element {
 	m := l.mount
 	// Draft deltas leave the page order intact. Keep the list independent
@@ -577,14 +624,7 @@ func (l *transcriptList) view() ui.Element {
 	}, slices.Equal)
 	list := ui.List(keys.Get, func(id string) string { return id }, func(id string, row ui.ListRow) {
 		cache := turnCache{mount: m, parts: make(map[string]*replyPartitionCache), previews: make(map[string]*streamPreview)}
-		type projection struct {
-			revision uint64
-			index    int
-			text     *textProjection
-			bound    bool
-		}
-		var previousText *textProjection
-		var published *publishedRow
+		var snapshot rowSnapshot
 		index := ui.NewMemo(func() int {
 			m.revision.Get()
 			i := row.Index()
@@ -631,28 +671,8 @@ func (l *transcriptList) view() ui.Element {
 			}
 			return nil
 		}
-		position := ui.NewMemo(func() projection {
-			revision, i := m.revision.Get(), index.Get()
-			previousText = m.completedText(i, previousText)
-			if previousText != nil {
-				published = nil
-				return projection{text: previousText}
-			}
-			if v := m.stream; v != nil && v.row == i && v.shape.id == id {
-				published = nil
-				revision = v.revision
-			} else {
-				published = m.publishedSnapshot(i, revision, published)
-				if published != nil {
-					revision = published.revision
-					// Search marks follow the row independently. Only active
-					// bindings need the absolute index.
-					if published.history {
-						return projection{revision: revision}
-					}
-				}
-			}
-			return projection{revision: revision, index: i, bound: published != nil && published.bound}
+		position := ui.NewMemo(func() rowPosition {
+			return snapshot.position(m, id, index.Get(), m.revision.Get())
 		})
 		search := ui.NewMemo(func() searchMarks {
 			m.revision.Get()
