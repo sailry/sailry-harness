@@ -328,7 +328,12 @@ func TestPreviewRefreshRejectsPendingResult(t *testing.T) {
 	cache.image(f.file.Path)
 	f.run()
 	owner := cache.ctx
+	redraws := 0
+	cache.repaint = func() { redraws++ }
 	cache.refresh()
+	if redraws != 1 {
+		t.Fatal("refresh did not request repaint for the same path")
+	}
 	f.apply()
 	if owner.Err() == nil || len(cache.entries) != 0 || cache.listing.stamps != nil || f.worker != nil {
 		t.Fatal("refresh did not invalidate pending work lazily")

@@ -57,8 +57,12 @@ func (p *previewCache) close() {
 // next frame repopulates only visible cards. Old UI posts cannot restore them.
 func (p *previewCache) refresh() {
 	if p.parent != nil {
+		repaint := p.repaint
 		p.cancel()
 		p.begin(p.parent, p.services, p.key, p.canvas)
+		if repaint != nil {
+			repaint()
+		}
 	}
 }
 

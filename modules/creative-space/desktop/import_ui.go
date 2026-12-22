@@ -14,7 +14,10 @@ import (
 )
 
 func (w *workspace) importToolbar(c *ui.Context, p *projectState, t *canvasTab) {
-	busy := t.importing || t.loading || t.deleting || t.recovery.blocked() || p.picker != nil
+	busy := func() bool {
+		w.watch()
+		return t.importing || t.loading || t.deleting || t.recovery.blocked() || p.picker != nil
+	}
 	kit.IconButton(c, icons.FolderOpen, i18n.T(c, "creative_import"), 28, false).Key("import").Disabled(busy).OnClick(p.action(func() { p.insert(c, t, "file") }))
 }
 

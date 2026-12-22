@@ -11,12 +11,11 @@ import (
 )
 
 func (p *projectState) selectionMenu(c *ui.Context, t *canvasTab) {
-	n := t.node(t.selected)
-	if n == nil {
-		kit.IconButton(c, icons.Network, i18n.T(c, "creative_edges"), 28, false).Key("selection").Disabled(true)
-		return
-	}
-	kit.MenuButton(c, "creative-selection", func(b ui.Element) { kit.IconLook(c, b, icons.Network, i18n.T(c, "creative_edges"), "", 28, false) }, func(m *kit.Menu) {
+	actions := func(m *kit.Menu) {
+		n := t.node(t.selected)
+		if n == nil {
+			return
+		}
 		if m.Item(i18n.T(c, "workspace_rename")).Icon(icons.Pencil).Chosen() {
 			defer p.publish()
 			t.beginInline(n.ID, false)
@@ -75,5 +74,13 @@ func (p *projectState) selectionMenu(c *ui.Context, t *canvasTab) {
 			defer p.publish()
 			t.removeNode(n.ID)
 		}
+	}
+	available := ui.NewMemo(func() bool { p.watch(); return t.node(t.selected) != nil })
+	ui.Dynamic(func() {
+		if !available.Get() {
+			kit.IconButton(c, icons.Network, i18n.T(c, "creative_edges"), 28, false).Key("selection").Disabled(true)
+			return
+		}
+		kit.MenuButton(c, "creative-selection", func(b ui.Element) { kit.IconLook(c, b, icons.Network, i18n.T(c, "creative_edges"), "", 28, false) }, actions)
 	})
 }

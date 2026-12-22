@@ -39,10 +39,6 @@ func (w *workspace) action(run func()) func() {
 	return func() { run(); w.publish() }
 }
 
-func (w *workspace) controls(render func()) {
-	ui.Dynamic(func() { w.watch(); render() })
-}
-
 // Only switching the target or entering/leaving a loading state replaces
 // the stage. Draft revisions, in-flight saves and selection are not keys.
 type boardKey struct {

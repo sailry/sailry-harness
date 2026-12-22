@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"strings"
 	"testing"
 
 	st "github.com/egoist/mygo/style"
@@ -45,6 +46,33 @@ func TestCreativeWorkspaceUI(t *testing.T) {
 	if !tt.HasText("Canvases") || !tt.HasText("Launch") || !tt.HasText("2") {
 		t.Fatal("missing sidebar or tab")
 	}
+	tt.Frame()
+	before := len(tt.Remakes())
+	for i := range 8 {
+		p.listing = i%2 == 0
+		p.publish()
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && strings.Contains(r.At, "/creative-space/desktop/") {
+			t.Fatalf("background refresh replaced workspace nodes: %+v", r)
+		}
+	}
+	if reads := tt.Untracked(); len(reads) > 0 {
+		t.Fatalf("untracked workspace controls: %v", reads)
+	}
+	if p.slots().HeaderKey == "" {
+		t.Fatal("workspace header is not retained")
+	}
+	tab.canvas.Nodes[1].Name = "Edited hero"
+	p.publish()
+	tt.Frame()
+	if !tt.HasText("Edited hero") {
+		t.Fatal("editor missed changed card", tt.Texts())
+	}
+	tab.canvas.Nodes[1].Name = "Hero"
+	p.publish()
+	tt.Frame()
 	click := func(label string) {
 		t.Helper()
 		if err := tt.Click(label); err != nil {

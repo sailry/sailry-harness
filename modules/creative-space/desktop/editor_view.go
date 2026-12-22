@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"math"
+	"slices"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -249,10 +250,34 @@ func (e *editor) render(c *ui.Context, canvas *model.Canvas, selected string, se
 		}
 		return st.CursorGrab
 	}))
+	// The draft can change in place without a revision bump. Keep a snapshot
+	// of just the painted content, independent of list and save notifications.
+	type world struct {
+		content           uint64
+		selected, editing string
+	}
+	var nodes []model.Node
+	var edges []model.Edge
+	var content uint64
+	visible := ui.NewMemo(func() world {
+		e.observe()
+		if !slices.Equal(nodes, canvas.Nodes) || !slices.Equal(edges, canvas.Edges) {
+			nodes, edges = slices.Clone(canvas.Nodes), slices.Clone(canvas.Edges)
+			content++
+		}
+		v := world{content: content}
+		if t := e.tab; t != nil {
+			v.selected = t.selected
+			if t.inline != nil {
+				v.editing = t.inline.node.ID
+			}
+		}
+		return v
+	})
 	stage.Children(func() {
 		ui.Dynamic(func() {
 			pose.Get()
-			e.observe()
+			visible.Get()
 			bounds := size.Get()
 			if e.stage != stage || bounds.Width <= 0 || bounds.Height <= 0 || e.canvasID != canvas.ID || e.zoom <= 0 {
 				return
