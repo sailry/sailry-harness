@@ -824,3 +824,48 @@ func TestModelPickerTrailingBadge(t *testing.T) {
 		t.Fatalf("channel badges lost: %q", tt.Texts())
 	}
 }
+
+func TestModelSelectRetainsCatalogOnChoiceAndNotifications(t *testing.T) {
+	props := ModelSelectProps{Label: "Model", Model: "Example 00", Effort: "low"}
+	for i := range 50 {
+		id := fmt.Sprintf("Example %02d", i)
+		props.Models = append(props.Models, ModelOption{ID: id, Name: id, Provider: "Provider", Efforts: []string{"low", "high"}})
+	}
+	tt, notify := modelSelectTester(t, &props, theme.Dark, 1, nil)
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	if err := tt.Click("Model"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(time.Second)
+	before := len(tt.Remakes())
+	for _, name := range []string{"Example 02", "Example 03", "Example 01"} {
+		row, ok := tt.AccessByRole(ui.RoleListItem, name)
+		if !ok {
+			t.Fatalf("missing %s", name)
+		}
+		at := row.Bounds.Center()
+		tt.Press(at, 0)
+		props.Models = slices.Clone(props.Models)
+		notify()
+		tt.Frame()
+		tt.Release(at)
+		tt.Frame()
+		row, ok = tt.AccessByRole(ui.RoleListItem, name)
+		if !ok || !row.Selected || props.Model != name {
+			t.Errorf("lost %q during notification, selected %q", name, props.Model)
+		}
+	}
+	for _, remake := range tt.Remakes()[before:] {
+		if remake.Remade() && remake.Made >= len(props.Models) {
+			t.Errorf("rebuilt %d nodes at %s", remake.Made, remake.At)
+		}
+	}
+	props.Models[2].Name = "Example 02 revised"
+	notify()
+	tt.Frame()
+	if !tt.HasExactText("Example 02 revised") {
+		t.Error("lost catalog update")
+	}
+}

@@ -1,6 +1,7 @@
 package kit
 
 import (
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
@@ -158,32 +159,23 @@ func ModelSelectBound(c *ui.Context, read func() ModelSelectProps) ui.Element {
 				open.Set(false)
 			}
 		})
+		catalog := modelSelectCatalog(read)
 		ui.Dynamic(func() {
 			if !available.Get() {
 				return
 			}
-			o := read()
-			ModelPickerPanel(c, &picker, ModelPickerPanelProps{
-				Selection:     selection,
-				Label:         o.Label,
-				None:          o.None,
-				Models:        o.Models,
-				Kinds:         o.Kinds,
-				Roles:         o.Roles,
-				Teams:         o.Teams,
-				SelectedModel: o.Model,
-				SelectedRole:  o.SelectedRole,
-				SelectedTeam:  o.SelectedTeam,
-				Effort:        o.Effort,
-				AutoEffort:    o.AutoEffort,
-				Speed:         o.Speed,
-				AutoSpeed:     o.AutoSpeed,
-				OnSpeedChange: o.OnSpeedChange,
-				Hooks:         o.Hooks,
-				Placement:     o.Placement,
-				Close:         func() { open.Set(false) },
-				OpenSettings:  o.OpenSettings,
+			list := catalog.Get()
+			panel := ModelPickerPanelProps{
+				Selection: selection, Label: list.label, None: list.none,
+				Models: list.models, Kinds: list.kinds, Roles: list.roles, Teams: list.teams,
+				AutoEffort: list.autoEffort, AutoSpeed: list.autoSpeed, Hooks: list.hooks, Placement: list.placement,
+				Current: func() ModelPickerValue {
+					o := read()
+					return ModelPickerValue{o.Model, o.SelectedRole, o.SelectedTeam, o.Effort, o.Speed}
+				},
+				Close: func() { open.Set(false) },
 				OnSelectModel: func(model, effort string, close bool) {
+					o := read()
 					if o.OnChange != nil && (model != o.Model || effort != o.Effort) {
 						o.OnChange(model, effort)
 					}
@@ -195,21 +187,69 @@ func ModelSelectBound(c *ui.Context, read func() ModelSelectProps) ui.Element {
 					}
 				},
 				OnSelectRole: func(id string) {
-					if o.OnSelectRole != nil {
-						o.OnSelectRole(id)
+					if selectRole := read().OnSelectRole; selectRole != nil {
+						selectRole(id)
 					}
 					open.Set(false)
 				},
 				OnSelectTeam: func(id string) {
-					if o.OnSelectTeam != nil {
-						o.OnSelectTeam(id)
+					if selectTeam := read().OnSelectTeam; selectTeam != nil {
+						selectTeam(id)
 					}
 					open.Set(false)
 				},
-			})
+			}
+			if list.speed {
+				panel.OnSpeedChange = func(speed string) {
+					if change := read().OnSpeedChange; change != nil {
+						change(speed)
+					}
+				}
+			}
+			if list.settings {
+				panel.OpenSettings = func() {
+					if open := read().OpenSettings; open != nil {
+						open()
+					}
+				}
+			}
+			ModelPickerPanel(c, &picker, panel)
 		})
 	})
 	return b
+}
+
+// Form notifications may replace every callback and repeat the same models.
+// Keep one snapshot of the visible catalog. Events read the current handlers.
+type modelCatalog struct {
+	label, none, placement, autoEffort, autoSpeed string
+	models                                        []ModelOption
+	kinds                                         []ModelKind
+	roles                                         []RoleOption
+	teams                                         []TeamOption
+	hooks                                         *ModelPickerHooks
+	speed, settings                               bool
+}
+
+func modelSelectCatalog(read func() ModelSelectProps) *ui.Memo[*modelCatalog] {
+	var last *modelCatalog
+	return ui.NewMemo(func() *modelCatalog {
+		o := read()
+		next := modelCatalog{label: o.Label, none: o.None, placement: o.Placement, autoEffort: o.AutoEffort, autoSpeed: o.AutoSpeed,
+			models: o.Models, kinds: o.Kinds, roles: o.Roles, teams: o.Teams, hooks: o.Hooks, speed: o.OnSpeedChange != nil, settings: o.OpenSettings != nil}
+		if last != nil && last.hooks == next.hooks && reflect.DeepEqual(*last, next) {
+			return last
+		}
+		next.models = copyModels(o.Models)
+		next.kinds = slices.Clone(o.Kinds)
+		next.roles = slices.Clone(o.Roles)
+		next.teams = slices.Clone(o.Teams)
+		for i := range next.teams {
+			next.teams[i].Members = slices.Clone(next.teams[i].Members)
+		}
+		last = &next
+		return last
+	})
 }
 
 // modelMark draws a model's family brand mark (or provider mark/initial fallback).
@@ -328,8 +368,12 @@ func (o ModelPickerPanelProps) speedToggle(c *ui.Context, m ModelOption, change 
 		if at+1 < len(m.SpeedOptions) {
 			next = m.SpeedOptions[at+1].ID
 		}
-		if m.ID != o.SelectedModel {
-			change(m.ID, o.carried(m), false)
+		current := o
+		if o.Current != nil {
+			current = o.withValue(o.Current())
+		}
+		if m.ID != current.SelectedModel {
+			change(m.ID, current.carried(m), false)
 		}
 		if o.Selection == nil || o.Selection.Active() {
 			o.OnSpeedChange(next)
@@ -379,6 +423,18 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 		if o.OnSelectModel != nil && (o.Selection == nil || o.Selection.Active()) {
 			o.OnSelectModel(model, effort, close)
 		}
+	}
+	speedToggle := func(m ModelOption) {
+		if o.OnSpeedChange == nil || m.Locked || len(m.SpeedOptions) == 0 {
+			return
+		}
+		ui.Dynamic(func() {
+			current := ModelPickerValue{}
+			if selectedModel.Is(m.ID) {
+				current = value.Get()
+			}
+			o.withValue(current).speedToggle(c, m, change)
+		})
 	}
 	choose := func(m ModelOption) {
 		if m.Locked {
@@ -717,7 +773,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 							if showProviderPill && m.Provider != "" {
 								Badge(c, m.Provider, Neutral).Style(s.Ellipsis("…"), s.MaxWidth(128), s.Shrink(0))
 							}
-							o.speedToggle(c, m, change)
+							speedToggle(m)
 							modelBadge(c, m)
 						}).OnClick(func() { choose(m) })
 						rows[m.ID] = row
@@ -791,7 +847,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 							if m.ProviderTag != "" {
 								ui.Text(m.ProviderTag).Style(s.FontSize(BadgeFont), s.SingleLine(true), s.Shrink(0), s.Padding(0, 6), s.Radius(999), s.Background(p.Foreground.Alpha(0.06)), s.TextColor(p.MutedForeground))
 							}
-							o.speedToggle(c, m, change)
+							speedToggle(m)
 							modelBadge(c, m)
 						}).OnClick(func() { choose(m) })
 						rows[m.ID] = sub
