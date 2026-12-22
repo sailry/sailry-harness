@@ -217,6 +217,7 @@ func TestDesktopHistoryLifecycle(t *testing.T) {
 	layout := app.Messages.List(first.String())
 	frame()
 	measure("recent")
+	paging := len(tester.Remakes())
 	for want := 2 * size; want <= total; want += size {
 		if turns() < want {
 			navigateTo(0)
@@ -225,6 +226,15 @@ func TestDesktopHistoryLifecycle(t *testing.T) {
 		checkCursor(byte(total - want + size + 1))
 	}
 	measure("paged")
+	checkPaging := func() {
+		t.Helper()
+		for _, rec := range tester.Remakes()[paging:] {
+			if rec.Remade() && strings.Contains(rec.At, "conversation/transcript_list.go:") && rec.Made > 100 {
+				t.Errorf("prepending history remounted an unchanged Markdown row: %+v", rec)
+			}
+		}
+	}
+	checkPaging()
 	navigateTo(older - 1)
 	frame()
 	anchor := app.Data.Find(first.String()).Turns[older-1].ID
@@ -287,9 +297,11 @@ func TestDesktopHistoryLifecycle(t *testing.T) {
 	for len(pageCursors) > 0 {
 		<-pageCursors
 	}
+	paging = len(tester.Remakes())
 	navigateTo(0)
 	settle(func() bool { return turns() >= 2*size })
 	checkCursor(total - size + 1)
+	checkPaging()
 	loaded := app.Data.Find(first.String()).Turns
 	for i, row := range loaded {
 		want := protocol.TurnID{byte(total - len(loaded) + i + 1)}

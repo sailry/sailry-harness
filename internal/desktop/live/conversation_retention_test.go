@@ -271,3 +271,47 @@ func TestToolPublicationsAndSendAnimationStayLocal(t *testing.T) {
 		}
 	}
 }
+
+func TestHistoryPrependKeepsOnlyUnchangedResources(t *testing.T) {
+	id := protocol.SessionID{1}
+	for _, scenario := range []string{"unchanged", "replaced", "worktree", "collision", "new-root", "image"} {
+		t.Run(scenario, func(t *testing.T) {
+			feed := &conversationFeed{}
+			r := &Runtime{conversationFeeds: map[protocol.SessionID]*conversationFeed{id: feed}, attachments: &attachmentState{files: map[string]attachmentDescriptor{}}}
+			bind := func(page protocol.ConversationPage) {
+				p := &preparedConversation{controls: controlFacts(page), attachments: attachmentParts(page)}
+				p.state.Snapshot.Page = page
+				r.bindTranscriptPage(id, p)
+			}
+			file := protocol.Attachment{ID: protocol.AttachmentID{2}, Spec: protocol.AttachmentSpec{Name: "original.png"}}
+			old := cacheTestPage(id, 2, "Read")
+			old.Entries[0].Parts = []protocol.ConversationPart{{Kind: "attachment", Data: file}}
+			bind(old)
+			rev := feed.resourceRevision
+			page := cacheTestPage(id, 1, "Earlier")
+			page.Entries[0].Parts = []protocol.ConversationPart{{Kind: "attachment", Data: protocol.Attachment{ID: protocol.AttachmentID{1}}}}
+			page.Runs = append(page.Runs, old.Runs...)
+			page.Entries = append(page.Entries, old.Entries...)
+			switch scenario {
+			case "replaced":
+				file.Spec.Name = "corrected.png"
+				page.Entries[2].Parts = []protocol.ConversationPart{{Kind: "attachment", Data: file}}
+			case "worktree":
+				page.Runs[1].Worktree[0]++
+			case "new-root":
+				page.Runs[0].Worktree[0]++
+			case "collision":
+				page.Entries[0].Parts[0].Data = file
+			case "image":
+				page.Entries[0].Parts[0] = protocol.ConversationPart{Kind: "image", Data: protocol.ConversationImage{Attachment: protocol.Attachment{ID: protocol.AttachmentID{1}}}}
+			}
+			bind(page)
+			if (feed.resourceRevision == rev) != (scenario == "unchanged") {
+				t.Fatalf("resource revision %d -> %d", rev, feed.resourceRevision)
+			}
+			if current, ok := r.attachmentDescriptor(id.String(), file.ID.String()); !ok || current.name != file.Spec.Name {
+				t.Fatalf("stale descriptor for %s: %+v", file.Spec.Name, current)
+			}
+		})
+	}
+}

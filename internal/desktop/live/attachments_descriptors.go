@@ -110,13 +110,53 @@ func retainsTranscriptSources(a, b protocol.ConversationPage, parts []attachment
 	return true
 }
 
+// A history prepend keeps the previous runs and their immutable entries
+// as a suffix. Only extend that binding for ordinary files with new IDs
+// on known worktrees. Images and tool references can change Markdown
+// resolution elsewhere, as can a new worktree or a replaced attachment.
+func (feed *conversationFeed) retainsHistorySources(page protocol.ConversationPage, parts []attachmentPart) bool {
+	old := feed.boundPage
+	runs, entries := len(page.Runs)-len(old.Runs), len(page.Entries)-len(old.Entries)
+	if runs <= 0 || entries <= 0 || len(old.Runs) == 0 || old.Session != page.Session {
+		return false
+	}
+	tail := page
+	tail.Runs, tail.Entries = page.Runs[runs:], page.Entries[entries:]
+	if !retainsTranscriptSources(old, tail, nil) {
+		return false
+	}
+	known := map[protocol.WorktreeID]bool{}
+	for _, run := range old.Runs {
+		known[run.Worktree] = true
+	}
+	for _, run := range page.Runs[:runs] {
+		if !known[run.Worktree] || run.Joined != nil || run.Input != nil && len(run.Input.Attachments) != 0 {
+			return false
+		}
+	}
+	for _, source := range parts {
+		if source.entry >= entries {
+			continue
+		}
+		part := page.Entries[source.entry].Parts[source.part]
+		value, ok := detail[protocol.Attachment](part.Data)
+		if part.Kind != "attachment" || !ok {
+			return false
+		}
+		if _, exists := feed.sources[attachmentKey(page.Session.String(), value.ID.String())]; exists {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *Runtime) bindTranscriptPage(id protocol.SessionID, p *preparedConversation) {
 	if feed := r.conversationFeeds[id]; feed != nil {
 		if p.controls != nil && feed.bound == p.controls {
 			return
 		}
 		page := p.state.Snapshot.Page
-		if feed.bound == nil || !retainsTranscriptSources(feed.boundPage, page, p.attachments) {
+		if feed.bound == nil || !retainsTranscriptSources(feed.boundPage, page, p.attachments) && !feed.retainsHistorySources(page, p.attachments) {
 			r.replaceTranscriptAttachmentSources(id)
 			feed.resourceRevision++
 			feed.roots = nil
