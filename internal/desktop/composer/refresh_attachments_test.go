@@ -21,6 +21,49 @@ func (a *retryUploadActions) Upload(file *composer.Attachment) {
 	file.Status = composer.Preparing
 }
 
+func TestDraftAttachmentSurvivesFullDeliveryAndSiblingCompletion(t *testing.T) {
+	uitest.Parallel(t)
+	state := composer.New("")
+	failed := &composer.Attachment{Name: "first.md", Status: composer.Failed}
+	other := &composer.Attachment{Name: "second.md", Status: composer.Preparing}
+	state.Attachments = []*composer.Attachment{failed, other}
+	actions := &retryUploadActions{}
+	tt := trayOf(state, actions, "en", func() *composer.Context { return &composer.Context{} })
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	settle(tt)
+	button, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "chat_retry"))
+	if !ok {
+		t.Fatal("missing retry")
+	}
+	p := button.Bounds.Center()
+	tt.Press(p, 0)
+	for range 6 {
+		state.Refresh()
+		tt.Frame()
+	}
+	other.Status, other.Progress = composer.Sending, .25
+	state.Refresh(composer.AttachmentsPart)
+	tt.Frame()
+	if !tt.HasText("25%") {
+		t.Fatal("sibling upload did not start")
+	}
+	other.Progress = .75
+	state.Refresh(composer.AttachmentsPart)
+	tt.Frame()
+	if !tt.HasText("75%") {
+		t.Fatal("status-preserving update left stale progress")
+	}
+	other.Status, other.Name = composer.Ready, "updated.md"
+	state.Refresh(composer.AttachmentsPart)
+	tt.Frame()
+	tt.Release(p)
+	settle(tt)
+	if actions.retried != failed || !tt.HasText("updated.md") || tt.HasText("75%") {
+		t.Fatalf("lost the pressed attachment or retained stale sibling state: retried=%v texts=%q", actions.retried, tt.Texts())
+	}
+}
+
 func TestAttachmentProgressRetainsSiblingPress(t *testing.T) {
 	uitest.Parallel(t)
 	state := composer.New("")

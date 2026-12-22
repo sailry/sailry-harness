@@ -232,41 +232,75 @@ func (s *State) attachments(c *ui.Context, actions Actions) {
 			s.view.releaseOriginal()
 		}
 	})
-	ui.Dynamic(func() {
-		s.observe(AttachmentsPart)
-		s.attachmentCards(c, actions)
-	})
-}
-
-func (s *State) attachmentCards(c *ui.Context, actions Actions) {
-	// A file behind a chip of the draft has no card.
-	var cards []*Attachment
-	for _, a := range s.Attachments {
-		if a.Chip == "" {
-			cards = append(cards, a)
+	// Keep the scroll view while any cards remain. A transfer can finish
+	// while another card owns a press, hover or tooltip.
+	visible := func() []*Attachment {
+		var list []*Attachment
+		for _, a := range s.Attachments {
+			if a.Chip == "" {
+				list = append(list, a)
+			}
 		}
+		return list
 	}
-	if len(cards) == 0 {
-		return
+	// Snapshot the fields used to build each card. Progress has its own
+	// bindings and opening the viewer reads the current gallery.
+	type card struct {
+		file                            *Attachment
+		name, mime, path, err, revision string
+		size                            int64
+		status                          AttachmentStatus
+		image                           ui.ImageSource
+		locked                          bool
 	}
-	if s.attachmentsLocked() {
-		actions = nil
+	cards := func() []card {
+		s.observe(AttachmentsPart)
+		locked := s.attachmentsLocked()
+		items := make([]card, 0, len(s.Attachments))
+		for _, a := range s.Attachments {
+			if a.Chip == "" {
+				items = append(items, card{
+					file: a, name: a.Name, mime: a.Mime, path: a.Path, err: a.Error,
+					revision: a.ImageRevision, size: a.Size, status: a.Status, image: a.Image, locked: locked,
+				})
+			}
+		}
+		return items
 	}
-	s.strip(c, cards, actions).Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(8, 2, 2, 2))
+	ui.Show(func() bool {
+		s.observe(AttachmentsPart)
+		return slices.ContainsFunc(s.Attachments, func(a *Attachment) bool { return a.Chip == "" })
+	}, func() {
+		ui.Dynamic(func() {
+			attachmentStrip(c, func() {
+				ui.For(cards, func(item card) *Attachment { return item.file }, func(item card) {
+					edits := actions
+					if item.locked {
+						edits = nil
+					}
+					ui.Dynamic(func() { s.card(c, item.file, visible, edits) })
+				})
+			}).Style(style.Width(style.Fill), style.NoShrink(true), style.Padding(8, 2, 2, 2))
+		})
+	})
 }
 
 // strip is the row of list's cards. With actions nil the cards only show
 // the files, as a queued message's editor does: no Retry or Remove.
 func (s *State) strip(c *ui.Context, list []*Attachment, actions Actions) ui.Element {
+	return attachmentStrip(c, func() {
+		for _, a := range list {
+			s.card(c, a, func() []*Attachment { return list }, actions)
+		}
+	})
+}
+
+func attachmentStrip(c *ui.Context, body func()) ui.Element {
 	// A mask shows as much as its alpha: the stops between the faded ends
 	// are opaque, as a theme's muted fill may be all but transparent.
 	shown := theme.Of(c).Muted
 	shown.A = 255
-	return ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Gap(8)).Children(func() {
-		for _, a := range list {
-			s.card(c, a, list, actions)
-		}
-	}).Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
+	return ui.ScrollView().Style(style.Direction(style.Horizontal), style.Overflow(style.ScrollX), style.Gap(8)).Children(body).Mask(ui.Mask{Image: ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
 		{Color: shown.Alpha(0), At: 0}, {Color: shown, At: 0.03}, {Color: shown, At: 0.97}, {Color: shown.Alpha(0), At: 1},
 	}}})
 }
@@ -277,7 +311,7 @@ func (s *State) strip(c *ui.Context, list []*Attachment, actions Actions) ui.Ele
 // border with Retry once failed; Remove shows on hover. A picture opens
 // the viewer over list's pictures; with actions nil the card has neither
 // Retry nor Remove.
-func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions Actions) {
+func (s *State) card(c *ui.Context, a *Attachment, list func() []*Attachment, actions Actions) {
 	p := theme.Of(c)
 	failed := a.Status == Failed || a.Status == Uncertain
 	busy := a.Status == Preparing || a.Status == Sending || a.Status == Publishing || a.Status == Removing
@@ -300,7 +334,7 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 	media := func(w, h float32) {
 		ui.Box().Style(style.Width(w), style.Height(h), style.NoShrink(true), style.Radius(p.RadiusLg), style.Background(p.Muted), style.Overflow(style.Clip), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			if a.Image != nil {
-				kit.Image(c, a.Image, kit.ImageProps{Width: w, Height: h, Variant: kit.ImageBorderless, Alt: a.Name, OnOpen: func() { s.showImage(a, list) }})
+				kit.Image(c, a.Image, kit.ImageProps{Width: w, Height: h, Variant: kit.ImageBorderless, Alt: a.Name, OnOpen: func() { s.showImage(a, list()) }})
 			} else {
 				ui.Image(icons.FileTypeIcon(cmp.Or(a.Path, a.Name))).Fit(ui.Contain).Style(style.Width(24), style.Height(24))
 			}
@@ -309,6 +343,7 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 					if a.Status == Sending {
 						ui.Text(func() string {
 							s.observe(AttachmentProgressPart)
+							s.observe(AttachmentsPart)
 							return fmt.Sprintf("%d%%", int(a.Progress*100))
 						}).Style(style.FontSize(kit.CaptionFont))
 					} else {
@@ -344,6 +379,7 @@ func (s *State) card(c *ui.Context, a *Attachment, list []*Attachment, actions A
 				Children(func() {
 					ui.Box().Style(style.Width(func() style.Length {
 						s.observe(AttachmentProgressPart)
+						s.observe(AttachmentsPart)
 						return style.Percent(a.Progress * 100)
 					}), style.Height(style.Fill), style.Radius(1), style.Background(p.Primary))
 				})
