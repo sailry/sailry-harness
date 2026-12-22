@@ -912,3 +912,47 @@ func TestPickerSearchAndExpansionRetainOtherRows(t *testing.T) {
 		}
 	}
 }
+
+func TestModelSelectTriggerRetainsEquivalentSelection(t *testing.T) {
+	props := ModelSelectProps{Label: "Model", Model: "chat", Models: []ModelOption{{ID: "chat", Name: "Default", Efforts: []string{"low"}}}, Effort: "low"}
+	tt, notify := modelSelectTester(t, &props, theme.Light, 1, nil)
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	verify := func() {
+		t.Helper()
+		before := len(tt.Remakes())
+		for range 4 {
+			props.Models = slices.Clone(props.Models)
+			props.Teams = slices.Clone(props.Teams)
+			notify()
+			tt.Frame()
+		}
+		for _, r := range tt.Remakes()[before:] {
+			if r.Remade() && strings.Contains(r.At, "/kit/modelselect.go:") {
+				t.Fatalf("equivalent selection rebuilt %d nodes", r.Made)
+			}
+		}
+	}
+	verify()
+	props.Models[0].Name = "Renamed"
+	props.Models[0].Efforts[0] = "high"
+	notify()
+	tt.Frame()
+	if !tt.HasExactText("Renamed") || tt.HasExactText("low") {
+		t.Fatalf("stale model %q", tt.Texts())
+	}
+	props.Teams = []TeamOption{{ID: "team", Name: "Group", Members: []string{"one", "two"}}}
+	props.SelectedTeam = "team"
+	notify()
+	tt.Frame()
+	if !tt.HasExactText("Group") {
+		t.Fatal("missing team")
+	}
+	verify()
+	props.Teams[0].Name = "Revised group"
+	notify()
+	tt.Frame()
+	if !tt.HasExactText("Revised group") {
+		t.Fatal("stale team")
+	}
+}

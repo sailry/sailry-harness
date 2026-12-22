@@ -29,51 +29,73 @@ func ModelSelectBound(c *ui.Context, read func() ModelSelectProps) ui.Element {
 	// popover follows it while open. Snapshot props have nothing to watch.
 	var picker ModelPickerState
 	b.Children(func() {
-		ui.Dynamic(func() {
+		// Keep the selected label and avatar independent of form notifications
+		// and changes to the other choices. Events still read the live props.
+		type display struct {
+			name, effort, provider, role, avatar, team, placeholder, warning string
+			mark, speed                                                      *ui.SVG
+			empty, warned, readOnly                                          bool
+		}
+		type trigger struct {
+			display
+			members []string
+		}
+		current := ui.NewMemoFunc(func() trigger {
 			o := read()
-			p := theme.Of(c)
-			chosen, listed := o.find(o.Model)
-			var chosenRole *RoleOption
+			v := trigger{display: display{empty: o.Model == "", readOnly: o.ReadOnly, placeholder: o.Placeholder}}
 			if o.SelectedRole != "" {
-				for i := range o.Roles {
-					if o.Roles[i].ID == o.SelectedRole {
-						chosenRole = &o.Roles[i]
-						break
+				for _, role := range o.Roles {
+					if role.ID == o.SelectedRole {
+						v.role, v.name, v.avatar = role.ID, role.Name, role.Avatar
+						return v
 					}
 				}
 			}
-			var chosenTeam *TeamOption
 			if o.SelectedTeam != "" {
-				for i := range o.Teams {
-					if o.Teams[i].ID == o.SelectedTeam {
-						chosenTeam = &o.Teams[i]
-						break
+				for _, team := range o.Teams {
+					if team.ID == o.SelectedTeam {
+						v.team, v.name, v.members = team.ID, team.Name, slices.Clone(team.Members)
+						return v
 					}
 				}
 			}
-			name, effort := optionDisplayName(chosen), ""
+			chosen, listed := o.find(o.Model)
+			v.name = optionDisplayName(chosen)
 			switch {
-			case chosenRole != nil:
-				name = chosenRole.Name
-			case chosenTeam != nil:
-				name = chosenTeam.Name
-			case o.Model == "":
-				name = o.None
+			case v.empty:
+				v.name = o.None
 			case !listed:
-				if name = o.Stored; name == "" {
-					name = o.Model[strings.LastIndex(o.Model, "/")+1:]
+				if v.name = o.Stored; v.name == "" {
+					v.name = o.Model[strings.LastIndex(o.Model, "/")+1:]
 				}
 			case slices.Contains(chosen.Efforts, o.Effort):
-				effort = o.Effort
+				v.effort = o.Effort
 			}
+			v.warned = !v.empty && (!listed || o.Unavailable != "")
+			if v.warned {
+				v.warning = o.Unavailable
+			} else if !v.empty {
+				v.mark, v.provider = modelBrandSVG(chosen), chosen.Provider
+				if o.OnSpeedChange != nil && o.Speed != "" && o.Speed != "off" && len(chosen.SpeedOptions) > 0 {
+					v.speed = icons.Zap
+					if o.Speed == "ultrafast" {
+						v.speed = icons.ZapDouble
+					}
+				}
+			}
+			return v
+		}, func(a, b trigger) bool { return a.display == b.display && slices.Equal(a.members, b.members) })
+		ui.Dynamic(func() {
+			v := current.Get()
+			p := theme.Of(c)
+			name, effort := v.name, v.effort
 			value := name
 			if effort != "" {
 				value += " · " + effort
 			}
-			warned := chosenRole == nil && chosenTeam == nil && o.Model != "" && (!listed || o.Unavailable != "")
 			b.Value(value)
-			if warned && o.Unavailable != "" {
-				Tooltip(c, b, o.Unavailable)
+			if v.warned && v.warning != "" {
+				Tooltip(c, b, v.warning)
 			} else {
 				b.Tooltip("")
 			}
@@ -82,35 +104,31 @@ func ModelSelectBound(c *ui.Context, read func() ModelSelectProps) ui.Element {
 					return ui.Text(label).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(1), s.MinWidth(0))
 				}
 				switch {
-				case chosenRole != nil:
-					RoleAvatar(c, chosenRole.ID, chosenRole.Avatar, 16)
+				case v.role != "":
+					RoleAvatar(c, v.role, v.avatar, 16)
 					text(name)
-				case chosenTeam != nil:
-					SquadAvatar(c, chosenTeam.ID, chosenTeam.Members, 16)
+				case v.team != "":
+					SquadAvatar(c, v.team, v.members, 16)
 					text(name)
 				case name == "":
-					text(o.Placeholder).Style(s.TextColor(p.MutedForeground))
-				case o.Model == "":
+					text(v.placeholder).Style(s.TextColor(p.MutedForeground))
+				case v.empty:
 					text(name)
-				case warned:
+				case v.warned:
 					ui.Icon(icons.TriangleAlert).Style(s.FontSize(14), s.Shrink(0), s.TextColor(p.Warning))
 					text(name).Style(s.TextColor(p.MutedForeground))
 				default:
-					modelMark(p, chosen, 16, p.Foreground)
+					modelMark(p, ModelOption{Name: v.name, Provider: v.provider, Mark: v.mark}, 16, p.Foreground)
 					text(name)
 					if effort != "" {
 						ui.Text(effort).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(0), s.TextColor(p.MutedForeground))
 					}
-					if o.OnSpeedChange != nil && o.Speed != "" && o.Speed != "off" && len(chosen.SpeedOptions) > 0 {
-						zap := icons.Zap
-						if o.Speed == "ultrafast" {
-							zap = icons.ZapDouble
-						}
-						ui.Icon(zap).Style(s.FontSize(13), s.Shrink(0), s.TextColor(p.Primary))
+					if v.speed != nil {
+						ui.Icon(v.speed).Style(s.FontSize(13), s.Shrink(0), s.TextColor(p.Primary))
 					}
 				}
 			})
-			if !o.ReadOnly {
+			if !v.readOnly {
 				selectChevron(c, open.Get)
 			}
 		})
