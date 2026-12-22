@@ -142,3 +142,24 @@ func TestUserMessageFoldFollowsWidth(t *testing.T) {
 		t.Fatal("the message still folds once the window is wide again")
 	}
 }
+
+func TestFoldTriggerSurvivesReflow(t *testing.T) {
+	for _, words := range []int{18, 180} {
+		tt := foldTester(strings.Repeat("word ", words), 440)
+		defer tt.Close()
+		before := len(tt.Remakes())
+		for _, width := range []float32{430, 460, 480, 440} {
+			tt.Resize(width, 800)
+			tt.Frame()
+			tt.Frame()
+			if _, ok := foldButton(tt); ok != (words == 180) {
+				t.Fatalf("unexpected fold state at %v for %d words", width, words)
+			}
+		}
+		for _, r := range tt.Remakes()[before:] {
+			if r.Remade() && strings.Contains(r.At, "/conversation/actions.go:") {
+				t.Fatalf("reflow rebuilt footer for %d words: %+v", words, r)
+			}
+		}
+	}
+}

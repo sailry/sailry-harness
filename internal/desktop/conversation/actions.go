@@ -300,6 +300,10 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 	hover := ui.NewSignal(false)
 	row.OnHover(hover.Set)
 	hovered := func() bool { return over() || hover.Get() || row.FocusWithin() }
+	// Reflow may move the footer without crossing the line limit.
+	if fold.long != nil {
+		fold.long = ui.NewMemo(fold.long).Get
+	}
 	row.Style(ui.LiveOpacity(func() float32 {
 		if t.Delivery != NoDelivery || hovered() || fold.long != nil && fold.long() {
 			return 1
@@ -329,20 +333,20 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 		session := s.renderSession
 		if fold.long != nil {
 			s.cache.bindDisclosure(fold.key)
+			ui.Dynamic(func() {
+				if !fold.long() {
+					return
+				}
+				label, chevron := i18n.T(c, "message_expand"), icons.ChevronDown
+				if fold.open {
+					label, chevron = i18n.T(c, "message_collapse"), icons.ChevronUp
+				}
+				quiet(c, kit.GhostLook(c, ui.ButtonBase().Key("fold").Label(label).Expanded(fold.open), false)).Style(st.Height(28), st.PaddingX(8), st.Gap(4)).Children(func() {
+					ui.Text(label).Style(st.FontSize(kit.RowFont), st.SingleLine(true))
+					ui.Icon(chevron).Style(st.FontSize(kit.IconFont))
+				}).OnClick(func() { s.toggleFor(session, fold.key); s.notifyDisclosure(session, fold.key) })
+			})
 		}
-		ui.Dynamic(func() {
-			if fold.long == nil || !fold.long() {
-				return
-			}
-			label, chevron := i18n.T(c, "message_expand"), icons.ChevronDown
-			if fold.open {
-				label, chevron = i18n.T(c, "message_collapse"), icons.ChevronUp
-			}
-			quiet(c, kit.GhostLook(c, ui.ButtonBase().Key("fold").Label(label).Expanded(fold.open), false)).Style(st.Height(28), st.PaddingX(8), st.Gap(4)).Children(func() {
-				ui.Text(label).Style(st.FontSize(kit.RowFont), st.SingleLine(true))
-				ui.Icon(chevron).Style(st.FontSize(kit.IconFont))
-			}).OnClick(func() { s.toggleFor(session, fold.key); s.notifyDisclosure(session, fold.key) })
-		})
 		if t.User != "" {
 			quiet(c, kit.IconButton(c, icons.Copy, i18n.T(c, "message_copy"), 28, false)).OnClick(func() {
 				s.copyText(c, t.User)
