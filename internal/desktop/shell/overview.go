@@ -67,13 +67,13 @@ func (a *App) RenderOverviewButton(c *ui.Context, key string, o *composer.Overvi
 			composer.OverviewButton(c, &entry.state, entry.observed, size)
 			return
 		}
-		composer.OverviewPanelButton(c, &entry.state, entry.observed, size, where.shown, a.action(func() {
+		composer.OverviewPanelButton(c, &entry.state, entry.observed, size, where.shown, func() {
 			if where.shown {
 				a.foldConversationPanel()
 				return
 			}
 			a.openOverview(key)
-		}))
+		})
 	})
 }
 
@@ -109,6 +109,11 @@ func (a *App) openOverview(key string) bool {
 		return false
 	}
 	host := entry.host
+	// A sidebar reselect can request an already visible inspector. Keep
+	// the live tab and its focused controls. A folded tab still needs reveal.
+	if a.PanelOpen && a.Panel.Active == overviewTab(host) && a.Panel.IsModuleTab(a.Panel.Active) {
+		return true
+	}
 	// A parked tab retains only identifiers. Rendering resolves the current
 	// frame's actions and data after the owning transcript has been built.
 	resolve := func() *overviewPopover {

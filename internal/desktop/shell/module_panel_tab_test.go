@@ -439,7 +439,10 @@ func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
 										events = append(events, "-"+key)
 									}
 								},
-								CustomBody: func(c *ui.Context, _ func()) { ui.Text(text) },
+								CustomBody: func(c *ui.Context, _ func()) {
+									ui.Text(text)
+									ui.TextInput(ui.NewSignal("")).Element.Label("Contact notes")
+								},
 							}, HeaderButton)
 						},
 					}
@@ -460,6 +463,24 @@ func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
 	settle(tt)
 	if !tt.HasText(body) || a.Panel.Active != overviewTab(a.CapturePanelHost(scope)) || !slices.Equal(events, []string{"+contactA"}) {
 		t.Fatalf("initial tab %v, callbacks %v, texts %v", a.Panel.Active, events, tt.Texts())
+	}
+	if err := tt.Focus("Contact notes"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Draft")
+	settle(tt)
+	before := a.requests.Peek()
+	for range 4 {
+		if !a.RevealOverview(scope) {
+			t.Fatal("visible overview was not recognized")
+		}
+		tt.Frame()
+	}
+	if n := a.requests.Peek() - before; n != 0 {
+		t.Fatalf("reselecting a visible overview sent %d window updates", n)
+	}
+	if field, ok := tt.AccessByRole(ui.RoleTextField, "Contact notes"); !ok || !field.Focused || field.Value != "Draft" {
+		t.Fatalf("contact notes lost their focus or draft: %+v", field)
 	}
 	for _, window := range []float32{1280, 1650, 2100} {
 		if got := a.clampPluginDetails(a.pluginWorkspacePrefs().Width, window, NavWidth); got != 360 {
@@ -490,8 +511,17 @@ func TestOverviewTabFollowsNativePanelScope(t *testing.T) {
 	if !tt.HasText(body) || tt.HasText("First body") || tt.HasText("Second body") {
 		t.Fatalf("stale body in restored panel: %v", tt.Texts())
 	}
+	a.foldConversationPanel()
+	settle(tt)
+	if a.PanelOpen || tt.HasText(body) || !a.RevealOverview(scope) {
+		t.Fatal("could not reveal the folded overview")
+	}
+	settle(tt)
+	if !a.PanelOpen || !tt.HasText(body) || a.Panel.Active != overviewTab(a.CapturePanelHost(scope)) {
+		t.Fatal("reselecting a contact did not restore its folded overview")
+	}
 	a.CloseWindowBindings()
-	if !slices.Equal(events, []string{"+contactA", "-contactA", "+contactB", "-contactB", "+contactA", "-contactA"}) {
+	if !slices.Equal(events, []string{"+contactA", "-contactA", "+contactB", "-contactB", "+contactA", "-contactA", "+contactA", "-contactA"}) {
 		t.Fatalf("unbalanced notifications %v", events)
 	}
 }
