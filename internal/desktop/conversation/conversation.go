@@ -863,12 +863,19 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 	first, last := i == 0, i == n-1
 	// The list anchors the row's top by ID. Keep the message at the same
 	// offset when an older page moves it away from the first row.
-	bottom := float32(turnBottom)
-	if last {
-		bottom = 24
+	padding := func(end bool) st.Attr {
+		bottom := float32(turnBottom)
+		if end {
+			bottom = 24
+		}
+		return st.Padding(turnTop, padX, bottom, padX)
+	}
+	inset := padding(last)
+	if cache := s.cache; cache != nil && cache.last != nil {
+		inset = st.Dynamic(func() st.Attr { return padding(cache.last()) })
 	}
 	q, current, marked := s.highlight(session, i, t)
-	col := ui.Column().Style(st.Width(st.Fill), st.MaxWidth(theme.ContentWidth), st.Margin(0, st.AutoMargin), st.Padding(turnTop, padX, bottom, padX)).Style(st.Gap(turnGap)).Selectable()
+	col := ui.Column().Style(st.Width(st.Fill), st.MaxWidth(theme.ContentWidth), st.Margin(0, st.AutoMargin), inset).Style(st.Gap(turnGap)).Selectable()
 	if t.Arriving && (s.cache == nil || !s.cache.arrived) {
 		col.Style(blockEnter)
 		if s.cache != nil {

@@ -396,6 +396,7 @@ func TestPublishedComplexRowsIgnoreIdleDeliveries(t *testing.T) {
 		View(c, s, "chat", turns, session, a)
 	}, 1100, 900)
 	defer tt.Close()
+	tt.SetLocale("en")
 	tt.Frame()
 	update := func() { s.UpdateSession("chat", turns, session, a) }
 	for i := range 10 {
@@ -407,8 +408,22 @@ func TestPublishedComplexRowsIgnoreIdleDeliveries(t *testing.T) {
 	if len(rowButtons(tt, "changed.go")) == 0 {
 		t.Fatal("new checkpoint missing")
 	}
+	edit := i18n.In("en", "message_edit")
+	if b, ok := tt.AccessByRole(ui.RoleButton, edit); !ok || b.Disabled {
+		t.Fatal("missing enabled Edit")
+	}
 	turns[0].Controls.NoEdit = true
-	checkRowRefresh(t, tt, true, update)
+	checkRowRefresh(t, tt, false, update)
+	if b, ok := tt.AccessByRole(ui.RoleButton, edit); !ok || !b.Disabled {
+		t.Fatal("Edit was not disabled")
+	}
+	turns[0].Controls.ReadOnly = true
+	checkRowRefresh(t, tt, false, update)
+	if _, ok := tt.AccessByRole(ui.RoleButton, edit); ok {
+		t.Fatal("read-only message kept Edit")
+	}
+	turns[0].Controls.ReadOnly = false
+	checkRowRefresh(t, tt, false, update)
 	s.setWork("chat", "work-review", true)
 	tt.Frame()
 	checkRowRefresh(t, tt, false, update)

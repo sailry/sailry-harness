@@ -1,6 +1,7 @@
 package live
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -35,6 +36,11 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 			snapshot.Page.Session, snapshot.Page.Revision = id, 1
 			if tc.history {
 				snapshot.Page = cacheTestPage(id, 1, earlier)
+				if !tc.busy {
+					// A finished answer remains visible through local submission,
+					// queue admission, claim and the canonical input handoff.
+					snapshot.Page.Entries[1].Parts = []protocol.ConversationPart{{Kind: "text", Data: strings.Repeat("Previous answer.\n\n", 180)}}
+				}
 			}
 			if tc.busy {
 				parent := &snapshot.Page.Runs[0]
@@ -90,6 +96,7 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 					r.conversationSeen[id] = true
 					state, _ := r.conversationState(id)
 					r.projectWatchedConversation(c, cv, id, state)
+					r.projectControls(c, cv, comp)
 					comp.Running = cv.Running()
 					*ctx = composer.Context{LongTaskMode: &r.App.LongTaskMode, Models: models, Queue: cv.Queue, Activity: composer.Activity{Connected: true}}
 					r.projectComposerQueue(x, ctx)
@@ -101,6 +108,7 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				})
 			}, 1050, 950, 1, locale, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
 			tt.SetFocused(true)
 			tt.MoveTo(ui.Point{X: -1, Y: -1})
 			comp.Focus()
@@ -122,6 +130,7 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 					t.Fatal("the parent's child call is missing from the mounted transcript")
 				}
 			}
+			beforeSend := len(tt.Remakes())
 			if tc.command == "queue_turn" {
 				tt.Key(0, ui.KeyTab)
 			} else {
@@ -168,6 +177,14 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				t.Helper()
 				r.App.NotifySession(cv.ID)
 				tt.Frame()
+				if tc.history && !tc.busy {
+					for _, remade := range tt.Remakes()[beforeSend:] {
+						if remade.Remade() && remade.Made > 100 {
+							t.Errorf("%s rebuilt the previous answer at %s (%d elements)", stage, remade.At, remade.Made)
+						}
+					}
+					beforeSend = len(tt.Remakes())
+				}
 				field, ok := tt.AccessByRole(ui.RoleTextField, editor)
 				if !ok || !field.Focused || field.Bounds.H <= 0 || r.App.Composer(cv.ID) != comp {
 					t.Fatalf("%s: composer hidden, unfocused or remounted: %+v", stage, field)

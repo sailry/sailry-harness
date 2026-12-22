@@ -176,6 +176,20 @@ func TestTranscriptAppendRetainsOnlyUnchangedSources(t *testing.T) {
 	if retainsTranscriptSources(page, next, []attachmentPart{{entry: len(page.Entries)}}) {
 		t.Fatal("new resource ignored")
 	}
+	next.Runs = append(next.Runs, protocol.ConversationRun{Turn: protocol.TurnID{2}, Worktree: page.Runs[0].Worktree})
+	if !retainsTranscriptSources(page, next, nil) {
+		t.Fatal("new run invalidated the previous turn")
+	}
+	next.Runs[1].Input = &protocol.ConversationSentInput{Attachments: []protocol.Attachment{{ID: protocol.AttachmentID{2}}}}
+	if retainsTranscriptSources(page, next, nil) {
+		t.Fatal("new input attachment ignored")
+	}
+	next.Runs[1].Input = nil
+	next.Runs[1].Worktree[0]++
+	if retainsTranscriptSources(page, next, nil) {
+		t.Fatal("new root ignored")
+	}
+	next.Runs = next.Runs[:1]
 	next.Runs[0].Worktree[0]++
 	if retainsTranscriptSources(page, next, nil) {
 		t.Fatal("worktree change ignored")

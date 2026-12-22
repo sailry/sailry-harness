@@ -78,6 +78,13 @@ func sameTranscriptSources(a, b protocol.ConversationPage) bool {
 	return true
 }
 
+func inputAttachments(input *protocol.ConversationSentInput) []protocol.Attachment {
+	if input == nil {
+		return nil
+	}
+	return input.Attachments
+}
+
 // An entry append changes the page and control facts, but the client shares
 // existing immutable parts. Keep lazy Markdown registrations for that prefix.
 // A replacement, page eviction, new image reference or worktree change still
@@ -86,13 +93,21 @@ func retainsTranscriptSources(a, b protocol.ConversationPage, parts []attachment
 	if sameTranscriptSources(a, b) {
 		return true
 	}
-	if a.Session != b.Session || len(b.Entries) < len(a.Entries) || len(a.Runs) != len(b.Runs) {
+	if a.Session != b.Session || len(b.Entries) < len(a.Entries) || len(b.Runs) < len(a.Runs) {
 		return false
+	}
+	// An admitted run can precede its input by several publications. A
+	// run on an existing root introduces no new resolver on its own.
+	for _, run := range b.Runs[len(a.Runs):] {
+		if run.Joined != nil || run.Input != nil && len(run.Input.Attachments) != 0 ||
+			!slices.ContainsFunc(a.Runs, func(old protocol.ConversationRun) bool { return old.Worktree == run.Worktree }) {
+			return false
+		}
 	}
 	for i, run := range a.Runs {
 		next := b.Runs[i]
 		if run.Turn != next.Turn || run.Worktree != next.Worktree || !sameAttachmentFact(run.Joined, next.Joined) ||
-			(run.Input == nil) != (next.Input == nil) || run.Input != nil && !slices.Equal(run.Input.Attachments, next.Input.Attachments) {
+			!slices.Equal(inputAttachments(run.Input), inputAttachments(next.Input)) {
 			return false
 		}
 	}

@@ -141,6 +141,22 @@ func quiet(c *ui.Context, b ui.Element) ui.Element {
 	return b.Style(st.TextColor(p.Description()), st.Hover(st.TextColor(p.Foreground)), st.Pressed(st.TextColor(p.Foreground)))
 }
 
+// A guidance input shares its parent's actions except for Edit.
+func (s *State) turnControls(t *Turn) func() Controls {
+	cache := s.cache
+	if cache == nil || cache.controls == nil {
+		return func() Controls { return t.Controls }
+	}
+	if t.ID == cache.id {
+		return cache.controls
+	}
+	return func() Controls {
+		ctl := cache.controls()
+		ctl.NoEdit = true
+		return ctl
+	}
+}
+
 // footer is the ended run's row: Copy, Read aloud, the fork menu (Fork,
 // Rewind, New worktree), Retry where the run can run again, the export
 // menu (Markdown, HTML, Image), and the time it finished while the pointer
@@ -185,37 +201,40 @@ func (s *State) footer(c *ui.Context, t *Turn, over func() bool, actions Actions
 				s.NotifySession(session)
 			})
 		}
-		if !t.Reply.Notice {
-			// A read-only session forks, rewinds and branches nothing.
-			if !s.hideTurnMenus {
-				if ctl := t.Controls; ctl.ReadOnly {
-				} else if ctl.Busy {
-					ui.Row().Key("fork-busy").Style(st.Width(28), st.Height(28), st.Align(st.Center), st.Justify(st.Center)).Label(i18n.T(c, "chat_fork")).Role(ui.RoleStatus).
-						Children(func() { kit.Loader(c, kit.IconFont) })
-				} else {
-					kit.MenuButton(c, "fork-"+t.ID, func(b ui.Element) {
-						quiet(c, kit.IconLook(c, b, icons.Network, i18n.T(c, "chat_fork"), "", 28, false))
-					}, func(m *kit.Menu) {
-						if m.Item(i18n.T(c, "chat_fork")).Icon(icons.Network).Disabled(ctl.NoFork).Chosen() {
-							actions.Fork(t.ID)
-						}
-						if m.Item(i18n.T(c, "chat_rewind")).Icon(icons.Undo).Disabled(ctl.NoRewind).Chosen() {
-							s.AskRewind(session, t.ID)
-						}
-						if !ctl.HideWorktree && m.Item(i18n.T(c, "worktree_create")).Icon(icons.Plus).Disabled(ctl.NoWorktree).Chosen() {
-							actions.Worktree(t.ID)
-						}
-					})
+		hidden, controls := s.hideTurnMenus, s.turnControls(t)
+		ui.Dynamic(func() {
+			ctl := controls()
+			if !t.Reply.Notice {
+				// A read-only session forks, rewinds and branches nothing.
+				if !hidden && !ctl.ReadOnly {
+					if ctl.Busy {
+						ui.Row().Key("fork-busy").Style(st.Width(28), st.Height(28), st.Align(st.Center), st.Justify(st.Center)).Label(i18n.T(c, "chat_fork")).Role(ui.RoleStatus).
+							Children(func() { kit.Loader(c, kit.IconFont) })
+					} else {
+						kit.MenuButton(c, "fork-"+t.ID, func(b ui.Element) {
+							quiet(c, kit.IconLook(c, b, icons.Network, i18n.T(c, "chat_fork"), "", 28, false))
+						}, func(m *kit.Menu) {
+							if m.Item(i18n.T(c, "chat_fork")).Icon(icons.Network).Disabled(ctl.NoFork).Chosen() {
+								actions.Fork(t.ID)
+							}
+							if m.Item(i18n.T(c, "chat_rewind")).Icon(icons.Undo).Disabled(ctl.NoRewind).Chosen() {
+								s.AskRewind(session, t.ID)
+							}
+							if !ctl.HideWorktree && m.Item(i18n.T(c, "worktree_create")).Icon(icons.Plus).Disabled(ctl.NoWorktree).Chosen() {
+								actions.Worktree(t.ID)
+							}
+						})
+					}
+				}
+				if Resendable(t.Reply.Status) && (!ctl.ReadOnly || ctl.Retryable) {
+					quiet(c, kit.IconButton(c, icons.RotateCw, i18n.T(c, "chat_retry"), 28, false)).OnClick(func() { actions.Retry(t.ID) })
 				}
 			}
-			if Resendable(t.Reply.Status) && (!t.Controls.ReadOnly || t.Controls.Retryable) {
-				quiet(c, kit.IconButton(c, icons.RotateCw, i18n.T(c, "chat_retry"), 28, false)).OnClick(func() { actions.Retry(t.ID) })
+			// The demo's conversations are in no file: it has no export menu.
+			if !kit.Demo(c) && !hidden {
+				exportMenu(c, "export-"+t.ID, t.ID, ctl.NoExport, actions)
 			}
-		}
-		// The demo's conversations are in no file: it has no export menu.
-		if !kit.Demo(c) && !s.hideTurnMenus {
-			exportMenu(c, "export-"+t.ID, t.ID, t.Controls.NoExport, actions)
-		}
+		})
 		if !t.Reply.Finished.IsZero() {
 			ui.Show(hovered, func() { ui.Text(t.Reply.Finished.Format("15:04")).Style(st.FontSize(kit.RowFont), st.SingleLine(true)) })
 		}
@@ -288,11 +307,21 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 		return 0
 	}))
 	row.Children(func() {
-		switch t.Delivery {
-		case Sending:
-			ui.Text(i18n.T(c, "turn_sending")).Style(st.FontSize(kit.RowFont), st.SingleLine(true))
-		case WaitingToStart:
-			ui.Text(i18n.T(c, "turn_queued")).Style(st.FontSize(kit.RowFont), st.SingleLine(true))
+		if t.Delivery != NoDelivery {
+			cache := s.cache
+			ui.Text(func() string {
+				delivery := t.Delivery
+				if cache != nil && cache.delivery != nil && cache.id == t.ID {
+					delivery = cache.delivery()
+				}
+				switch delivery {
+				case Sending:
+					return i18n.T(c, "turn_sending")
+				case WaitingToStart:
+					return i18n.T(c, "turn_queued")
+				}
+				return ""
+			}).Style(st.FontSize(kit.RowFont), st.SingleLine(true))
 		}
 		if t.Delivery == NoDelivery && !t.Sent.IsZero() {
 			ui.Show(hovered, func() { ui.Text(t.Sent.Format("15:04")).Style(st.FontSize(kit.RowFont), st.SingleLine(true)) })
@@ -319,9 +348,16 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 		}
 		// A read-only session has no Edit; elsewhere it is disabled while it
 		// cannot apply or an editor is already open.
-		if t.Delivery == NoDelivery && !t.Controls.ReadOnly {
-			quiet(c, kit.IconButton(c, icons.Writing, i18n.T(c, "message_edit"), 28, t.Editing != nil)).
-				Disabled(t.Controls.NoEdit || t.Editing != nil).OnClick(func() { actions.Edit(t.ID) })
+		if t.Delivery == NoDelivery && !alignStart {
+			controls := s.turnControls(t)
+			visible := ui.NewMemo(func() bool { return !controls().ReadOnly })
+			ui.Dynamic(func() {
+				if !visible.Get() {
+					return
+				}
+				quiet(c, kit.IconButton(c, icons.Writing, i18n.T(c, "message_edit"), 28, t.Editing != nil)).
+					Disabled(func() bool { return controls().NoEdit || t.Editing != nil }).OnClick(func() { actions.Edit(t.ID) })
+			})
 		}
 	})
 }

@@ -487,6 +487,10 @@ func (l *transcriptList) key(i int) any {
 // Keep parsing, streaming and open detail state only for the lifetime of
 // this slot's keyed virtual row.
 type turnCache struct {
+	delivery     func() Delivery
+	id           string
+	last         func() bool
+	controls     func() Controls
 	changes      func() *Changes
 	mount        *sessionMount
 	binding      *replyBinding
@@ -575,6 +579,27 @@ func (l *transcriptList) view() ui.Element {
 			}
 			return i
 		})
+		// Appending a run changes the previous row's bottom inset and
+		// action availability, not its message body.
+		cache.id = id
+		cache.last = ui.NewMemo(func() bool {
+			m.revision.Get()
+			return len(m.turns) != 0 && m.turns[len(m.turns)-1].ID == id
+		}).Get
+		cache.delivery = func() Delivery {
+			m.revision.Get()
+			if i := index.Get(); i >= 0 {
+				return m.turns[i].Delivery
+			}
+			return NoDelivery
+		}
+		cache.controls = ui.NewMemo(func() Controls {
+			m.revision.Get()
+			if i := index.Get(); i >= 0 {
+				return m.turns[i].Controls
+			}
+			return Controls{ReadOnly: true, NoExport: true}
+		}).Get
 		// A checkpoint can change independently of the transcript generation.
 		cache.changes = func() *Changes {
 			m.revision.Get()

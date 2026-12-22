@@ -44,7 +44,6 @@ type textPresentation struct {
 	user, anchor                                 string
 	sent, finished                               time.Time
 	elapsed                                      time.Duration
-	controls                                     Controls
 	reading, compact, last, notice, userExpanded bool
 	readonly, hideMenus, hideChanges             bool
 	connection                                   Connection
@@ -293,6 +292,7 @@ type publishedTranscript interface {
 }
 
 type publishedRow struct {
+	outgoing   bool
 	compaction *Compaction
 	extras     inputExtras
 	history    bool
@@ -316,7 +316,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	}
 	t := &m.turns[i]
 	gen := host.TranscriptGeneration()
-	if gen == 0 || t.Editing != nil || t.Arriving || t.InputOnly || t.Delivery != NoDelivery {
+	if gen == 0 || t.Editing != nil {
 		return nil
 	}
 	key := m.presentation(i)
@@ -349,6 +349,26 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	}
 	sameInput := func() bool {
 		return prev.extras.matches(m, t.ID, t.ExternalSender, t.Origin, t.Marker) && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t)
+	}
+	// The temporary input is owned by the sender. Its admission label
+	// follows Delivery while its bubble and image handles stay mounted.
+	if t.InputOnly && t.Delivery != NoDelivery && plain {
+		key.generation, key.catalog = 0, 0
+		if prev != nil && prev.outgoing && prev.key == key && sameInput() {
+			return prev
+		}
+		next := &publishedRow{outgoing: true, key: key, revision: revision}
+		if !next.input.capture(t.Images, t.Files) || !next.guidance.capture(m, t) {
+			return nil
+		}
+		next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
+		return next
+	}
+	if t.Arriving || t.InputOnly || t.Delivery != NoDelivery {
+		return nil
+	}
+	if prev != nil && prev.outgoing {
+		prev = nil
 	}
 	if plain && (t.Reply.Status == Running || t.Reply.Status == Stopping) {
 		frame := key
@@ -398,8 +418,8 @@ func (m *sessionMount) presentation(i int) textPresentation {
 	}
 	return textPresentation{
 		invalidation: m.invalidation, speakers: s.speakerMode(), user: t.User,
-		sent: t.Sent, finished: r.Finished, elapsed: r.Elapsed, controls: t.Controls, notice: r.Notice,
-		reading: reading, compact: m.state.CompactDisplay, last: i == len(m.turns)-1,
+		sent: t.Sent, finished: r.Finished, elapsed: r.Elapsed, notice: r.Notice,
+		reading: reading, compact: m.state.CompactDisplay, last: s.Connection != Connected && i == len(m.turns)-1,
 		readonly: s.ReadOnly, connection: s.Connection,
 		hideMenus: s.HideTurnMenus, hideChanges: s.HideTurnChanges,
 		anchor: m.state.anchorsMD[m.id], userExpanded: m.state.opened("user-more-" + t.ID),

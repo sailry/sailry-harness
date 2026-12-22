@@ -418,6 +418,7 @@ func TestCompletedTextRetainsOnlyUnchangedRows(t *testing.T) {
 		View(c, s, id, turns, sess, a)
 	}, 720, 520)
 	defer tt.Close()
+	tt.SetLocale("en")
 	tt.Frame()
 	refresh := func(changed bool) {
 		t.Helper()
@@ -442,10 +443,13 @@ func TestCompletedTextRetainsOnlyUnchangedRows(t *testing.T) {
 	if !tt.HasText("other answer") || tt.HasText("first answer") {
 		t.Fatal("same-length reply edit lost")
 	}
-	turns[0].Controls.NoEdit = true
-	refresh(true)
-	turns[0].Controls.NoEdit = false
-	refresh(true)
+	for _, disabled := range []bool{true, false} {
+		turns[0].Controls.NoEdit = disabled
+		refresh(false)
+		if b, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "message_edit")); !ok || b.Disabled != disabled {
+			t.Fatalf("Edit did not follow controls: found %v disabled %v", ok, b.Disabled)
+		}
+	}
 	sess.Connection = Offline
 	refresh(true)
 	sess.Connection = Connected

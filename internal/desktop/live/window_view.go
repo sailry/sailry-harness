@@ -132,10 +132,12 @@ func (x *conversationActions) TranscriptClock(row int) (time.Time, time.Time) {
 }
 
 // TranscriptGeneration identifies immutable feed content in the ordinary
-// conversation. Local controls and presentation still vary within a generation.
+// conversation. A pending handoff can temporarily supply the new run's
+// input. The row compares that input separately, so older rows still use
+// the feed's generation and resource bindings during admission.
 func (x *conversationActions) TranscriptGeneration() uint64 {
 	p := x.r.conversationPresentations[x.cv]
-	if x.mounted != nil || x.mountedDraft != nil || p.preview || p.offline || p.overlay != nil {
+	if x.mounted != nil || x.mountedDraft != nil || p.preview || p.offline {
 		return 0
 	}
 	return p.generation
