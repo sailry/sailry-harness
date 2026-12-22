@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -26,9 +27,13 @@ func TestPluginRegistryWaitsForWorktree(t *testing.T) {
 		return len(root.queue)
 	}
 	before := queued()
+	var comp composer.State
+	var projected composer.Context
 	for range 3 {
-		if root.pluginRegistry(scope) != nil || len(root.pluginViews.registries) != 0 || queued() != before {
-			t.Fatal("a missing worktree must not allocate a registry or schedule another projection")
+		registry := root.pluginRegistry(scope)
+		root.projectPluginStatus(&comp, &projected, scope, registry)
+		if registry != nil || len(root.pluginViews.registries) != 0 || len(root.pluginStatus) != 0 || queued() != before {
+			t.Fatal("a missing worktree must not allocate a registry, watch status or schedule another projection")
 		}
 	}
 	snapshot.Cursor++
@@ -51,6 +56,12 @@ func TestPluginRegistryWaitsForWorktree(t *testing.T) {
 	registry := root.pluginRegistry(scope)
 	if registry == nil || root.pluginRegistry(scope) != registry || queued() != before+1 {
 		t.Fatal("the arriving worktree did not create a single reusable registry")
+	}
+	root.projectPluginStatus(&comp, &projected, scope, registry)
+	feed := root.registryOwner(registry).status
+	root.projectPluginStatus(&comp, &projected, scope, registry)
+	if feed == nil || root.registryOwner(registry).status != feed || len(root.pluginStatus) != 1 {
+		t.Fatal("the ready worktree did not retain its status subscription")
 	}
 }
 

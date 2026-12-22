@@ -82,24 +82,28 @@ func (r *Runtime) statusFeed(scope protocol.PluginUiStatusScope) *pluginStatusFe
 		feed.generation++
 		generation := feed.generation
 		r.observe(func() {
-			observer, err := r.controller.Watch(ctx, "watch_status", body)
-			if err != nil {
+			disconnected := func() {
+				// Retiring the presentation already invalidates its generation.
+				// Do not wake the window to process its own cancellation.
+				if ctx.Err() != nil {
+					return
+				}
 				r.enqueue(func(*ui.Context) {
 					if feed.generation == generation {
 						feed.view.Connected = false
 					}
 				})
+			}
+			observer, err := r.controller.Watch(ctx, "watch_status", body)
+			if err != nil {
+				disconnected()
 				return
 			}
 			defer observer.Close()
 			for {
 				value, err := observer.Next(ctx)
 				if err != nil {
-					r.enqueue(func(*ui.Context) {
-						if feed.generation == generation {
-							feed.view.Connected = false
-						}
-					})
+					disconnected()
 					return
 				}
 				var view pluginStatusView
@@ -174,11 +178,17 @@ func (r *Runtime) closePluginStatus() {
 }
 
 func (r *Runtime) projectPluginStatus(comp *composer.State, context *composer.Context, scope protocol.PluginContext, registry *plugins.Registry) {
+	context.Activity.Badges = nil
+	// A session can arrive before its worktree. Without a registry the
+	// watcher would be dropped at frame end and wake the next projection.
+	if registry == nil {
+		comp.SetStatusCallbacks(nil)
+		return
+	}
 	feed := r.statusFeed(protocol.PluginUiStatusScope{Worktree: scope.Worktree, Session: scope.Session})
 	if owner := r.localRuntime().registryOwner(registry); owner != nil {
 		owner.status = feed
 	}
-	context.Activity.Badges = nil
 	if feed == nil {
 		comp.SetStatusCallbacks(nil)
 		return
@@ -192,17 +202,15 @@ func (r *Runtime) projectPluginStatus(comp *composer.State, context *composer.Co
 			continue
 		}
 		id := pluginStatusIdentity(entry)
-		if registry != nil {
-			if key, ok := registry.Key(entry.Package, entry.Declaration.ID); ok {
-				keys[id] = key
-			}
-			if !closedPackages[entry.Package] {
-				closedPackages[entry.Package] = true
-				for _, closed := range registry.TakeClosed(entry.Package) {
-					captured := entry
-					captured.Declaration.ID = closed
-					delete(feed.open, pluginStatusIdentity(captured))
-				}
+		if key, ok := registry.Key(entry.Package, entry.Declaration.ID); ok {
+			keys[id] = key
+		}
+		if !closedPackages[entry.Package] {
+			closedPackages[entry.Package] = true
+			for _, closed := range registry.TakeClosed(entry.Package) {
+				captured := entry
+				captured.Declaration.ID = closed
+				delete(feed.open, pluginStatusIdentity(captured))
 			}
 		}
 		pending := feed.pending[id]
@@ -210,8 +218,7 @@ func (r *Runtime) projectPluginStatus(comp *composer.State, context *composer.Co
 		if !visible {
 			continue
 		}
-		ready := entry.Declaration.Kind == "button" && entry.Invoke != nil ||
-			registry != nil && registry.Ready(entry.Package)
+		ready := entry.Declaration.Kind == "button" && entry.Invoke != nil || registry.Ready(entry.Package)
 		available := entry.State.Enabled
 		if pending != nil {
 			available = !pending.active
@@ -266,7 +273,7 @@ func (r *Runtime) projectPluginStatus(comp *composer.State, context *composer.Co
 				return false
 			}
 			_, exists := sources[id]
-			if !exists || registry == nil {
+			if !exists {
 				return false
 			}
 			key, exists := keys[id]
