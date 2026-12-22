@@ -128,11 +128,31 @@ func matchesBlocks(prefix, blocks []Block) bool {
 	return true
 }
 
+// Compare the common fields directly. Boxing two Call values per tool on
+// every text delta otherwise allocates in proportion to the entire history.
 // Live loaders are scoped to the same page, call and detail revision.
-func sameCall(prev, call Call) bool {
-	if (prev.Load == nil) != (call.Load == nil) || (prev.BackgroundDetail == nil) != (call.BackgroundDetail == nil) {
+func sameCall(a, b Call) bool {
+	return a.ID == b.ID && a.Name == b.Name && a.State == b.State && a.DetailRevision == b.DetailRevision &&
+		a.Running == b.Running && a.AwaitingModel == b.AwaitingModel && a.Pending == b.Pending &&
+		a.Label == b.Label && a.LabelKey == b.LabelKey && a.Icon == b.Icon && a.Detail == b.Detail &&
+		a.Code == b.Code && a.Error == b.Error && a.Failed == b.Failed && a.Warning == b.Warning &&
+		a.Standalone == b.Standalone && a.Terminal == b.Terminal && a.Lines == b.Lines && a.Hits == b.Hits &&
+		a.Publication == b.Publication && a.EarlyPreview == b.EarlyPreview &&
+		a.wrap == b.wrap && a.count == b.count && a.steady == b.steady &&
+		(a.Load == nil) == (b.Load == nil) && (a.BackgroundDetail == nil) == (b.BackgroundDetail == nil) &&
+		(a.Background == b.Background || reflect.DeepEqual(a.Background, b.Background)) &&
+		sameCallOutput(a.Output, b.Output)
+}
+
+func sameCallOutput(a, b *Output) bool {
+	if a == b {
+		return true
+	}
+	if a == nil || b == nil || a.Copy != nil || b.Copy != nil || a.AttachCards != nil || b.AttachCards != nil {
 		return false
 	}
-	prev.Load, call.Load, prev.BackgroundDetail, call.BackgroundDetail = nil, nil, nil, nil
-	return reflect.DeepEqual(prev, call)
+	assets := projectedAttachments{images: a.Images, files: a.Publications}
+	return a.Text == b.Text && a.Command == b.Command && a.Failure == b.Failure && a.ToolFailure == b.ToolFailure &&
+		slices.Equal(a.Paths, b.Paths) && slices.Equal(a.Notices, b.Notices) && assets.matches(b.Images, b.Publications) &&
+		(a.Diff == b.Diff || reflect.DeepEqual(a.Diff, b.Diff)) && (a.Table == b.Table || reflect.DeepEqual(a.Table, b.Table))
 }
