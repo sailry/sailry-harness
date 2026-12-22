@@ -131,7 +131,7 @@ func TestPublicationVersionRecovery(t *testing.T) {
 		}
 		answer(0)
 		frame()
-		if len(opened) != 2 || r.publicationRetry.Peek() != nil {
+		if len(opened) != 2 || r.attachments.retry.Peek() != nil {
 			t.Fatal("cancel opened the file or kept the prompt")
 		}
 		x.FileAction(old, conversation.OpenExternal)
@@ -157,7 +157,7 @@ func TestPublicationVersionRecovery(t *testing.T) {
 		write("version tri")
 		answer(1)
 		frame()
-		if len(opened) != 3 || r.publicationRetry.Peek() != nil {
+		if len(opened) != 3 || r.attachments.retry.Peek() != nil {
 			t.Fatal("accepted a different version after confirmation")
 		}
 		destination := filepath.Join(t.TempDir(), name)
@@ -175,7 +175,7 @@ func TestPublicationVersionRecovery(t *testing.T) {
 		x.FileAction(old, conversation.OpenExternal)
 		frame()
 		r.dismissPublicationRetry(id)
-		if r.publicationRetry.Peek() != nil {
+		if r.attachments.retry.Peek() != nil {
 			t.Fatal("retired feed kept an active confirmation")
 		}
 		frame()
@@ -186,7 +186,7 @@ func TestPublicationVersionRecovery(t *testing.T) {
 		delete(r.attachments.files, attachmentKey(cv.ID, old.ID))
 		answer(1)
 		frame()
-		if len(opened) != 3 || r.publicationRetry.Peek() != nil {
+		if len(opened) != 3 || r.attachments.retry.Peek() != nil {
 			t.Fatal("accepted a retired card")
 		}
 	})

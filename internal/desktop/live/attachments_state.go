@@ -84,6 +84,7 @@ type attachmentState struct {
 	items                  map[*composer.Attachment]*attachmentRecord
 	files                  map[string]attachmentDescriptor
 	publications           map[string]*attachmentPublication
+	retry                  *ui.Signal[*publicationRetry]
 	previews               map[string]attachmentDescriptor
 	previewContent         map[string]protocol.ArtifactContent
 	previewRichDocs        map[string]richDocumentPayload
@@ -105,9 +106,6 @@ type attachmentState struct {
 }
 
 func (r *Runtime) initAttachments() {
-	if r.parent == nil {
-		r.publicationRetry = ui.NewSignal[*publicationRetry](nil)
-	}
 	ctx, cancel := context.WithCancel(r.ctx)
 	r.attachments = &attachmentState{ctx: ctx, cancel: cancel, items: map[*composer.Attachment]*attachmentRecord{}, files: map[string]attachmentDescriptor{}, publications: map[string]*attachmentPublication{}, previews: map[string]attachmentDescriptor{}, previewContent: map[string]protocol.ArtifactContent{}, previewRichDocs: map[string]richDocumentPayload{}, documents: map[string]*attachmentDocumentImage{}, slots: make(chan struct{}, 2), imageSessions: map[string]*attachmentImageState{}, imageSlots: make(chan struct{}, 2), temporary: map[string]func(){}}
 	if r.parent != nil && r.parent.attachments != nil {
@@ -115,6 +113,7 @@ func (r *Runtime) initAttachments() {
 		r.attachments.gifBudget = r.parent.attachments.gifBudget
 	} else {
 		r.attachments.gifBudget = semaphore.NewWeighted(gifWindowBudget)
+		r.attachments.retry = ui.NewSignal[*publicationRetry](nil)
 	}
 	if r.App != nil && r.App.Panel != nil {
 		r.bindArtifactCallbacks()

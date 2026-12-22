@@ -91,9 +91,8 @@ type Runtime struct {
 	controller *client.Client
 	ctx        context.Context
 	// filePreview is the window's preview dialog (file_preview.go).
-	filePreview      *filePreview
-	publicationRetry *ui.Signal[*publicationRetry]
-	pendingFileLink  *conversationFileLink
+	filePreview     *filePreview
+	pendingFileLink *conversationFileLink
 	// memoryNext is when Settings › Experimental samples memory again.
 	memoryNext time.Time
 	// memoryBase is the last sample of the Go classes, beside which the

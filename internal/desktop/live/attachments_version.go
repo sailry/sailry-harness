@@ -29,6 +29,13 @@ type publicationRetry struct {
 	retry  func(attachmentDescriptor)
 }
 
+func (r *Runtime) pendingPublicationRetry() *ui.Signal[*publicationRetry] {
+	if state := r.localRuntime().attachments; state != nil {
+		return state.retry
+	}
+	return nil
+}
+
 func (r *Runtime) currentPublication(file attachmentDescriptor) bool {
 	if r.attachments == nil || r.attachments.ctx.Err() != nil || file.publication == "" || file.revision == nil {
 		return false
@@ -51,7 +58,7 @@ func (r *Runtime) offerPublicationRetry(file attachmentDescriptor, err error, ac
 	if _, e := hex.DecodeString(change.digest); e != nil {
 		return false
 	}
-	pending := r.localRuntime().publicationRetry
+	pending := r.pendingPublicationRetry()
 	if pending == nil {
 		return false
 	}
@@ -63,7 +70,7 @@ func (r *Runtime) offerPublicationRetry(file attachmentDescriptor, err error, ac
 }
 
 func (r *Runtime) dismissPublicationRetry(session protocol.SessionID) {
-	if pending := r.localRuntime().publicationRetry; pending != nil {
+	if pending := r.pendingPublicationRetry(); pending != nil {
 		if p := pending.Peek(); p != nil && p.owner == r && (session == (protocol.SessionID{}) || p.file.session == session) {
 			pending.Set(nil)
 		}
@@ -71,7 +78,7 @@ func (r *Runtime) dismissPublicationRetry(session protocol.SessionID) {
 }
 
 func (r *Runtime) renderPublicationRetry(c *ui.Context) {
-	pending := r.publicationRetry
+	pending := r.pendingPublicationRetry()
 	if pending == nil {
 		return
 	}
