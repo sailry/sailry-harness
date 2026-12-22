@@ -430,13 +430,13 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	} else if m.slot != m.id {
 		// The embedded owner can be a different panel on the same session.
 		// Only its own published resources authorize retaining live callbacks.
-		if t.Compaction != nil || t.InputOnly || t.Arriving || t.Delivery != NoDelivery {
+		if t.Arriving || t.Delivery != NoDelivery {
 			return nil
 		}
 		// Finished panel rows can share the history snapshot. The built-in
 		// card and Mermaid views use the mounted resource owner. A callback
 		// registered by a host can change independently of that owner.
-		if !t.Reply.Status.Active() && (t.Reply.Phase != PhaseNone || t.Reply.LoginRecovery || t.Reply.Waiting != 0 ||
+		if t.Compaction == nil && !t.Reply.Status.Active() && (t.Reply.Phase != PhaseNone || t.Reply.LoginRecovery || t.Reply.Waiting != 0 ||
 			t.Reply.PhaseElapsed != 0) {
 			return nil
 		}
@@ -502,7 +502,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		// This row renders only the compaction and session chrome. The
 		// running label owns the clock, even when the host updates in place.
 		k := *t.Compaction
-		key.elapsed, key.generation, key.catalog, key.resources = 0, 0, 0, 0
+		key.elapsed, key.generation, key.catalog, key.resources, key.invalidation = 0, 0, 0, 0, 0
 		if k.State == CompactionRunning && k.Summary == "" && t.Reply.Status.Active() {
 			k.Elapsed = 0
 		}
@@ -519,14 +519,15 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 			prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t)
 	}
 	// Input-only rows can share the descriptor snapshot. Only pending
-	// sends have a live delivery label. Segmented notices also display
-	// reply blocks and stay on the full path.
+	// sends have a live delivery label. Segmented notices display both
+	// inputs and reply blocks, so they use the history snapshot below.
 	outgoing := t.InputOnly && t.Delivery != NoDelivery
-	noticeOnly := t.InputOnly && t.Delivery == NoDelivery && !t.Arriving && len(t.Segments) == 0 &&
+	externalNotice := t.InputOnly && t.Delivery == NoDelivery && !t.Arriving &&
 		t.Reply.Notice && t.ExternalSender != nil && key.resources != 0
+	noticeOnly := externalNotice && len(t.Segments) == 0
 	if outgoing || noticeOnly || directInput {
 		key.generation, key.catalog, key.elapsed = 0, 0, 0
-		if noticeOnly || directInput {
+		if noticeOnly || directInput || key.resources != 0 {
 			// Recheck the sender, references and attachments on an in-place
 			// notification. Their resource owner is part of the key.
 			key.invalidation = 0
@@ -541,7 +542,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
 		return next
 	}
-	if t.Arriving || t.InputOnly || t.Delivery != NoDelivery {
+	if t.Arriving || (t.InputOnly && !externalNotice) || t.Delivery != NoDelivery {
 		return nil
 	}
 	if prev != nil && (prev.outgoing || prev.noticeOnly || prev.directInput) {
@@ -621,10 +622,12 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 				if lang == "" || lang == "card" || lang == "mermaid" {
 					continue
 				}
-				if m.registeredFence(lang) {
-					return nil
+				// Existing plugin fences follow their own renderer. An
+				// ordinary code block only needs a new binding if its
+				// language becomes a plugin after this publication.
+				if !m.registeredFence(lang) {
+					next.fences = append(next.fences, lang)
 				}
-				next.fences = append(next.fences, lang)
 			}
 		}
 	}

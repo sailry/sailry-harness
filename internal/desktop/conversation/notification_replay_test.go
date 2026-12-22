@@ -1,0 +1,125 @@
+package conversation
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+	"github.com/sailry/sailry-harness/internal/protocol"
+)
+
+func TestTranscriptNotificationReplay(t *testing.T) {
+	for _, docked := range []bool{false, true} {
+		owner := "chat"
+		if docked {
+			owner = "panel"
+		}
+		t.Run(owner, func(t *testing.T) {
+			sender := &protocol.ConversationExternalSender{Name: "April", Channel: "Work chat"}
+			for _, row := range []Turn{
+				{ID: "external", User: "Hello", InputOnly: true, ExternalSender: sender, Reply: Reply{Notice: true}},
+				{ID: "joined", User: "Hello", InputOnly: true, ExternalSender: sender,
+					Segments: []Segment{
+						{Inputs: []Input{{ID: "joined", User: "Hello", ExternalSender: sender}}},
+						{Inputs: []Input{{ID: "next", User: "Follow up"}}},
+					},
+					Reply: Reply{Notice: true, Blocks: []Block{{Text: "Message"}}}},
+				{ID: "compact", Compaction: &Compaction{State: Compacted, Summary: "Notes"}},
+				{ID: "pending", User: "Sending", InputOnly: true, Delivery: Sending, Arriving: true},
+				{ID: "marker", Marker: &Marker{Label: "Scheduled", Detail: "Report"}, Reply: Reply{Blocks: []Block{{Text: "Result"}}}},
+				{ID: "child", Reply: Reply{Blocks: []Block{
+					{Kind: ChildrenBlock, Children: []Child{{ID: "child", Turn: "first", Title: "Inspect", Model: "Review", Status: ChildCompleted}}},
+					{Text: "Child result"},
+				}}},
+				{ID: "mixed", Reply: Reply{Blocks: []Block{
+					{Text: "~~~card\n{}\n~~~\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n~~~mermaid\ngraph TD\n A --> B\n~~~"},
+					{Kind: FilesBlock, Files: []File{{ID: "file", Path: "report.txt"}}},
+				}}},
+				{ID: "plugin", Reply: Reply{Blocks: []Block{{Text: "Before\n\n~~~plugin\n{ }\n~~~\n\nAfter"}}}},
+			} {
+				t.Run(row.ID, func(t *testing.T) {
+					s := New()
+					render := func(value string) func(*ui.Context, string, string) bool {
+						return func(*ui.Context, string, string) bool { ui.Text(value); return true }
+					}
+					session := Session{MarkdownBlocks: map[string]func(*ui.Context, string, string) bool{"plugin": render("Plugin result")}}
+					turns := []Turn{row}
+					chat := &publishedFeed{}
+					chat.generation, chat.revision = 1, 1
+					panel := &dockedResourceActions{revision: 1, scope: "left"}
+					panel.generation, panel.catalog = 1, 1
+					if row.ID == "child" {
+						s.setWork("chat", "work-child", true)
+					}
+					tt := uitest.Fast(func(c *ui.Context) {
+						theme.Apply(c, "", theme.Light)
+						if docked {
+							DockedSlot(c, s, owner, "chat", turns, &session, panel, nil)
+						} else {
+							View(c, s, "chat", turns, &session, chat)
+						}
+					}, 1000, 960, "en")
+					defer tt.Close()
+					defer uitest.CheckSignals(t, tt)
+					tt.Frame()
+					tt.Frame()
+					update := func() {
+						next := session
+						if docked {
+							panel.generation++
+							s.UpdateSlot(owner, "chat", turns, &next, panel)
+						} else {
+							chat.generation++
+							s.UpdateSession("chat", turns, &next, chat)
+						}
+					}
+					for range 4 {
+						for _, publish := range []func(){update, func() { s.NotifySession("chat") }} {
+							before := len(tt.Remakes())
+							publish()
+							tt.Frame()
+							for _, rec := range tt.Remakes()[before:] {
+								if rec.Remade() && strings.Contains(rec.At, "/conversation/") {
+									t.Fatalf("unchanged %s rebuilt %+v", row.ID, rec)
+								}
+							}
+						}
+					}
+					switch row.ID {
+					case "plugin":
+						if !tt.HasText("Plugin result") {
+							t.Fatal("plugin was not mounted")
+						}
+						session.MarkdownBlocks["plugin"] = render("Updated plugin")
+						checkRowRefresh(t, tt, false, update)
+						if !tt.HasText("Updated plugin") || tt.HasText("Plugin result") {
+							t.Fatal("stale renderer")
+						}
+					case "joined":
+						turns[0].Segments[1].Inputs[0].User = "Corrected follow up"
+						checkRowRefresh(t, tt, true, update)
+						if !tt.HasText("Corrected follow up") {
+							t.Fatal("stale notice input")
+						}
+						turns[0].Reply.Blocks[0].Text = "Revised message"
+						checkRowRefresh(t, tt, true, update)
+						if !tt.HasText("Revised message") {
+							t.Fatal("stale notice reply")
+						}
+					case "compact":
+						turns[0].Compaction.State = CompactionFailed
+						checkRowRefresh(t, tt, true, update)
+					case "external":
+						turns[0].ExternalSender = &protocol.ConversationExternalSender{Name: "May"}
+						checkRowRefresh(t, tt, true, update)
+						if !tt.HasText("May") {
+							t.Fatal("stale sender")
+						}
+					}
+				})
+			}
+		})
+	}
+}

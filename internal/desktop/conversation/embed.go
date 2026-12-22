@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"fmt"
+	"reflect"
 	"strings"
 
 	"github.com/egoist/mygo/style"
@@ -100,35 +101,47 @@ func (m *replyMarkup) bindCodeBlocks(s *State) {
 		}
 		s.renderMarkdownCard(c, b, fallback, session, m.open, resolve)
 	}
-	for lang, render := range s.MarkdownBlocks {
+	// A plugin may replace a renderer without changing the language or
+	// the text of the fence. Rebind only that renderer. A closure can own
+	// different actions despite having the same function entry point.
+	type renderer = func(*ui.Context, string, string) bool
+	bind := func(lang string, render renderer) {
 		if lang == "" || lang == "mermaid" || lang == "card" || render == nil {
-			continue
+			return
 		}
-		r := render
 		code[lang] = func(c *ui.Context, b *markdown.CodeBlockView) {
-			session := sessionID
-			if m.list != nil && m.list.frame.id != "" {
-				session = m.list.frame.id
-			}
-			if !r(c, session, b.Code()) {
-				fallback(c, b)
-			}
-		}
-	}
-	// Bind mount-specific actions only on the reply's private options. A
-	// retained fence (including one completed later) belongs to this original
-	// session, never another transcript using the window's Markdown state.
-	if m.list != nil && m.list.frame.session != nil && !m.list.frame.session.ReadOnly {
-		id := m.list.frame.id
-		for lang, render := range m.list.frame.session.MarkdownBlocks {
-			if lang == "" || lang == "mermaid" || lang == "card" || render == nil {
-				continue
-			}
-			code[lang] = func(c *ui.Context, b *markdown.CodeBlockView) {
-				if id == "" || m.list.frame.id != id || !render(c, id, b.Code()) {
+			if m.list == nil || m.list.mount == nil {
+				if !render(c, sessionID, b.Code()) {
 					fallback(c, b)
 				}
+				return
 			}
+			mount := m.list.mount
+			current := ui.NewMemoFunc(func() renderer {
+				mount.revision.Get()
+				if mount.id != sessionID || m.list.mount != mount {
+					return nil
+				}
+				if session := mount.session; session != nil && !session.ReadOnly {
+					if local := session.MarkdownBlocks[lang]; local != nil {
+						return local
+					}
+				}
+				return s.MarkdownBlocks[lang]
+			}, func(a, b renderer) bool { return reflect.ValueOf(a) == reflect.ValueOf(b) })
+			ui.Dynamic(func() {
+				if draw := current.Get(); draw == nil || !draw(c, sessionID, b.Code()) {
+					fallback(c, b)
+				}
+			})
+		}
+	}
+	for lang, render := range s.MarkdownBlocks {
+		bind(lang, render)
+	}
+	if m.list != nil && m.list.frame.session != nil && !m.list.frame.session.ReadOnly {
+		for lang, render := range m.list.frame.session.MarkdownBlocks {
+			bind(lang, render)
 		}
 	}
 	m.options.Code = code

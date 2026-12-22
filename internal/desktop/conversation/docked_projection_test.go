@@ -71,7 +71,7 @@ func TestDockedHistoryFenceDuringToolUpdates(t *testing.T) {
 				t.Fatal("missing new custom fence")
 			}
 			session.MarkdownBlocks = render("Updated renderer")
-			update(true)
+			update(false)
 			if !tt.HasText("Updated renderer") || tt.HasText("First renderer") {
 				t.Fatal("stale custom fence")
 			}
