@@ -125,6 +125,7 @@ type OverviewState struct {
 	groups             []*ui.Signal[bool]
 	groupStatus        *ui.Signal[int]
 	revision           *ui.Signal[struct{}]
+	localRevision      uint64
 	galleryVersion     *ui.Signal[uint64]
 	hasGroups, anyOpen bool
 	foldCommand        *bool
@@ -147,6 +148,12 @@ type OverviewState struct {
 // Refresh publishes an in-place change to the mounted overview model.
 // Local disclosure, preview and scroll state belong to the overview, not the window.
 func (s *OverviewState) Refresh() {
+	s.localRevision++
+	s.Publish()
+}
+
+// Publish rechecks a host snapshot without discarding local interactions.
+func (s *OverviewState) Publish() {
 	if s.revision != nil {
 		s.revision.Notify()
 	}
@@ -340,8 +347,9 @@ func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
 		if s.scroll == nil {
 			s.scroll = ui.NewScrollState()
 		}
+		body := s.panelBody(o)
 		ui.Dynamic(func() {
-			s.observeOverview()
+			body()
 			s.buildGroups(c, func() {
 				if o.CustomBody != nil {
 					o.CustomBody(c, func() {})
@@ -353,7 +361,13 @@ func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
 				ui.Column().Key("usage").Style(style.Width(style.Fill), style.Shrink(0), style.PaddingX(OverviewInset)).Children(func() {
 					footer := ui.Column().Key("footer").Style(style.Width(style.Fill), style.MinWidth(0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Of(c).Separator()), style.Padding(12, 0, 22, 0))
 					footer.Style(style.When(compactOverview(c), style.Padding(7, 0, 16, 0)))
-					footer.Children(func() { conversation.ContextMeterDisclosure(c, o.Usage, &s.usageOpen) })
+					footer.Children(func() {
+						usage := ui.NewMemo(func() *conversation.ContextStats {
+							s.observeOverview()
+							return o.Usage
+						})
+						ui.Dynamic(func() { conversation.ContextMeterDisclosure(c, usage.Get(), &s.usageOpen) })
+					})
 				})
 			})
 		})

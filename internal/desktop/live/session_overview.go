@@ -153,7 +153,7 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	if worktreeProject != nil {
 		view.Changes = worktreeProject.overviewChanges(session.ID)
 		if worktreeProject.git.Changes != nil {
-			view.GitChanges = worktreeProject.git.Changes()
+			view.GitChanges = ui.Untrack(worktreeProject.git.Changes)
 		}
 	}
 	// The current turn is the one running, or the last that started.

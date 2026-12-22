@@ -119,7 +119,9 @@ func (r *Runtime) projectWorkspaceComposer(cv *viewmodel.Conversation, comp *com
 		case p.git.Badge != nil:
 			ctx.Activity.ResourceBadge = p.git.Badge()
 		case p.git.Changes != nil:
-			ctx.Activity.Changes = p.git.Changes()
+			// The host publishes inspect results through the window queue.
+			// Project a snapshot; never subscribe the whole session to Git.
+			ctx.Activity.Changes = ui.Untrack(p.git.Changes)
 		}
 		if kind == composer.Git && p.git.Checkout != nil && session.Project != nil {
 			if ctx.NoWorktreeCreate {

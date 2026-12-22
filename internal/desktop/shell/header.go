@@ -330,7 +330,7 @@ func (o *overviewPopover) observe(value *composer.Overview) *composer.Overview {
 		o.observed = &copy
 	} else {
 		*o.observed = copy
-		o.state.Refresh()
+		o.state.Publish()
 	}
 	return o.observed
 }

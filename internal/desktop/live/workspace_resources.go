@@ -139,7 +139,7 @@ func (p *workspaceProject) overviewChanges(session protocol.SessionID) []compose
 			return out
 		}
 		if p.git.Changes != nil {
-			if live := p.git.Changes(); live != nil && len(live.Recent) > 0 {
+			if live := ui.Untrack(p.git.Changes); live != nil && len(live.Recent) > 0 {
 				out := make([]composer.OverviewChange, 0, len(live.Recent))
 				for _, ch := range live.Recent {
 					out = append(out, composer.OverviewChange{
