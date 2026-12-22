@@ -170,7 +170,7 @@ func mountDockedTest(c *ui.Context, mounted *windowDockedConversation, draw func
 }
 
 func TestWindowConversationReadOnlyHistoryTranscript(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
+	synctestWithRaster(t, func(t *testing.T) {
 		id, project := protocol.SessionID{1}, protocol.ProjectID{3}
 		legacy := protocol.DefaultSession()
 		legacy.ID, legacy.Revision, legacy.Project, legacy.Activity.Title = id, 1, &project, "Legacy project history"
@@ -296,7 +296,7 @@ func TestWindowConversationReadOnlyHistoryTranscript(t *testing.T) {
 }
 
 func TestDockedConversationHistoryDisplaysSingleLineTitleOrPreview(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
+	synctestWithRaster(t, func(t *testing.T) {
 		now := time.Now()
 		fiveMinAgo := now.Add(-5 * time.Minute).UnixMilli()
 		twoHoursAgo := now.Add(-2 * time.Hour).UnixMilli()
