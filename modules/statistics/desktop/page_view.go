@@ -263,24 +263,39 @@ func (r *usagePageRenderer) renderFilters(c *ui.Context, host usagePageHost, t t
 		r.showTab(r.tab.Peek())
 	})
 	ui.Row().Key("usage-filter-selects").Style(style.Wrap(true), style.Gap(8), style.MinWidth(0), style.MaxWidth(style.Fill)).Children(func() {
+		// Inventory and asynchronous resource lists can change separately.
+		// Resolve the choices once, then retain each field whose own names
+		// and selection stayed the same, including an active menu press.
 		type filterKey struct {
-			generation, inventory, choices     uint64
-			resources                          int
-			project, provider, model, rangeKey string
-			projects                           bool
+			inventory, choices             uint64
+			resources                      int
+			node, project, provider, model string
 		}
-		usageDynamicOn(func() filterKey {
+		key := ui.NewMemo(func() filterKey {
 			r.revision.Get()
-			return filterKey{st.generation, host.InventoryRevision(), r.choiceRevision, len(host.Resources()), st.project, st.provider, st.selectedValue("model"), st.rangeKey, host.ProjectsEnabled()}
-		}, func(k filterKey) {
-			opts := buildFilterChoices(st, host.Inventory(), host.Resources(), t)
-			selectField := func(field, label, value string, items []filterChoice, width float32) {
-				options := make([]kit.SelectOption, len(items))
-				for i, item := range items {
-					options[i] = kit.SelectOption{Value: item.id, Label: item.label}
+			return filterKey{host.InventoryRevision(), r.choiceRevision, len(host.Resources()), st.node, st.project, st.provider, st.selectedValue("model")}
+		})
+		options := ui.NewMemoFunc(func() filterChoices {
+			key.Get()
+			return buildFilterChoices(st, host.Inventory(), host.Resources(), t)
+		}, nil)
+		selectField := func(field, label string, width float32, list func() []filterChoice) {
+			items := ui.NewMemoFunc(list, slices.Equal)
+			selected := ui.NewMemo(func() string {
+				r.revision.Get()
+				if field == "range" {
+					return st.rangeKey
+				}
+				return st.selectedValue(field)
+			})
+			ui.Dynamic(func() {
+				value, rows := selected.Get(), items.Get()
+				opts := make([]kit.SelectOption, len(rows))
+				for i, item := range rows {
+					opts[i] = kit.SelectOption{Value: item.id, Label: item.label}
 				}
 				chosen := ui.NewSignal(value)
-				kit.SelectField(c, "usage-filter-"+field, chosen, kit.SelectProps{Label: t(label), Options: options}).Key(field).Style(style.Width(width), style.MinWidth(0))
+				kit.SelectField(c, "usage-filter-"+field, chosen, kit.SelectProps{Label: t(label), Options: opts}).Key(field).Style(style.Width(width), style.MinWidth(0))
 				ui.Watch(chosen.Get, func(next, _ string) {
 					// Watch also runs on mount. Reapplying the current range
 					// would cancel a chart's drill-down interval.
@@ -289,18 +304,20 @@ func (r *usagePageRenderer) renderFilters(c *ui.Context, host usagePageHost, t t
 						r.publish()
 					}
 				})
-			}
+			})
+		}
+		selectField("range", "usage_range", 116, func() []filterChoice {
 			ranges := make([]filterChoice, len(usageRanges))
 			for i, spec := range usageRanges {
 				ranges[i] = filterChoice{id: spec.key, label: t("usage_range_" + spec.key)}
 			}
-			selectField("range", "usage_range", k.rangeKey, ranges, 116)
-			if k.projects {
-				selectField("project", "usage_all_projects", k.project, opts.projects, 152)
-			}
-			selectField("provider", "usage_all_providers", k.provider, opts.providers, 156)
-			selectField("model", "usage_all_models", k.model, opts.models, 168)
+			return ranges
 		})
+		ui.Show(func() bool { r.revision.Get(); return host.ProjectsEnabled() }, func() {
+			selectField("project", "usage_all_projects", 152, func() []filterChoice { return options.Get().projects })
+		})
+		selectField("provider", "usage_all_providers", 156, func() []filterChoice { return options.Get().providers })
+		selectField("model", "usage_all_models", 168, func() []filterChoice { return options.Get().models })
 	})
 }
 

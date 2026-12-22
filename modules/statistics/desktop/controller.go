@@ -285,10 +285,44 @@ func (c *liveUsageController) refreshSourcesAndInventory() bool {
 				})
 			}
 		}
-		c.inventory = nextInv
-		c.invRev++
+		if !slices.EqualFunc(c.inventory, nextInv, sameUsageInventory) {
+			// The service may edit a previously delivered slice in place.
+			// Own only the fields used by filter choices and breakdown names.
+			for i := range nextInv {
+				src := &nextInv[i]
+				projects := make([]protocol.Project, len(src.projects))
+				for j, p := range src.projects {
+					projects[j] = protocol.Project{ID: p.ID, Name: p.Name}
+				}
+				providers := make([]protocol.ConversationProvider, len(src.providers))
+				for j, p := range src.providers {
+					models := make([]protocol.ConversationModel, len(p.Models))
+					for k, m := range p.Models {
+						models[k].ID = m.ID
+					}
+					providers[j] = protocol.ConversationProvider{ID: p.ID, Name: p.Name, Models: models}
+				}
+				src.projects, src.providers = projects, providers
+			}
+			c.inventory = nextInv
+			c.invRev++
+		}
 	}
 	return sourcesChanged
+}
+
+// A window change also fires for unrelated provider and project updates.
+// These do not change the Usage page's inventory.
+func sameUsageInventory(a, b usageInventorySource) bool {
+	return a.node == b.node && a.label == b.label &&
+		slices.EqualFunc(a.projects, b.projects, func(x, y protocol.Project) bool {
+			return x.ID == y.ID && x.Name == y.Name
+		}) &&
+		slices.EqualFunc(a.providers, b.providers, func(x, y protocol.ConversationProvider) bool {
+			return x.ID == y.ID && x.Name == y.Name && slices.EqualFunc(x.Models, y.Models, func(m, n protocol.ConversationModel) bool {
+				return m.ID == n.ID
+			})
+		})
 }
 
 func (c *liveUsageController) stopWatchAndReads() {
