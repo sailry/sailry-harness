@@ -1041,9 +1041,9 @@ func (a *App) projectSession(c *ui.Context, cv *preview.Conversation, comp *comp
 	// Only the explicit preview advances simulated replies.
 	if a.sampled() {
 		wasPlaying := cv.Playing()
-		preview.Advance(cv, c.Now())
+		next := preview.Advance(cv, c.Now())
 		if cv.Playing() {
-			a.WakeSessionAfter(c, cv.ID, preview.Tick)
+			a.WakeSessionAfter(c, cv.ID, next)
 		} else if wasPlaying {
 			// Publish the final status to surfaces outside this conversation.
 			a.Notify()

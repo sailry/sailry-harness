@@ -185,6 +185,17 @@ func TestDemoActions(t *testing.T) {
 		if len(cv.Turns) != n+1 || cv.Turns[n].Compaction == nil || cv.Turns[n].Compaction.State != conversation.CompactionRunning {
 			t.Fatalf("Compact added no running compaction")
 		}
+		start := len(tt.Remakes())
+		tt.Advance(time.Second)
+		tt.Frame()
+		if !tt.HasText(en("chat_compacting") + " 1s") {
+			t.Fatalf("compaction timer did not advance: %q", tt.Texts())
+		}
+		for _, r := range tt.Remakes()[start:] {
+			if r.Remade() && strings.Contains(r.At, "/conversation/transcript_list.go:") {
+				t.Fatalf("compaction clock replaced the row: %+v", r)
+			}
+		}
 		play(tt, func() bool {
 			k := cv.Turns[n].Compaction
 			return k.State == conversation.Compacted && k.Summary != "" && !cv.Running()

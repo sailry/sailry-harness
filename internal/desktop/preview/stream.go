@@ -54,13 +54,14 @@ func Send(c *Conversation, text string, now time.Time) {
 	c.Status, c.Updated = Running, Now
 }
 
-// Advance moves the playing reply to where it is at now.
-func Advance(c *Conversation, now time.Time) {
+// Advance moves the playing reply to now and returns the next wake delay
+// while it is still playing.
+func Advance(c *Conversation, now time.Time) time.Duration {
 	page(c, now)
 	sim := simulation(c)
 	s := sim.stream
 	if s == nil {
-		return
+		return Tick
 	}
 	sim.statisticsRevision++
 	t := &c.Turns[s.turn]
@@ -71,7 +72,10 @@ func Advance(c *Conversation, now time.Time) {
 	d := now.Sub(s.start)
 	if t.Compaction != nil {
 		compacting(c, t, play, d)
-		return
+		if c.Session.LoadingOlder {
+			return Tick
+		}
+		return time.Second - d%time.Second
 	}
 	r := cv.Reply{Status: cv.Running, Elapsed: d.Truncate(time.Second), Phase: cv.Thinking}
 	if d >= readAt {
@@ -95,6 +99,7 @@ func Advance(c *Conversation, now time.Time) {
 		}
 	}
 	t.Reply = r
+	return Tick
 }
 
 // Stop stops the reply: the played one, or the static one.
@@ -104,6 +109,9 @@ func Stop(c *Conversation) {
 		return
 	}
 	r := &c.Turns[n-1].Reply
+	if k := c.Turns[n-1].Compaction; k != nil {
+		k.State = cv.CompactionCancelled
+	}
 	r.Status, r.Phase = cv.Cancelled, cv.PhaseNone
 	simulation(c).stream, c.Status, c.Waiting, c.Animating = nil, Idle, composer.Interactions{}, false
 	release(c)

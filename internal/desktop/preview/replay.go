@@ -84,6 +84,7 @@ func Compact(c *Conversation, now time.Time) {
 func compacting(c *Conversation, t *cv.Turn, play *script, d time.Duration) {
 	t.Reply.Elapsed = d.Truncate(time.Second)
 	if d < compactFor {
+		t.Compaction.Elapsed = t.Reply.Elapsed
 		return
 	}
 	t.Compaction = &cv.Compaction{State: cv.Compacted, Summary: play.summary, Elapsed: compactFor}

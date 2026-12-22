@@ -87,14 +87,22 @@ func TestDemoReplay(t *testing.T) {
 			if len(c.Turns) != n+1 {
 				t.Fatal("a second compaction started while one runs")
 			}
+			if next := Advance(c, now.Add(250*time.Millisecond)); next != 750*time.Millisecond {
+				t.Fatalf("next compaction wake in %v", next)
+			}
 			Advance(c, now.Add(time.Second))
-			if c.Turns[n].Compaction.State != cv.CompactionRunning {
+			if c.Turns[n].Compaction.State != cv.CompactionRunning || c.Turns[n].Compaction.Elapsed != time.Second {
 				t.Fatal("the compaction ended at once")
 			}
 			Advance(c, now.Add(compactFor))
 			k := c.Turns[n].Compaction
 			if k.State != cv.Compacted || k.Summary == "" || k.Summary == previewScript.summary || c.Running() || c.Status != Idle {
 				t.Fatalf("%s: the compaction ended as %+v, status %d", locale, k, c.Status)
+			}
+			Compact(c, now.Add(compactFor))
+			Stop(c)
+			if c.Turns[n+1].Compaction.State != cv.CompactionCancelled || c.Playing() {
+				t.Fatal("a cancelled compaction still shows as running")
 			}
 		}
 	})
