@@ -71,3 +71,43 @@ func TestCommandNavigationAndFiltering(t *testing.T) {
 		t.Fatalf("command selection wrote while rendering: %v", writes)
 	}
 }
+
+func TestCommandRetainsPressOnEquivalentResults(t *testing.T) {
+	open, query, sel := ui.NewSignal(true), ui.NewSignal(""), ui.NewSignal(0)
+	rows := []CommandItem{{ID: "1", Label: "History"}, {ID: "2", Label: "Next"}}
+	version := ui.NewSignal(struct{}{})
+	picked := -1
+	tt := uitest.Fast(func(c *ui.Context) {
+		Command(c, "history", open, query, sel, func() []CommandItem {
+			version.Get()
+			return rows
+		}, CommandProps{Placeholder: "Search"}, func(i int) { picked = i })
+	}, 680, 480, "en")
+	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	row, ok := tt.AccessByRole(ui.RoleButton, "History")
+	if !ok {
+		t.Fatal("missing history row")
+	}
+	at := row.Bounds.Center()
+	tt.Press(at, 0)
+	tt.Frame()
+	for range 4 {
+		rows = append([]CommandItem(nil), rows...)
+		version.Notify()
+		tt.Frame()
+	}
+	tt.Release(at)
+	tt.Frame()
+	if picked != 0 {
+		t.Fatalf("unchanged results lost press: %d", picked)
+	}
+	rows[0].Label = "Renamed"
+	rows[0].Disabled = true
+	version.Notify()
+	tt.Frame()
+	if item, found := tt.AccessByRole(ui.RoleButton, "Renamed"); !found || !item.Disabled {
+		t.Fatal("in-place edit did not refresh the row")
+	}
+}

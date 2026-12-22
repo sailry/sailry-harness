@@ -2,6 +2,7 @@ package kit
 
 import (
 	"fmt"
+	"slices"
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -21,17 +22,27 @@ func Command(c *ui.Context, key any, open *ui.Signal[bool], query *ui.Signal[str
 	Dialog(c, open, func(panel ui.Element) {
 		panel.Key(key).Label(props.Placeholder).Style(s.Width(func() float32 { return max(0, min(width, size.Get().Width-40)) }),
 			s.MaxHeight(s.Percent(60)), s.Padding(0), s.Gap(0), s.Overflow(s.Clip))
-		matches := ui.NewMemoFunc(items, nil)
+		// A source may publish identical results or reuse its backing array.
+		// Keep an independent snapshot and leave pressed rows mounted.
+		var snapshot *[]CommandItem
+		matches := ui.NewMemo(func() *[]CommandItem {
+			rows := items()
+			if snapshot == nil || !slices.Equal(*snapshot, rows) {
+				next := slices.Clone(rows)
+				snapshot = &next
+			}
+			return snapshot
+		})
 		ui.Watch(func() bool {
 			i := sel.Get()
-			return i != 0 && (i < 0 || i >= len(matches.Get()))
+			return i != 0 && (i < 0 || i >= len(*matches.Get()))
 		}, func(invalid, _ bool) {
 			if invalid {
 				sel.Set(0)
 			}
 		})
 		pick := func(i int) {
-			rows := matches.Peek()
+			rows := *matches.Peek()
 			if i >= 0 && i < len(rows) && !rows[i].Disabled {
 				choose(i)
 			}
@@ -58,7 +69,7 @@ func Command(c *ui.Context, key any, open *ui.Signal[bool], query *ui.Signal[str
 				}
 				switch k.Key {
 				case ui.KeyDown, ui.KeyUp:
-					n := len(matches.Peek())
+					n := len(*matches.Peek())
 					if n == 0 {
 						return false
 					}
@@ -87,7 +98,7 @@ func Command(c *ui.Context, key any, open *ui.Signal[bool], query *ui.Signal[str
 		ui.Column().Key("rows-inset").Style(s.PaddingY(6), s.Shrink(1), s.MinHeight(0)).Children(func() {
 			ui.ScrollView().Key("rows").Style(s.MaxHeight(344), s.PaddingX(6), s.Shrink(1), s.MinHeight(0)).Children(func() {
 				ui.Dynamic(func() {
-					rows := matches.Get()
+					rows := *matches.Get()
 					if len(rows) == 0 {
 						ui.Text(props.Empty).Style(s.FontSize(RowFont), s.Padding(12), s.TextColor(muted))
 						return
