@@ -428,7 +428,7 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context, sl
 			r.trackSession(cv.ID, cv)
 			r.projectDockedHistory(ctx, c, id, cv, messages)
 			mounted.syncTools(true)
-			if mounted.spec.Tools != nil || mounted.resultSession == id && len(mounted.results) != 0 {
+			if mounted.presentsToolResults() || mounted.resultSession == id && len(mounted.results) != 0 {
 				cv.Session.RenderTurnResult = mounted.renderResults
 			} else {
 				cv.Session.RenderTurnResult = nil

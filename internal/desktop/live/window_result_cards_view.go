@@ -22,14 +22,24 @@ func (m *windowDockedConversation) resultsChanged() {
 	}
 }
 
+// A publish-only observer delivers tool history outside the transcript.
+// Installing an empty result renderer would make every row depend on an
+// opaque callback, even though this mount cannot produce inline cards.
+func (m *windowDockedConversation) presentsToolResults() bool {
+	t := m.spec.Tools
+	if t == nil {
+		return false
+	}
+	if m.readOnlyHistory {
+		return t.PresentReadOnly != nil
+	}
+	return t.Present != nil || t.PresentRunning != nil || t.PresentApproval != nil
+}
+
 // Only the first layout waits for tool details. Neither streaming nor a
 // subsequent history read renews the deadline for this mounted transcript.
 func (m *windowDockedConversation) awaitingFirstResults(c *ui.Context, body ui.Element, cv *viewmodel.Conversation) bool {
-	t := m.spec.Tools
-	if t == nil || m.tools == nil || cv.Session.Loading || len(cv.Turns) == 0 || m.session == (protocol.SessionID{}) {
-		return false
-	}
-	if m.readOnlyHistory && t.PresentReadOnly == nil || !m.readOnlyHistory && t.Present == nil && t.PresentRunning == nil && t.PresentApproval == nil {
+	if !m.presentsToolResults() || m.tools == nil || cv.Session.Loading || len(cv.Turns) == 0 || m.session == (protocol.SessionID{}) {
 		return false
 	}
 	if m.firstSession != m.session || m.firstBody != body.ID() {

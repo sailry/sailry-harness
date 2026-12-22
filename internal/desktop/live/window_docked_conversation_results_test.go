@@ -128,7 +128,13 @@ func TestWindowDockedMarkdownBlocksStayOnWritableMount(t *testing.T) {
 
 func TestWindowDockedBindsToolResultsBeforeFirstCard(t *testing.T) {
 	id := protocol.SessionID{1}
-	mounted := &windowDockedConversation{session: id, spec: view.ConversationSpec{Tools: &view.ConversationToolObserver{}}}
+	tools := &view.ConversationToolObserver{
+		Publish: func(view.ConversationToolHistory) {},
+		Present: func(view.ConversationToolCall) *view.ActionCard {
+			return &view.ActionCard{Body: func(*ui.Context) { ui.Text("First card") }}
+		},
+	}
+	mounted := &windowDockedConversation{session: id, spec: view.ConversationSpec{Tools: tools}}
 	target := &viewmodel.Conversation{ID: id.String()}
 	mounts := 0
 	tester := ui.NewTester(func() {
@@ -145,9 +151,7 @@ func TestWindowDockedBindsToolResultsBeforeFirstCard(t *testing.T) {
 	tester.Frame()
 	seq := "1"
 	history := view.ConversationToolHistory{Session: &id, Calls: []view.ConversationToolCall{{Key: "call", Turn: "turn", Sequence: &seq}}}
-	mounted.projectResults(history, func(view.ConversationToolCall) *view.ActionCard {
-		return &view.ActionCard{Body: func(*ui.Context) { ui.Text("First card") }}
-	})
+	mounted.projectResults(history, tools.Present)
 	tester.Frame()
 	if !tester.HasText("First card") || mounts != 1 {
 		t.Fatal("the first card did not appear in the existing result slot")

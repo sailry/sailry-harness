@@ -23,6 +23,7 @@ func TestWindowDockedTranscriptDuringOutput(t *testing.T) {
 	}{
 		{"bot", true, true, false}, {"group", true, false, false},
 		{"history", true, true, true}, {"task", false, false, true},
+		{"database", false, false, false},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			id, node, turn := protocol.SessionID{1}, protocol.NodeID{1}, protocol.TurnID{2}
@@ -43,6 +44,10 @@ func TestWindowDockedTranscriptDuringOutput(t *testing.T) {
 				m.spec.DefaultSpeaker = func() view.ConversationIdentity {
 					return view.ConversationIdentity{Name: "Desk", Avatar: func(*ui.Context, float32) { ui.Text("D") }}
 				}
+			}
+			if test.name == "database" {
+				m.spec.Tools = &view.ConversationToolObserver{Names: []string{"database_query", "database_execute"}, Publish: func(view.ConversationToolHistory) {}}
+				m.tools = newDockedToolObserver(t.Context(), *m.spec.Tools)
 			}
 			t.Cleanup(m.close)
 			draft := protocol.ConversationDraft{ID: "answer", Turn: turn, Author: "assistant"}

@@ -872,7 +872,7 @@ func (mounted *windowDockedConversation) dockedDisplay(c *ui.Context, body ui.El
 		local := ensureLocal()
 		local.Session.Loading, local.Turns = true, nil
 	}
-	if mounted.spec.Tools != nil || mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
+	if mounted.presentsToolResults() || mounted.resultSession != (protocol.SessionID{}) && mounted.resultSession.String() == target.ID && len(mounted.results) != 0 {
 		ensureLocal().Session.RenderTurnResult = mounted.renderResults
 	}
 	if mounted.spec.DefaultSpeaker != nil {
