@@ -75,7 +75,7 @@ func TestHiddenToolFailuresRetainDetails(t *testing.T) {
 			// A captured message is enough to display the original failure
 			// without requesting the raw result.
 			root := &Runtime{controller: new(client.Client)}
-			root.enrichDetails(cv, state)
+			root.enrichDetails(cv, toolDetailSources(page), state.Connected)
 			call := &cv.Turns[0].Reply.Blocks[1].Calls[0]
 			if call.ID != "request/0" || !call.Standalone || call.Load != nil || call.Output == nil || call.Output.Failure != *summary.Error {
 				t.Fatalf("failure lost its identity or original message: %+v", call)

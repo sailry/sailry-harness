@@ -12,22 +12,23 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func (r *Runtime) enrichDetails(cv *viewmodel.Conversation, state client.ConversationState, locales ...string) {
-	type source struct {
-		ref        protocol.ToolDetailReference
-		summary    *protocol.ToolDetailSummary
-		historical *client.HistoricalCommandReference
-		owner      protocol.SessionID
-	}
-	page := state.Snapshot.Page
-	connected := state.Connected
+type toolDetailSource struct {
+	ref        protocol.ToolDetailReference
+	summary    *protocol.ToolDetailSummary
+	historical *client.HistoricalCommandReference
+	owner      protocol.SessionID
+}
+
+// Index immutable entries once per page. A draft publication still needs
+// its own loaders because connectivity and pending calls can change.
+func toolDetailSources(page protocol.ConversationPage) map[string]toolDetailSource {
 	origins := make(map[protocol.TurnID]protocol.SessionID)
 	for _, run := range page.Runs {
 		if run.Origin != nil {
 			origins[run.Turn] = *run.Origin
 		}
 	}
-	sources := map[string]source{}
+	var sources map[string]toolDetailSource
 	pending := map[toolPendingKey][]toolAssociation{}
 	for _, entry := range page.Entries {
 		for index, part := range entry.Parts {
@@ -76,9 +77,16 @@ func (r *Runtime) enrichDetails(cv *viewmodel.Conversation, state client.Convers
 			if original, ok := origins[entry.Turn]; ok {
 				owner = original
 			}
-			sources[key] = source{ref, summary, historical, owner}
+			if sources == nil {
+				sources = make(map[string]toolDetailSource)
+			}
+			sources[key] = toolDetailSource{ref, summary, historical, owner}
 		}
 	}
+	return sources
+}
+
+func (r *Runtime) enrichDetails(cv *viewmodel.Conversation, sources map[string]toolDetailSource, connected bool, locales ...string) {
 	if len(sources) == 0 {
 		return
 	}

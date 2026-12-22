@@ -46,6 +46,7 @@ type preparedConversation struct {
 	clocks      transcriptClocks
 	references  map[string][]conversation.Reference
 	attachments []attachmentPart
+	details     map[string]toolDetailSource
 	controls    *conversationControlFacts
 	blank       bool
 	preview     bool
@@ -71,7 +72,7 @@ func samePageMetadata(a, b protocol.ConversationPage) bool {
 	}
 	for i := range a.Runs {
 		run, next := &a.Runs[i], &b.Runs[i]
-		if run.Status != next.Status || run.Sequence != next.Sequence || run.Notice != next.Notice || run.Kind != next.Kind ||
+		if run.Status != next.Status || run.Sequence != next.Sequence || run.Notice != next.Notice || run.Kind != next.Kind || !sameAttachmentFact(run.Origin, next.Origin) ||
 			run.Input != nil && ((run.Input.Message.Text == "") != (next.Input.Message.Text == "") || len(run.Input.Message.Attachments) != len(next.Input.Message.Attachments) || !reflect.DeepEqual(run.Input.Message.References, next.Input.Message.References)) {
 			return false
 		}
@@ -83,19 +84,21 @@ func (r *Runtime) prepareConversationWith(id protocol.SessionID, state client.Co
 	p := &preparedConversation{state: state, language: language, view: viewmodel.Conversation{ID: id.String()}, blank: state.HasBlankHistoryTurn()}
 	v := &p.view
 	v.Turns, v.Session, v.Waiting, v.Queue, p.clocks = projectTranscript(state, language)
-	r.enrichDetails(v, state, language)
-	r.enrichQueue(v, state.Snapshot.Page.Queue)
 	// Pure streaming draft deltas leave Page.Entries and Page.Runs untouched;
-	// reuse the previously scanned references, attachments, and control facts.
+	// reuse the previously scanned references, attachments, details and controls.
 	if cached != nil && cached.language == language && samePageMetadata(state.Snapshot.Page, cached.state.Snapshot.Page) {
 		p.references = cached.references
 		p.attachments = cached.attachments
+		p.details = cached.details
 		p.controls = cached.controls
 	} else {
 		p.references = r.conversationReferences(v.ID, state.Snapshot.Page)
 		p.attachments = attachmentParts(state.Snapshot.Page)
+		p.details = toolDetailSources(state.Snapshot.Page)
 		p.controls = controlFacts(state.Snapshot.Page)
 	}
+	r.enrichDetails(v, p.details, state.Connected, language)
+	r.enrichQueue(v, state.Snapshot.Page.Queue)
 	for i := range v.Turns {
 		for j := range v.Turns[i].Reply.Blocks {
 			b := &v.Turns[i].Reply.Blocks[j]
