@@ -77,11 +77,19 @@ func (u *navigation) view(c *ui.Context, l *transcriptList) {
 	u.c, u.transcript, u.aside = c, l, l.frame.aside
 	u.box = ui.Box().Key("navigation").Style(st.Position(st.Absolute), st.Left(0), st.Top(0), st.Right(u.aside), st.Bottom(0)).PassThrough(true)
 	u.box.Draw(u.paint).Children(u.build)
-	ui.Effect(func() {
+	// ScrollState publishes the settled viewport after layout. Replacing
+	// text or delivering the same history does not move the active tick.
+	type ticks struct {
+		count, current int
+		tick, muted    st.Color
+	}
+	ui.Watch(func() ticks {
 		l.mount.revision.Get()
 		l.scroll.Y()
 		p := theme.Of(c)
-		u.tick, u.muted = p.Foreground, p.MutedForeground
+		return ticks{len(u.turns()), u.current(), p.Foreground, p.MutedForeground}
+	}, func(t, _ ticks) {
+		u.tick, u.muted = t.tick, t.muted
 		u.box.Repaint()
 	})
 }
@@ -105,7 +113,13 @@ func (u *navigation) children() {
 			n := len(u.turns())
 			return u.valueText(min(u.current(), n-1)+1, n)
 		})
-		move := func(i int) { u.hover = i; hover.Set(i); u.box.Repaint() }
+		move := func(i int) {
+			if u.hover != i || hover.Peek() != i {
+				u.hover = i
+				hover.Set(i)
+				u.box.Repaint()
+			}
+		}
 		rail.OnHover(func(in bool) {
 			if !in && !u.drag {
 				move(-1)

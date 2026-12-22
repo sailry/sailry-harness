@@ -29,6 +29,34 @@ func ink(tt *ui.Tester, x, y float32) int {
 	return d(a.R, b.R) + d(a.G, b.G) + d(a.B, b.B)
 }
 
+func TestNavigationIgnoresUnchangedHistory(t *testing.T) {
+	s, cv, tt := plainTester(t)
+	defer tt.Close()
+	tt.SetLocale("en")
+	settle(tt)
+	r, _ := rail(t, tt)
+	before := tt.Stats().Frames
+	for range 4 {
+		s.NotifySession(cv.ID)
+		tt.Frame()
+	}
+	if delta := tt.Stats().Frames - before; delta != 0 {
+		t.Errorf("unchanged history painted %d frames", delta)
+	}
+	tt.MoveTo(ui.Point{X: r.X + 16, Y: r.Y + r.H/2})
+	tt.Frame()
+	if tt.Stats().Frames == before {
+		t.Fatal("hover did not paint the tick")
+	}
+	settle(tt)
+	before = tt.Stats().Frames
+	tt.MoveTo(ui.Point{X: r.X + 17, Y: r.Y + r.H/2})
+	tt.Frame()
+	if tt.Stats().Frames != before {
+		t.Fatal("motion within a single tick repainted the rail")
+	}
+}
+
 func TestNavigationPreviewDuringOutput(t *testing.T) {
 	s, cv, tt := plainTester(t)
 	defer tt.Close()
