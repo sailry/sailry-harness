@@ -212,13 +212,14 @@ func (state *State) ContributedPages(c *ui.Context) []PluginPage {
 	return pages
 }
 
-func settingsNavigation(view *ui.Context, state *State, page PluginPage, selected bool) {
+func settingsNavigation(view *ui.Context, state *State, page PluginPage, active func() Section) {
 	palette := theme.Of(view)
 	button := ui.ButtonBase().Key(string(page.Section)).Label(page.Label).Style(style.Height(32), style.PaddingX(8), style.Gap(8), style.Radius(palette.Radius), style.Justify(style.Start), style.Cursor(style.CursorPointer), style.TextColor(palette.SidebarForeground))
-	button.Style(style.Background(palette.SidebarItem(selected, false)), style.Hover(style.Background(palette.SidebarItem(selected, true)))).AccessSelected(selected)
-	if selected {
-		button.Style(style.TextColor(palette.SidebarAccentForeground))
-	}
+	selected := ui.NewMemo(func() bool { return active() == page.Section })
+	button.AccessSelected(selected.Get).Style(style.Dynamic(func() style.Attr {
+		on := selected.Get()
+		return style.Of(style.Background(palette.SidebarItem(on, false)), style.Hover(style.Background(palette.SidebarItem(on, true))), style.When(on, style.TextColor(palette.SidebarAccentForeground)))
+	}))
 	button.Children(func() {
 		ui.Icon(page.Icon).Style(style.FontSize(16))
 		ui.Text(page.Label).Style(style.FontSize(kit.RowFont), style.SingleLine(true))

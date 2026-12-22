@@ -25,11 +25,18 @@ func TestSettingsNavigationRefresh(t *testing.T) {
 	}, 240, 840)
 	defer tt.Close()
 	defer uitest.CheckSignals(t, tt)
+	before := len(tt.Remakes())
 	clickButton(t, tt, "Sample")
 	if !findButton(t, tt, "Sample").Selected {
 		t.Fatal("plugin selection did not follow the route")
 	}
-	before := len(tt.Remakes())
+	s.Open(General)
+	tt.Frame()
+	if findButton(t, tt, "Sample").Selected {
+		t.Fatal("old selection remained active")
+	}
+	s.Open("plugin:sample")
+	tt.Frame()
 	for range 8 {
 		s.Refresh()
 		s.SetPluginPages(pages)
@@ -37,7 +44,7 @@ func TestSettingsNavigationRefresh(t *testing.T) {
 	}
 	for _, r := range tt.Remakes()[before:] {
 		if r.Remade() {
-			t.Fatalf("unchanged navigation rebuilt %d nodes at %s", r.Made, r.At)
+			t.Fatalf("unchanged menu entries rebuilt %d nodes at %s", r.Made, r.At)
 		}
 	}
 	pages[0].Label = "Renamed"

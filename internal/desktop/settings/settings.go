@@ -113,13 +113,13 @@ func Nav(c *ui.Context, s *State) {
 		})
 	})
 	active := ui.NewMemo(func() Section { return s.routeSignal().Get().section })
-	// Replace the rows on route changes, not the viewport that owns the scroll offset.
+	// Route changes only update the selected rows, preserving focus and scroll.
 	ui.ScrollView().Key("settings-nav").Style(style.Grow(1), style.Padding(8, 12)).Children(func() {
-		ui.Dynamic(func() { navigation(c, s, active.Get(), pages.Get()) })
+		ui.Dynamic(func() { navigation(c, s, active.Get, pages.Get()) })
 	})
 }
 
-func navigation(c *ui.Context, s *State, active Section, pages []PluginPage) {
+func navigation(c *ui.Context, s *State, active func() Section, pages []PluginPage) {
 	p := theme.Of(c)
 	for _, g := range Groups {
 		entries := settingsGroupNavigation(c, g.Title, g.Items, pages)
@@ -132,7 +132,7 @@ func navigation(c *ui.Context, s *State, active Section, pages []PluginPage) {
 				kit.Level(c, ui.Text(label).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.SingleLine(true)), kit.RowFont, label)
 			})
 			for _, entry := range entries {
-				settingsNavigation(c, s, entry, entry.Section == active)
+				settingsNavigation(c, s, entry, active)
 			}
 		})
 	}
