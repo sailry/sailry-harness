@@ -60,6 +60,9 @@ type SlotContext struct {
 	SendContactPrompt func(node protocol.NodeID, contactKey, text string) bool
 	OpenMemory        func(node protocol.NodeID, filter viewapi.MemoryFilter) bool
 	Invalidate        func()
+	// ObserveInspector subscribes a retained inspector binding to host
+	// projections, including snapshots read through Services.
+	ObserveInspector func()
 }
 
 // SidebarBadge lets a product module decorate a Bot or Group row in the sidebar.
@@ -100,8 +103,12 @@ type InspectorSection struct {
 	GroupOnly bool
 	Badge     int
 	Count     int
-	Actions   func(c *ui.Context, closePopover func())
-	Render    func(c *ui.Context, closePopover func())
+	// Equal nonempty keys retain the corresponding slot across updates.
+	// Include all captured content and behavior. Empty keys refresh the
+	// individual slot on every delivery. Reactive reads remain live.
+	BodyKey, ActionsKey string
+	Actions             func(c *ui.Context, closePopover func())
+	Render              func(c *ui.Context, closePopover func())
 }
 
 // InspectorSectionContributor returns extra sections/tabs for the overview card.

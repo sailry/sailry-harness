@@ -4,10 +4,12 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
+	bot "github.com/sailry/sailry-harness/modules/bot/service"
 )
 
 // These tests mount a single overview body, independently of the host's
@@ -212,5 +214,246 @@ func TestOverviewAppliesDefaultsToFirstSnapshot(t *testing.T) {
 	tt.Frame()
 	if tt.HasText("Project details") {
 		t.Fatal("new data overrode the user's fold")
+	}
+}
+
+func TestInspectorRetainsIndependentSlots(t *testing.T) {
+	cfg := defaultConfig()
+	label, action := ui.NewSignal("First task"), ui.NewSignal("Open timeline")
+	rowMounts, actionMounts, selected := 0, 0, ""
+	WithInspectorSections(func(c *ui.Context, ctx SlotContext) []InspectorSection {
+		task, title := label.Get(), action.Get()
+		return []InspectorSection{{ID: "tasks", Title: "Tasks", Order: 10, BodyKey: task, ActionsKey: title,
+			Actions: func(*ui.Context, func()) {
+				actionMounts++
+				ui.ButtonBase().Label(title).OnClick(func() { selected = title }).Children(func() { ui.Text(title) })
+			}, Render: func(*ui.Context, func()) {
+				rowMounts++
+				ui.ButtonBase().Label(task).OnClick(func() { selected = task }).Children(func() { ui.Text(task) })
+			},
+		}}
+	})(&cfg)
+	ctrl := newController(t.Context(), viewapi.Services{}, func() bool { return true }, cfg, nil)
+	defer ctrl.close()
+	ct := ContactView{Kind: "bot", Key: "role:a", ID: "a", Name: "Ada", ModelName: "Primary"}
+	ctrl.contactByKey[ct.Key] = ct
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, i18n.New(Locales))
+		mountOverviewBody(c, func() *viewapi.ConversationOverview { return ctrl.contactOverview(c, ct) })
+	}, 360, 790, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	press := func(name string) ui.Point {
+		t.Helper()
+		b, ok := tt.AccessByRole(ui.RoleButton, name)
+		if !ok {
+			t.Fatalf("missing %s: %v", name, tt.Texts())
+		}
+		at := b.Bounds.Center()
+		tt.Press(at, 0)
+		tt.Frame()
+		return at
+	}
+	at := press("Open timeline")
+	before := len(tt.Remakes())
+	for range 3 {
+		ctrl.publish()
+		tt.Frame()
+	}
+	for _, remake := range tt.Remakes()[before:] {
+		if remake.Remade() {
+			t.Errorf("equivalent delivery rebuilt an inspector slot: %+v", remake)
+		}
+	}
+	if actionMounts != 1 || rowMounts != 1 {
+		t.Errorf("identical notifications mounted action %d and row %d times", actionMounts, rowMounts)
+	}
+	label.Set("Second task")
+	tt.Frame()
+	tt.Release(at)
+	tt.Frame()
+	if selected != "Open timeline" || actionMounts != 1 || rowMounts != 2 || !tt.HasText("Second task") {
+		t.Fatalf("row change interrupted action: %q mounts %d/%d texts %v", selected, actionMounts, rowMounts, tt.Texts())
+	}
+	at = press("Second task")
+	action.Set("More actions")
+	ct.ModelName = "Updated"
+	ctrl.contactByKey[ct.Key] = ct
+	ctrl.contactPermissions = map[string]protocol.Permission{ct.Key: protocol.PermissionAsk}
+	ctrl.publish()
+	tt.Frame()
+	tt.Release(at)
+	tt.Frame()
+	if selected != "Second task" || rowMounts != 2 || !tt.HasText("Updated") || !tt.HasText("More actions") || !tt.HasText(i18n.In("en", "composer_permission_ask")) {
+		t.Fatalf("metadata or action change interrupted row: %q mounts %d/%d texts %v", selected, actionMounts, rowMounts, tt.Texts())
+	}
+}
+
+func TestInspectorUpdatesMemberWithoutInterruptingPeer(t *testing.T) {
+	cfg := defaultConfig()
+	ctrl := newController(t.Context(), viewapi.Services{}, func() bool { return true }, cfg, nil)
+	defer ctrl.close()
+	ct := ContactView{Node: protocol.NodeID{3}, Kind: "group", Key: "team:one", Name: "Core"}
+	for _, name := range []string{"Alpha", "Bravo", "Charlie", "Delta"} {
+		ct.Members = append(ct.Members, MemberView{ID: name, Name: name, Key: "role:" + name})
+	}
+	ctrl.contactByKey[ct.Key] = ct
+	selected := ""
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, i18n.New(Locales))
+		mountOverviewBody(c, func() *viewapi.ConversationOverview {
+			ctx := ctrl.slotContext(ct)
+			ctx.Mention = func(kind, id string) { selected = kind + ":" + id }
+			return ctrl.contactOverviewFor(c, ctx, viewapi.Conversation{})
+		})
+	}, 380, 790, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	if err := tt.Click(i18n.In("en", "sidebar_sessions_more")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	b, ok := tt.AccessByRole(ui.RoleButton, "Alpha")
+	if !ok || !tt.HasText("Delta") {
+		t.Fatalf("missing group: %q", tt.Texts())
+	}
+	at := b.Bounds.Center()
+	tt.Press(at, 0)
+	ct.Members[3].Name = "Delta revised"
+	ctrl.publish()
+	tt.Frame()
+	tt.Release(at)
+	tt.Frame()
+	if selected != "role:Alpha" || !tt.HasText("Delta revised") {
+		t.Fatalf("lost expansion or mention: %q %q", selected, tt.Texts())
+	}
+}
+
+func TestInspectorRegistersNewMemoryAndKeepsChannelAction(t *testing.T) {
+	node := protocol.NodeID{1}
+	cfg := defaultConfig()
+	WithInspectorChannels(true)(&cfg)
+	ctrl := newController(t.Context(), viewapi.Services{Node: node, Connected: func() bool { return true }}, func() bool { return true }, cfg, nil)
+	defer ctrl.close()
+	ct := ContactView{Node: node, Kind: "bot", Key: "role:one", Name: "Ada"}
+	ctrl.contactByKey[ct.Key] = ct
+	ctrl.channels = []bot.ChannelConfig{{ID: "one", Name: "Inbox", Driver: "feishu", TargetRecipient: ct.Key, Revision: 2, Enabled: true}}
+	cat := i18n.New(Locales)
+	state := &composer.OverviewState{}
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		o := ui.Untrack(func() *viewapi.ConversationOverview { return ctrl.contactOverview(c, ct) })
+		state.GroupButton(c)
+		composer.OverviewPanel(c, state, &composer.Overview{BodyKey: o.BodyKey, CustomBody: o.Render})
+	}, 380, 790, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	click := func(label string) {
+		t.Helper()
+		if err := tt.Click(label); err != nil {
+			t.Fatalf("%s: %v %v", label, err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	click(i18n.In("en", "chat_assets_unfold_all"))
+	ctrl.contactMemories = &contactMemoryRead{node: node, target: ct.Key, done: true, entries: []viewapi.MemorySummary{{ID: "m", Title: "Original"}}}
+	ctrl.publish()
+	tt.Frame()
+	if !tt.HasText("Inbox") || !tt.HasText("Original") {
+		t.Fatalf("new memory lost an expanded group: %v", tt.Texts())
+	}
+	click(i18n.In("en", "chat_assets_fold_all"))
+	if tt.HasText("Inbox") || tt.HasText("Original") {
+		t.Fatalf("new disclosures did not register: %v", tt.Texts())
+	}
+	click(i18n.In("en", "chat_assets_unfold_all"))
+	row, ok := tt.AccessByRole(ui.RoleButton, "Inbox")
+	if !ok {
+		t.Fatalf("missing channel row: %v", tt.Texts())
+	}
+	at := row.Bounds.Center()
+	tt.Press(at, 0)
+	ctrl.contactMemories.entries[0].Title = "Revised"
+	ctrl.channels[0].Revision = 3
+	ctrl.publish()
+	tt.Frame()
+	tt.Release(at)
+	tt.Frame()
+	if !tt.HasText("Revised") || tt.HasText("Original") || !ctrl.channel.open || ctrl.channel.expectedRevision != 3 {
+		t.Fatalf("stale memory or channel revision %d: %v", ctrl.channel.expectedRevision, tt.Texts())
+	}
+	ctrl.contactMemories = nil
+	ctrl.publish()
+	tt.Frame()
+	if tt.HasText("Revised") || !tt.HasText("Inbox") {
+		t.Fatalf("removing memory changed remaining groups: %v", tt.Texts())
+	}
+}
+
+func TestInspectorBodyKeyUsesMountedOwner(t *testing.T) {
+	ct := ContactView{Node: protocol.NodeID{1}, Key: "role:first", SessionID: protocol.SessionID{2}}
+	current := protocol.SessionID{3}
+	mounted := viewapi.Conversation{SelectedSession: func() protocol.SessionID { return current }}
+	first := inspectorBodyKey(ct, mounted)
+	ct.Name = "Renamed"
+	ct.SessionID = protocol.SessionID{4}
+	if first == "" || first != inspectorBodyKey(ct, mounted) {
+		t.Fatal("catalog activity replaced a mounted inspector")
+	}
+	current = protocol.SessionID{}
+	draft := inspectorBodyKey(ct, mounted)
+	ct.Key = "role:second"
+	second := inspectorBodyKey(ct, mounted)
+	ct.Node = protocol.NodeID{2}
+	if first == draft || draft == second || second == inspectorBodyKey(ct, mounted) {
+		t.Fatal("the inspector shared state across sessions, contacts or nodes")
+	}
+}
+
+func TestInspectorUnkeyedActionsAndManualFold(t *testing.T) {
+	cfg := defaultConfig()
+	status := ui.NewSignal("Pending")
+	var clicked string
+	WithOverviewMeta(func(*ui.Context, SlotContext) *OverviewMeta { return &OverviewMeta{EmptyLabel: "Waiting"} })(&cfg)
+	WithInspectorSections(func(*ui.Context, SlotContext) []InspectorSection {
+		name := status.Get()
+		s := InspectorSection{ID: "manual", Title: "Jobs", Empty: name == "Pending", Render: func(*ui.Context, func()) { ui.Text(name) }}
+		if !s.Empty {
+			s.Actions = func(*ui.Context, func()) {
+				ui.ButtonBase().Label("Current job").OnClick(func() { clicked = name }).Children(func() { ui.Text("Job") })
+			}
+		}
+		return []InspectorSection{s}
+	})(&cfg)
+	ctrl := newController(t.Context(), viewapi.Services{}, func() bool { return true }, cfg, nil)
+	defer ctrl.close()
+	tt := uitest.Fast(func(c *ui.Context) {
+		mountOverviewBody(c, func() *viewapi.ConversationOverview {
+			return ctrl.contactOverview(c, ContactView{Key: "role:x", Kind: "bot", Name: "Helper"})
+		})
+	}, 360, 640, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	if !tt.HasText("Waiting") {
+		t.Fatal("empty label not visible")
+	}
+	for range 2 {
+		if err := tt.Click("Jobs"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+	}
+	status.Set("First")
+	tt.Frame()
+	status.Set("Second")
+	tt.Frame()
+	if tt.HasText("Second") || tt.HasText("Waiting") {
+		t.Fatalf("new data reset the user fold or left an empty hint: %v", tt.Texts())
+	}
+	if err := tt.Click("Current job"); err != nil || clicked != "Second" {
+		t.Fatalf("stale action %q: %v", clicked, err)
+	}
+	if err := tt.Click("Jobs"); err != nil || !tt.HasText("Second") {
+		t.Fatalf("stale body %v: %v", tt.Texts(), err)
 	}
 }

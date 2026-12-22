@@ -821,6 +821,7 @@ func (p *controller) slotContext(contact ContactView) SlotContext {
 		SendContactPrompt: p.sendContactPrompt,
 		OpenMemory:        p.services.OpenMemory,
 		Invalidate:        p.invalidate,
+		ObserveInspector:  p.observe,
 	}
 }
 
