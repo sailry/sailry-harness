@@ -104,9 +104,16 @@ func TestDialogsOfOneTranscript(t *testing.T) {
 		if n := count(tt.Texts(), i18n.In("en", "chat_rewind_confirm")); n != 1 {
 			t.Fatalf("%d rewind confirmations", n)
 		}
-		if err := tt.Click(i18n.In("en", "chat_rewind_action")); err != nil {
-			t.Fatal(err)
+		button, ok := tt.Find(i18n.In("en", "chat_rewind_action"))
+		if !ok {
+			t.Fatal("missing rewind button")
 		}
+		tt.Press(button.Center(), 0)
+		for range 4 {
+			s.UpdateSession("a", a, &conversation.Session{}, ra)
+			tt.Frame()
+		}
+		tt.Release(button.Center())
 		tt.Frame()
 		if len(ra.rewinds) != 1 || ra.rewinds[0] != "a1" || len(rb.rewinds) != 0 {
 			t.Fatalf("rewinds went to a %v and b %v", ra.rewinds, rb.rewinds)

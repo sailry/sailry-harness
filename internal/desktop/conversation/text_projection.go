@@ -28,6 +28,7 @@ type textProjection struct {
 	blocks        []projectedBlock
 	changes       *Changes
 	input         projectedAttachments
+	guidance      guidanceSnapshot
 	citations     []Citation
 }
 
@@ -60,7 +61,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	r := &t.Reply
 	if r.Status != Completed || r.Phase != PhaseNone || r.Waiting != 0 || r.LoginRecovery || r.PhaseElapsed != 0 ||
 		t.InputOnly || t.Arriving || t.Delivery != NoDelivery || t.Editing != nil || t.Compaction != nil || t.Marker != nil || t.ExternalSender != nil || t.Origin != nil ||
-		len(t.Segments) != 0 || len(r.Blocks) == 0 || len(r.Blocks) > maxProjectedItems || len(r.Citations) > maxProjectedItems ||
+		len(t.Segments) > maxProjectedItems || len(r.Blocks) > maxProjectedItems || len(r.Citations) > maxProjectedItems ||
 		t.User != "" && len(m.state.turnReferences(m.id, s, t.ID)) != 0 || m.state.work["work-"+t.ID] {
 		return nil
 	}
@@ -80,7 +81,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		// Only an explicitly named speaker uses the catalog rather than a
 		// caller-supplied avatar. Inline links open through the latest slot frame.
 		feed, ok := m.actions.(interface{ DockedTextGeneration() (uint64, uint64) })
-		if !ok || !s.HideTurnMenus || !s.HideTurnChanges || ch != nil || len(r.Blocks) != 1 || r.Blocks[0].Kind != TextBlock || r.Blocks[0].Label == "" {
+		if !ok || len(t.Segments) != 0 || !s.HideTurnMenus || !s.HideTurnChanges || ch != nil || len(r.Blocks) != 1 || r.Blocks[0].Kind != TextBlock || r.Blocks[0].Label == "" {
 			return nil
 		}
 		generation, catalog = feed.DockedTextGeneration()
@@ -88,18 +89,8 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	if generation == 0 {
 		return nil
 	}
-	reading := m.state.reading == t.ID
-	if active := m.state.ReaderActive; active != nil {
-		reading = active(t.ID)
-	}
-	presentation := textPresentation{
-		generation: generation, invalidation: m.invalidation, catalog: catalog, speakers: s.speakerMode(), user: t.User,
-		sent: t.Sent, finished: r.Finished, elapsed: r.Elapsed, controls: t.Controls, notice: r.Notice,
-		reading: reading, compact: m.state.CompactDisplay, last: i == len(m.turns)-1,
-		older: s.Older, loadingOlder: s.LoadingOlder, failed: s.OlderFailed, readonly: s.ReadOnly, connection: s.Connection,
-		hideMenus: s.HideTurnMenus, hideChanges: s.HideTurnChanges,
-		anchor: m.state.anchorsMD[m.id], userExpanded: m.state.opened("user-more-" + t.ID),
-	}
+	presentation := m.presentation(i)
+	presentation.generation, presentation.catalog = generation, catalog
 	if host, ok := m.actions.(transcriptResources); ok && !docked {
 		presentation.resources = host.TranscriptResourceRevision()
 		if presentation.resources != 0 {
@@ -122,14 +113,17 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		if !prev.usesResources {
 			comparison.resources = 0
 		}
-		if prev.presentation == comparison && prev.sameBlocks(r.Blocks) && prev.sameChanges(ch) &&
-			slices.Equal(prev.citations, r.Citations) && prev.input.matches(t.Images, t.Files) {
+		if prev.presentation == comparison && prev.sameBlocks(r.Blocks) && sameChanges(prev.changes, ch) &&
+			slices.Equal(prev.citations, r.Citations) && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t) {
 			return prev
 		}
 	}
 	// Classify Markdown only on a miss. In ordinary sessions link decorations
 	// and embeds may change independently of the feed, as can mixed avatars.
 	if !docked && hasAnySpeaker(r.Blocks) {
+		if len(t.Segments) != 0 {
+			return nil
+		}
 		if speaker, _ := replySpeaker(r.Blocks); speaker == "" {
 			return nil
 		}
@@ -170,8 +164,15 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		presentation.resources = 0
 	}
 	next := &textProjection{presentation: presentation, usesResources: usesResources, blocks: make([]projectedBlock, len(r.Blocks)), citations: slices.Clone(r.Citations)}
-	if !next.input.capture(t.Images, t.Files) {
+	if !next.input.capture(t.Images, t.Files) || !next.guidance.capture(m, t) {
 		return nil
+	}
+	// Folded work omits mutable tool payloads. An expanded segment must
+	// observe those payloads just like an expanded single-part answer.
+	for _, segment := range next.guidance {
+		if segment.open {
+			return nil
+		}
 	}
 	for i := range r.Blocks {
 		b := &r.Blocks[i]
@@ -184,12 +185,17 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 			next.blocks[i].attachments = group
 		}
 	}
-	if ch != nil {
-		// The disclosure builds its extra rows lazily. Give it the same stable
-		// snapshot, not a slice or map the host may recycle after replacement.
-		next.changes = &Changes{Files: slices.Clone(ch.Files), Undone: maps.Clone(ch.Undone)}
-	}
+	next.changes = snapshotChanges(ch)
 	return next
+}
+
+// The disclosure builds extra rows lazily, after the host can recycle its
+// backing array or map.
+func snapshotChanges(ch *Changes) *Changes {
+	if ch == nil {
+		return nil
+	}
+	return &Changes{Files: slices.Clone(ch.Files), Undone: maps.Clone(ch.Undone)}
 }
 
 // Check the parsed language, including fences nested in quotes or lists.
@@ -210,11 +216,11 @@ func (m *sessionMount) customFence(text string) bool {
 	return false
 }
 
-func (p *textProjection) sameChanges(ch *Changes) bool {
-	if ch == nil || p.changes == nil {
-		return ch == p.changes
+func sameChanges(previous, ch *Changes) bool {
+	if ch == nil || previous == nil {
+		return ch == previous
 	}
-	return slices.Equal(p.changes.Files, ch.Files) && maps.Equal(p.changes.Undone, ch.Undone)
+	return slices.Equal(previous.Files, ch.Files) && maps.Equal(previous.Undone, ch.Undone)
 }
 
 // partitionReply never renders these work details when folded. A terminal
@@ -281,4 +287,63 @@ func inlineReply(text string) bool {
 		}
 	}
 	return true
+}
+
+// A published live generation owns the immutable message payload, including
+// expanded tools and replies too large for the per-block snapshot. Compare
+// the local controls and Git checkpoint separately: both can change without
+// a new feed generation. Mutable and embedded hosts keep the ordinary path.
+type publishedRow struct {
+	key      textPresentation
+	changes  *Changes
+	revision uint64
+}
+
+func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *publishedRow) *publishedRow {
+	host, ok := m.actions.(interface {
+		TranscriptGeneration() uint64
+		TranscriptPageRevision() uint64
+		transcriptResources
+	})
+	s := m.session
+	if !ok || i < 0 || m.slot != m.id || s == nil || s.Loading || s.Diagnostic != nil || s.RenderTurnResult != nil || s.ReplyFooter != nil ||
+		s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff || !reflect.ValueOf(host).Comparable() {
+		return nil
+	}
+	t := &m.turns[i]
+	gen := host.TranscriptGeneration()
+	if gen == 0 || t.Compaction != nil || t.Editing != nil || t.Arriving || t.InputOnly || t.Delivery != NoDelivery {
+		return nil
+	}
+	key := m.presentation(i)
+	key.target, key.generation, key.resources = m.actions, gen, host.TranscriptResourceRevision()
+	key.catalog = host.TranscriptPageRevision()
+	if key.catalog == 0 {
+		return nil
+	}
+	if t.Reply.Status.Active() {
+		key.elapsed = t.Reply.PhaseElapsed.Truncate(time.Second)
+	}
+	ch := t.Reply.Changes
+	if prev != nil && prev.key == key && sameChanges(prev.changes, ch) {
+		return prev
+	}
+	return &publishedRow{key: key, changes: snapshotChanges(ch), revision: revision}
+}
+
+func (m *sessionMount) presentation(i int) textPresentation {
+	t, s := &m.turns[i], m.session
+	r := &t.Reply
+	reading := m.state.reading == t.ID
+	if active := m.state.ReaderActive; active != nil {
+		reading = active(t.ID)
+	}
+	return textPresentation{
+		invalidation: m.invalidation, speakers: s.speakerMode(), user: t.User,
+		sent: t.Sent, finished: r.Finished, elapsed: r.Elapsed, controls: t.Controls, notice: r.Notice,
+		reading: reading, compact: m.state.CompactDisplay, last: i == len(m.turns)-1,
+		older: s.Older, loadingOlder: s.LoadingOlder, failed: s.OlderFailed, readonly: s.ReadOnly, connection: s.Connection,
+		hideMenus: s.HideTurnMenus, hideChanges: s.HideTurnChanges,
+		anchor: m.state.anchorsMD[m.id], userExpanded: m.state.opened("user-more-" + t.ID),
+	}
 }

@@ -328,17 +328,20 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 
 // confirmRewind asks before a rewind: the turn is kept, the later messages go
 // and the files stay.
-func (s *State) confirmRewind(c *ui.Context, session string, actions Actions) {
-	open := ui.NewSignal(s.rewind != "" && s.rewindOf == session)
+func (s *State) confirmRewind(c *ui.Context, m *sessionMount, turn string) {
+	open := ui.NewSignal(true)
 	kit.Confirm(c, open, func() kit.Confirmation {
 		return kit.Confirmation{
 			Title: i18n.T(c, "chat_rewind"), Message: i18n.T(c, "chat_rewind_confirm"), Buttons: []string{i18n.T(c, "interaction_cancel"), i18n.T(c, "chat_rewind_action")}, Default: 1, Destructive: []int{1},
 		}
 	}, func(answer int) {
-		turn := s.rewind
+		if s.rewind != turn || s.rewindOf != m.id {
+			return
+		}
 		s.rewind, s.rewindOf = "", ""
+		m.revision.Set(m.revision.Peek() + 1)
 		if answer == 1 {
-			actions.Rewind(turn)
+			m.actions.Rewind(turn)
 		}
 	})
 }

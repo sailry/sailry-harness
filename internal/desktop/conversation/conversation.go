@@ -527,18 +527,43 @@ func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Sessio
 			if below != nil {
 				s.docks[slot] = d
 			}
-			ui.Dynamic(func() {
+			empty := ui.NewMemo(func() Connection {
 				m.revision.Get()
-				if len(m.turns) == 0 {
+				if len(m.turns) == 0 && m.session != nil {
+					return m.session.Connection
+				}
+				return Connected
+			})
+			ui.Dynamic(func() {
+				if empty.Get() != Connected {
 					banner(c, m.session)
 				}
 			})
 			s.transcript(m, reserve)
 			s.viewer(c, m)
-			ui.Dynamic(func() {
+			// Keep pressed controls alive across feed and clock notifications.
+			ui.DynamicOn(func() string {
 				m.revision.Get()
-				s.confirmRewind(c, id, m.actions)
-				s.searchResult(c, id)
+				if s.rewindOf == id {
+					return s.rewind
+				}
+				return ""
+			}, func(turn string) {
+				if turn != "" {
+					s.confirmRewind(c, m, turn)
+				}
+			})
+			result := ui.NewMemo(func() *Block {
+				m.revision.Get()
+				if s.resultOf == id {
+					return s.result
+				}
+				return nil
+			})
+			ui.Dynamic(func() {
+				if result.Get() != nil {
+					s.searchResult(c, id)
+				}
 			})
 			s.referenceDialog(c, id)
 		})
@@ -1370,9 +1395,15 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 								ui.Text(label).Style(st.FontSize(size), st.SingleLine(true))
 							}
 							if latest {
-								if s.cache != nil && s.cache.stream != nil {
-									clock := s.cache.stream.elapsed
-									ui.Show(func() bool { return clock.Get() != "" }, func() { ui.Text(clock.Get).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true)) })
+								var clock func() string
+								if s.cache != nil {
+									clock = s.cache.elapsed
+									if s.cache.stream != nil {
+										clock = s.cache.stream.elapsed.Get
+									}
+								}
+								if clock != nil {
+									ui.Show(func() bool { return clock() != "" }, func() { ui.Text(clock).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true)) })
 								} else if r.Elapsed > 0 {
 									ui.Text(Elapsed(r.Elapsed)).Style(st.FontSize(size), st.FontFeatures("tnum"), st.SingleLine(true))
 								}

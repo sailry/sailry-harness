@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -262,5 +263,125 @@ func TestCompletedReviewFallbacks(t *testing.T) {
 	a.generation = 0
 	if m.completedText(0, prev) != nil {
 		t.Fatal("zero generation retained")
+	}
+}
+
+// The two input bubbles and their completed work disclosures share one
+// virtual row when the second input was consumed as guidance.
+func TestGuidedReviewKeepsSelectionAcrossDeliveries(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}
+	row := reviewTurn()
+	row.User = ""
+	row.Segments = []Segment{
+		{Inputs: []Input{{ID: row.ID, User: "First request"}}},
+		{From: 1, Inputs: []Input{{ID: "second", User: "Second request"}}},
+	}
+	row.Reply.Blocks = slices.Insert(row.Reply.Blocks, 1, Block{Kind: ToolsBlock, Calls: []Call{{ID: "later", Label: "Later tool", Standalone: true, Detail: "other.go", Output: &Output{Text: "ok"}}}})
+	turns := []Turn{row}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Dark)
+		View(c, s, "chat", turns, session, a)
+	}, 1080, 1000)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Frame()
+	line, ok := tt.Find("Initial report")
+	if !ok || !tt.HasText("Second request") {
+		t.Fatalf("missing segmented answer: %q", tt.Texts())
+	}
+	tt.Press(ui.Point{X: line.X + 1, Y: line.Center().Y}, 0)
+	tt.MoveTo(line.Center())
+	refresh := func(changed bool) {
+		t.Helper()
+		checkRowRefresh(t, tt, changed, func() { s.UpdateSession("chat", turns, session, a) })
+	}
+	for i := range 12 {
+		session = &Session{Usage: &Usage{Tokens: i}}
+		a.generation++
+		turns[0].Segments = slices.Clone(turns[0].Segments)
+		turns[0].Reply.Blocks = slices.Clone(turns[0].Reply.Blocks)
+		refresh(false)
+	}
+	end := ui.Point{X: line.X + 88, Y: line.Center().Y}
+	tt.MoveTo(end)
+	tt.Release(end)
+	tt.Frame()
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "message_quote")); !ok {
+		t.Fatal("selection was lost during deliveries")
+	}
+	turns[0].Segments[1].Inputs[0].User = "Corrected request"
+	refresh(true)
+	if !tt.HasText("Corrected request") {
+		t.Fatal("guidance edit was lost")
+	}
+	turns[0].Segments[1].From = 0
+	refresh(true)
+	turns[0].Segments[1].From = 1
+	refresh(true)
+	s.setWork("chat", "work-review-segment-1", true)
+	tt.Frame()
+	turns[0].Reply.Blocks[1].Calls[0].Label = "Changed tool"
+	refresh(true)
+	if len(rowButtons(tt, "Changed tool")) == 0 {
+		t.Fatalf("expanded details retained a stale tool: %q", tt.Texts())
+	}
+	s.setWork("chat", "work-review-segment-1", false)
+	tt.Frame()
+	refresh(false)
+}
+
+type publishedFeed struct{ resourceFeed }
+
+func (a *publishedFeed) TranscriptPageRevision() uint64 { return 1 }
+
+func TestPublishedComplexRowsIgnoreIdleDeliveries(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+	row := reviewTurn()
+	row.Reply.Blocks = append(make([]Block, maxProjectedItems+1), row.Reply.Blocks...)
+	turns := []Turn{row}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "chat", turns, session, a)
+	}, 1100, 900)
+	defer tt.Close()
+	tt.Frame()
+	update := func() { s.UpdateSession("chat", turns, session, a) }
+	for i := range 10 {
+		session.Usage = &Usage{Tokens: i}
+		checkRowRefresh(t, tt, false, update)
+	}
+	turns[0].Reply.Changes.Files[0].Path = "changed.go"
+	checkRowRefresh(t, tt, true, update)
+	if len(rowButtons(tt, "changed.go")) == 0 {
+		t.Fatal("new checkpoint missing")
+	}
+	turns[0].Controls.NoEdit = true
+	checkRowRefresh(t, tt, true, update)
+	s.setWork("chat", "work-review", true)
+	tt.Frame()
+	checkRowRefresh(t, tt, false, update)
+	turns[0].Reply.Status = Running
+	turns[0].Reply.Phase = Generating
+	a.generation++
+	checkRowRefresh(t, tt, true, update)
+	for i := 1; i <= 5; i++ {
+		turns[0].Reply.Elapsed = time.Duration(i) * time.Second
+		checkRowRefresh(t, tt, false, update)
+		if !tt.HasText(Elapsed(turns[0].Reply.Elapsed)) {
+			t.Fatal("clock stopped")
+		}
+	}
+	a.generation++
+	turns[0].Reply.Blocks[len(row.Reply.Blocks)-1].Text = "Updated answer"
+	checkRowRefresh(t, tt, true, update)
+	tt.Advance(time.Second)
+	if !tt.HasText("Updated answer") {
+		t.Fatalf("lost update: %q", tt.Texts())
 	}
 }

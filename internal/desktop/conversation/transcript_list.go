@@ -489,6 +489,7 @@ func (l *transcriptList) key(i int) any {
 type turnCache struct {
 	details  map[string]*toolRead
 	stream   *mountedStream
+	elapsed  func() string
 	parts    map[string]*replyPartitionCache
 	previews map[string]*streamPreview
 	entered  map[string]BlockKind
@@ -551,6 +552,7 @@ func (l *transcriptList) view() ui.Element {
 			text     *textProjection
 		}
 		var previousText *textProjection
+		var published *publishedRow
 		position := ui.NewMemo(func() projection {
 			revision, i := m.revision.Get(), row.Index()
 			// The projection can be newer than ListRow.Index while a page
@@ -567,10 +569,17 @@ func (l *transcriptList) view() ui.Element {
 			}
 			previousText = m.completedText(i, previousText)
 			if previousText != nil {
+				published = nil
 				return projection{index: i, text: previousText}
 			}
 			if v := m.stream; v != nil && v.row == i && v.shape.id == id {
+				published = nil
 				revision = v.revision
+			} else {
+				published = m.publishedSnapshot(i, revision, published)
+				if published != nil {
+					revision = published.revision
+				}
 			}
 			return projection{revision: revision, index: i}
 		})
@@ -606,6 +615,16 @@ func (l *transcriptList) view() ui.Element {
 							}
 						})
 					}
+				}
+				cache.elapsed = nil
+				if cache.stream == nil && t.Reply.Status.Active() {
+					cache.elapsed = ui.NewMemo(func() string {
+						m.revision.Get()
+						if i >= len(m.turns) || m.turns[i].ID != id {
+							return ""
+						}
+						return displayElapsed(m.turns[i].Reply.Elapsed)
+					}).Get
 				}
 				turn := s.turn(m.c, m.id, i, &t, len(m.turns), m.session, m.actions)
 				ui.AfterFrame(func() {
