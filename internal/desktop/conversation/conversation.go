@@ -486,7 +486,8 @@ func DockedSlot(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Se
 }
 
 func docked(c *ui.Context, s *State, slot, id string, turns []Turn, sess *Session, actions Actions, below func()) {
-	m := &sessionMount{slot: slot, transcriptFrame: transcriptFrame{state: s, c: c, id: id, turns: turns, session: sess, actions: actions, aside: s.Aside}, revision: ui.NewSignal(uint64(0)), rail: ui.NewSignal[*transcriptList](nil)}
+	m := &sessionMount{slot: slot, transcriptFrame: transcriptFrame{state: s, c: c, id: id, turns: turns, session: sess, actions: actions, aside: s.Aside},
+		revision: ui.NewSignal(uint64(0)), searchRevision: ui.NewSignal(uint64(0)), rail: ui.NewSignal[*transcriptList](nil)}
 	s.mounts[m] = struct{}{}
 	s.navigated = m
 	ui.OnCleanup(func() {
@@ -874,11 +875,11 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 	if cache := s.cache; cache != nil && cache.last != nil {
 		inset = st.Dynamic(func() st.Attr { return padding(cache.last()) })
 	}
-	var h searchMarks
+	var marks func() searchMarks
+	var query func() string
 	if s.cache != nil {
-		h = s.cache.marks
+		marks, query = s.cache.marks, s.cache.query
 	}
-	q, current, marked := h.query, h.current, h.query != ""
 	col := ui.Column().Style(st.Width(st.Fill), st.MaxWidth(theme.ContentWidth), st.Margin(0, st.AutoMargin), inset).Style(st.Gap(turnGap)).Selectable()
 	if t.Arriving && (s.cache == nil || !s.cache.arrived) {
 		col.Style(blockEnter)
@@ -927,14 +928,10 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 		if t.Marker != nil {
 			marker(c, t.Marker)
 		}
-		mark := ""
-		if marked {
-			mark = q
-		}
 		if len(t.Segments) == 0 {
-			s.user(c, session, sess, t, q, current, marked, actions)
+			s.user(c, session, sess, t, marks, actions)
 			if !t.InputOnly {
-				s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), mark, actions, 0, true, t.ID, renderResult)
+				s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), query, actions, 0, true, t.ID, renderResult)
 			}
 			return
 		}
@@ -956,10 +953,10 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 						message.Files = append(message.Files, t.Files[file])
 					}
 					ui.Column().Key(inputIndex).Style(st.Width(st.Fill)).Children(func() {
-						s.user(c, session, sess, &message, q, current, marked, actions)
+						s.user(c, session, sess, &message, marks, actions)
 					})
-					if marked {
-						current -= strings.Count(strings.ToLower(input.User), strings.ToLower(q))
+					if marks != nil {
+						marks = afterInput(marks, input.User)
 					}
 				}
 				end := len(blocks)
@@ -968,7 +965,7 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 					end = t.Segments[index+1].From
 				}
 				if latest || end > segment.From {
-					s.replyPart(c, t, blocks[segment.From:end], mark, actions, index, latest, key, renderResult)
+					s.replyPart(c, t, blocks[segment.From:end], query, actions, index, latest, key, renderResult)
 				}
 			})
 		}
@@ -977,12 +974,12 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 }
 
 // user renders one original or consumed input with its own identity.
-func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, q string, current int, marked bool, actions Actions) {
+func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, marks func() searchMarks, actions Actions) {
 	if t.User == "" && len(t.Images) == 0 && len(t.Files) == 0 {
 		return
 	}
 	if isSystemParticipant(t) {
-		s.systemParticipantMessage(c, session, sess, t, q, current, marked, actions)
+		s.systemParticipantMessage(c, session, sess, t, marks, actions)
 		return
 	}
 	col := ui.Column().Key("user").Style(st.Gap(8))
@@ -997,18 +994,11 @@ func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, q st
 		if t.Editing != nil {
 			s.editor(c, session, t, actions)
 		} else if t.User != "" {
-			var hl []ui.Span
-			// The search's current match shows even where it is in the lines
-			// a collapsed message hides; the message folds again after it.
-			reveal := false
-			if marked {
-				hl = spans(t.User, q, current, theme.Of(c))
-				reveal = current >= 0 && current < len(hl)/2
-			}
+			hl := bindInputMarks(c, t.User, marks)
 			fold.key = "user-more-" + t.ID
 			fold.open = s.opened(fold.key)
-			text, shown, long := userMessage(c, t.User, hl, s.inputReferences(session, sess, t.ID), fold.open || reveal)
-			fold.long = func() bool { return long() && !reveal }
+			text, shown, long := userMessage(c, t.User, hl, s.inputReferences(session, sess, t.ID), fold.open)
+			fold.long = func() bool { return long() && !hl.revealed() }
 			s.span(shown, text.ID(), 0, 14)
 		}
 		if len(t.Images) > 0 {
@@ -1055,7 +1045,7 @@ func (s *State) turnReferences(session string, sess *Session, turn string) []Ref
 	return s.references[session][turn]
 }
 
-func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Session, t *Turn, q string, current int, marked bool, actions Actions) {
+func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Session, t *Turn, marks func() searchMarks, actions Actions) {
 	p := theme.Of(c)
 	size := textSize(c)
 	name := markerExplicitLabel(c, t.Origin)
@@ -1086,38 +1076,26 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 			}
 		})
 		if t.User != "" {
-			var hl []ui.Span
-			reveal := false
-			if marked {
-				hl = spans(t.User, q, current, p)
-				reveal = current >= 0 && current < len(hl)/2
-			}
+			hl := bindInputMarks(c, t.User, marks)
 			fold.key = "user-more-" + t.ID
 			fold.open = s.opened(fold.key)
-			expanded := fold.open || reveal
+			expanded := fold.open
 			line := size * userLeading
 			limit := (collapsedLines + 0.5) * line
 			shown := ui.Column().Key("text").Style(st.Width(st.Fill), st.MinWidth(0), st.Overflow(st.Clip))
 			var body ui.Element
 			shown.Children(func() {
 				refs := s.inputReferences(session, sess, t.ID)
-				if len(refs) > 0 {
-					body = referenceText(c, t.User, hl, refs)
-				} else if hl != nil {
-					body = ui.Spans(hl)
-				} else {
-					body = ui.Text(t.User)
-				}
+				body = inputText(c, t.User, hl, refs)
 				body.Style(st.FontSize(size), st.LineHeight(userLeading), st.TextColor(p.Foreground)).Style(st.Width(st.Fill), st.MinWidth(0), st.Shrink(0))
 			})
 			sz := body.Size()
 			long := func() bool { return sz.Get().Height > limit }
 			if !expanded {
-				body.Style(st.MaxLines(collapsedLines + 1))
-				shown.Style(st.MaxHeight(collapsedLines * line))
+				hl.clip(body, shown, line)
 			}
 
-			fold.long = func() bool { return long() && !reveal }
+			fold.long = func() bool { return long() && !hl.revealed() }
 			s.span(shown, body.ID(), 0, 0)
 		}
 		if len(t.Images) > 0 {
@@ -1193,7 +1171,7 @@ type userFold struct {
 // collapsedLines lines of the text as it wraps at the bubble's width. It
 // returns the text's paragraph, the box that shows it and whether the text
 // lays out in more lines than a collapsed bubble shows.
-func userMessage(c *ui.Context, text string, marks []ui.Span, references []Reference, expanded bool) (body, shown ui.Element, long func() bool) {
+func userMessage(c *ui.Context, text string, marks inputMarks, references []Reference, expanded bool) (body, shown ui.Element, long func() bool) {
 	size := textSize(c)
 	// Every line is at least the leading high, and system fonts reach no
 	// higher at 1.6 ems: half a line past the collapsed ones is a line more.
@@ -1205,13 +1183,7 @@ func userMessage(c *ui.Context, text string, marks []ui.Span, references []Refer
 		bubble(c, ui.Column().Key("bubble").Style(st.Padding(9, 0), st.MaxWidth(bubbleMax))).Children(func() {
 			shown = ui.Column().Key("text").Style(st.Overflow(st.Clip))
 			shown.Children(func() {
-				if len(references) > 0 {
-					body = referenceText(c, text, marks, references)
-				} else if marks != nil {
-					body = ui.Spans(marks)
-				} else {
-					body = ui.Text(text)
-				}
+				body = inputText(c, text, marks, references)
 				body.Style(st.FontSize(size), st.LineHeight(userLeading), st.PaddingX(14)).Style(st.Shrink(0))
 			})
 		})
@@ -1221,8 +1193,7 @@ func userMessage(c *ui.Context, text string, marks []ui.Span, references []Refer
 	sz := body.Size()
 	long = func() bool { return sz.Get().Height > limit }
 	if !expanded {
-		body.Style(st.MaxLines(collapsedLines + 1))
-		shown.Style(st.MaxHeight(collapsedLines * line))
+		marks.clip(body, shown, line)
 	}
 
 	return body, shown, long
@@ -1311,7 +1282,7 @@ func Elapsed(d time.Duration) string {
 // separator, the work region folded under it, the answer, and the footer once
 // the run ends.
 func (s *State) reply(c *ui.Context, t *Turn, mark string, actions Actions) {
-	s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), mark, actions, 0, true, t.ID, nil)
+	s.replyPart(c, t, cited(t.Reply.Blocks, t.Reply.Citations), func() string { return mark }, actions, 0, true, t.ID, nil)
 }
 
 func (s *State) drawSpeakerAvatar(c *ui.Context, speaker, speakerRole string, size float32) bool {
@@ -1368,7 +1339,7 @@ func (s *State) replyHeader(c *ui.Context, partStatus RunStatus, speaker, workKe
 	})
 }
 
-func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, actions Actions, segment int, latest bool, key string, renderResult func(*ui.Context)) {
+func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() string, actions Actions, segment int, latest bool, key string, renderResult func(*ui.Context)) {
 	if s.cache != nil && s.cache.binding != nil {
 		s.cache.binding.part(c, key, segment, latest)
 		return
@@ -1465,12 +1436,10 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 				})
 			}
 			if len(parts.answer) > 0 {
-				answer := parts.answer
-				if mark != "" {
-					answer = markBlocks(answer, mark)
-				}
 				ui.Column().Key("answer").Style(st.Gap(workGap)).Children(func() {
-					s.blocks(c, key, answer, live, shimmerTools, r.Status == Completed, r.Phase, actions, answerText...)
+					walkBlocks(key, parts.answer, answerText, s.resolveVideo != nil, func(item blockItem) {
+						s.drawBlock(c, key, item, live, shimmerTools, r.Status == Completed, r.Phase, actions, nil, query)
+					})
 				})
 				if trailingModelLine {
 					phaseRow(c, r, t.ID, actions)
@@ -1674,7 +1643,7 @@ func (s *State) speaker(c *ui.Context, name, role string, size float32) {
 // it. A run keeps its first block's key, so the blocks after it stay put.
 func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, shimmerTools, deliverLinks bool, phase Phase, actions Actions, textKeys ...string) {
 	walkBlocks(turn, blocks, textKeys, s.resolveVideo != nil, func(item blockItem) {
-		s.drawBlock(c, turn, item, continuing, shimmerTools, deliverLinks, phase, actions, nil)
+		s.drawBlock(c, turn, item, continuing, shimmerTools, deliverLinks, phase, actions, nil, nil)
 	})
 }
 
@@ -1712,7 +1681,7 @@ func walkBlocks(turn string, blocks []Block, textKeys []string, allowVideo bool,
 	}
 }
 
-func (s *State) drawBlock(c *ui.Context, turn string, item blockItem, continuing, shimmerTools, deliverLinks bool, phase Phase, actions Actions, readText func() string) {
+func (s *State) drawBlock(c *ui.Context, turn string, item blockItem, continuing, shimmerTools, deliverLinks bool, phase Phase, actions Actions, readText, query func() string) {
 	p, size := theme.Of(c), textSize(c)
 	key, motionKey, b, videos, last := item.key, item.motionKey, item.b, item.videos, item.last
 	row := ui.Column().Key(key)
@@ -1736,6 +1705,18 @@ func (s *State) drawBlock(c *ui.Context, turn string, item blockItem, continuing
 				if s.cache != nil {
 					preview = s.cache.previews[motionKey]
 				}
+			}
+			// Apply marks to the displayed text only. A changed query must not
+			// restart streaming, replace the row or touch sibling tools.
+			if query != nil {
+				source := text
+				text = ui.NewMemo(func() string {
+					src, q := source(), query()
+					if q == "" || !strings.Contains(strings.ToLower(src), strings.ToLower(strings.TrimSpace(q))) {
+						return src
+					}
+					return Mark(src, q)
+				}).Get
 			}
 			// A complete image may be the subject of a pending question, even
 			// after another tool moves this paragraph into the work section.

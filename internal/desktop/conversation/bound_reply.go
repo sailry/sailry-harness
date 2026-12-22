@@ -16,7 +16,6 @@ type replyBinding struct {
 	index int
 	id    string
 	cache *turnCache
-	query func() string
 }
 
 type phaseLine struct {
@@ -139,7 +138,7 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 	section := func(name, turn string, items func(*replyView) []blockItem) {
 		var query func() string
 		if name == "answer" {
-			query = b.query
+			query = b.cache.query
 		}
 		count := ui.NewMemo(func() int { return len(items(view.Get())) })
 		ui.Show(func() bool { return count.Get() > 0 }, func() {
@@ -199,11 +198,6 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 	var previous *Block
 	var previousResource uint64
 	text := ui.NewMemo(func() string { item, _, _, _ := read(); return item.b.Text })
-	shown := text.Get
-	if query != nil {
-		// Re-mark only the answer block whose text changed.
-		shown = ui.NewMemo(func() string { return Mark(text.Get(), query()) }).Get
-	}
 	content := ui.NewMemo(func() *Block {
 		item, _, _, resource := read()
 		block := item.b
@@ -266,7 +260,7 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 				spans := s.spans
 				s.spans = nil
 				defer func() { s.spans = spans }()
-				s.drawBlock(c, turn, item, x.active, true, false, x.phase, m.actions, shown)
+				s.drawBlock(c, turn, item, x.active, true, false, x.phase, m.actions, text.Get, query)
 			})
 		})
 	})

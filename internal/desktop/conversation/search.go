@@ -216,7 +216,7 @@ func (s *State) OpenSearch(id string) {
 		f.shown = ""
 	}
 	f.open = true
-	s.notifySession(id, false)
+	s.notifySearch(id)
 }
 
 func (f *search) stop() {
@@ -257,7 +257,7 @@ func (s *State) SyncSearch(id string, revision uint64) {
 		return
 	}
 	f.shown = ""
-	s.notifySession(id, false)
+	s.notifySearch(id)
 }
 
 // SearchSessions are the conversations whose search bar is open, in order.
@@ -295,7 +295,7 @@ func (s *State) CloseSearchIn(id string) {
 		f.generation++
 		f.stop()
 		if was {
-			s.notifySession(id, false)
+			s.notifySearch(id)
 		}
 	}
 }
@@ -315,7 +315,7 @@ func (f *search) current() (Match, bool) {
 func (s *State) searchBar(c *ui.Context, m *sessionMount) {
 	id := m.id
 	ui.DynamicOn(func() *search {
-		m.revision.Get()
+		m.searchRevision.Get()
 		if f := s.finds[id]; f != nil && f.open {
 			return f
 		}
@@ -330,7 +330,7 @@ func (s *State) searchBar(c *ui.Context, m *sessionMount) {
 		relocated := f.relocated
 		size := c.Size()
 		bar := kit.Floating(c, ui.Box().Key("search-bar")).Style(st.Position(st.Absolute), st.Top(8), st.Right(16+m.aside), st.Width(func() float32 { return min(420, size.Get().Width-32) }))
-		bar.Children(func() { ui.FindBar(open, query, func() int { m.revision.Get(); return len(f.matches) }, index) })
+		bar.Children(func() { ui.FindBar(open, query, func() int { m.searchRevision.Get(); return len(f.matches) }, index) })
 		bar.OverlayShortcut(0, ui.KeyEscape, func() { open.Set(false) })
 		ui.Watch(open.Get, func(now, _ bool) {
 			if !now {
@@ -343,7 +343,7 @@ func (s *State) searchBar(c *ui.Context, m *sessionMount) {
 			index    int
 		}
 		ui.Watch(func() searchInput {
-			return searchInput{m.revision.Get(), query.Get(), index.Get()}
+			return searchInput{m.searchRevision.Get(), query.Get(), index.Get()}
 		}, func(input, _ searchInput) {
 			if !f.open {
 				return
@@ -372,7 +372,7 @@ func (s *State) searchBar(c *ui.Context, m *sessionMount) {
 				if f.query != q {
 					query.Set(f.query)
 				}
-				s.notifySession(id, false)
+				s.notifySearch(id)
 			} else if s.Search != nil {
 				s.refreshSearch(id, m.turns, f)
 			}
@@ -421,7 +421,7 @@ func (s *State) refreshSearch(id string, turns []Turn, f *search) {
 						return
 					}
 					f.matches[selected].Turn = index
-					s.notifySession(id, false)
+					s.notifySearch(id)
 					s.List(id).ScrollTo(index, st.Center)
 				})
 			}
@@ -477,7 +477,7 @@ func (s *State) readSearchPage(id string, f *search, before *uint64, restored []
 		}
 		f.loading, f.refreshing = false, false
 		f.before = page.NextBefore
-		s.notifySession(id, false)
+		s.notifySearch(id)
 	})
 }
 
@@ -580,39 +580,12 @@ func (s *State) highlight(id string, i int) searchMarks {
 	return h
 }
 
-func (h searchMarks) applies(t *Turn, bound bool) bool {
-	q := strings.ToLower(strings.TrimSpace(h.query))
-	if t.Compaction != nil || q == "" {
-		return false
-	}
-	if strings.Contains(strings.ToLower(t.User), q) {
-		return true
-	}
-	for _, seg := range t.Segments {
-		for _, input := range seg.Inputs {
-			if strings.Contains(strings.ToLower(input.User), q) {
-				return true
-			}
+// Search updates belong to the find bar and text bindings only. They
+// must not invalidate the feed or restart an active streaming cell.
+func (s *State) notifySearch(id string) {
+	for m := range s.mounts {
+		if m.id == id {
+			m.searchRevision.Set(m.searchRevision.Peek() + 1)
 		}
 	}
-	if bound {
-		return false
-	}
-	for _, block := range cited(t.Reply.Blocks, t.Reply.Citations) {
-		if block.Kind == TextBlock && strings.Contains(strings.ToLower(block.Text), q) {
-			return true
-		}
-	}
-	return false
-}
-
-// markBlocks returns a copy of the answer blocks with the query marked.
-func markBlocks(blocks []Block, q string) []Block {
-	out := append([]Block(nil), blocks...)
-	for i := range out {
-		if out[i].Kind == TextBlock {
-			out[i].Text = Mark(out[i].Text, q)
-		}
-	}
-	return out
 }

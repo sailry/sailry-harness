@@ -207,3 +207,84 @@ func TestMarkFoldedQueryByteLength(t *testing.T) {
 		t.Fatalf("folded search marks = %q, want %q", got, want)
 	}
 }
+
+func TestSearchKeepsMatchingHistoryMounted(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+	turns := []Turn{{ID: "history", User: "Find the needle", Reply: Reply{Status: Completed, Blocks: []Block{
+		{Text: strings.Repeat("A long paragraph.\n\n", 80) + "The needle is here."},
+	}}}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 1080, 1350, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	tt.Advance(time.Second)
+	checkRowRefresh(t, tt, false, func() { s.OpenSearch("chat") })
+	for _, part := range []string{"nee", "d", "l", "e"} {
+		checkRowRefresh(t, tt, false, func() { tt.Type(part) })
+	}
+	if !tt.HasText("1 of 2") {
+		t.Fatalf("missing input or answer match: %q", tt.Texts())
+	}
+	checkRowRefresh(t, tt, false, func() { tt.Key(0, ui.KeyEnter) })
+	if !tt.HasText("2 of 2") {
+		t.Fatal("did not move from the input to the answer")
+	}
+	checkRowRefresh(t, tt, false, func() { tt.Key(0, ui.KeyEscape) })
+}
+
+func TestSearchPreservesReferenceWhileMarkingInput(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+	clicked := 0
+	session.References = map[string][]Reference{"card": {{ID: "file", Label: "Research", TypeKey: "directory_file_kind", Open: func() { clicked++ }}}}
+	turns := []Turn{{ID: "card", User: "Open @Research", Reply: Reply{Status: Completed, Blocks: []Block{{Text: "Here"}}}}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 980, 950, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	tt.Advance(time.Second)
+	s.OpenSearch("chat")
+	tt.Frame()
+	checkRowRefresh(t, tt, false, func() { tt.Type("research") })
+	if !tt.HasText("1 of 1") {
+		t.Fatal("did not find reference text")
+	}
+	for _, item := range tt.AccessAll() {
+		if item.Role == ui.RoleLink {
+			tt.ClickAt(item.Bounds.Center())
+			break
+		}
+	}
+	tt.Frame()
+	if clicked != 1 {
+		t.Fatalf("reference opened %d times", clicked)
+	}
+}
+
+func TestSearchDoesNotPublishSessionOrDiscardStreamingCell(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &feedActions{generation: 1}
+	turns := []Turn{{ID: "live", User: "needle", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: "Beginning"}}}}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 960, 800, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	m := s.navigated
+	before := m.revision.Peek()
+	checkRowRefresh(t, tt, false, func() { s.OpenSearch("chat") })
+	checkRowRefresh(t, tt, false, func() { tt.Type("nee") })
+	if m.revision.Peek() != before || !tt.HasText("1 of 1") {
+		t.Fatal("search should update its own state without notifying the session")
+	}
+	checkRowRefresh(t, tt, false, func() {
+		turns[0].Reply.Blocks[0].Text += " of a needle"
+		a.generation++
+		s.UpdateSession("chat", turns, session, a)
+	})
+	tt.Advance(time.Second)
+	if !tt.HasText("Beginning of a needle") {
+		t.Fatal("lost the append while marking a match")
+	}
+	checkRowRefresh(t, tt, false, func() { s.CloseSearchIn("chat") })
+}

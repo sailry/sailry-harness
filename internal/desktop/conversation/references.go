@@ -55,14 +55,18 @@ func (s *State) referenceDialog(c *ui.Context, session string) {
 	})
 }
 
-func referenceText(c *ui.Context, text string, marks []ui.Span, references []Reference) ui.Element {
+func referenceText(c *ui.Context, text string, marks inputMarks, references []Reference) ui.Element {
 	palette := theme.Of(c)
 	pieces, detached := referencePieces(text, references)
 	return ui.RichText(func() {
 		for i, piece := range pieces {
-			spans := sliceSpans(marks, piece.start, piece.start+len(piece.text))
-			if len(spans) == 0 {
-				spans = []ui.Span{{Text: piece.text}}
+			spans := func() []ui.Span {
+				if found := marks.get(); found != nil {
+					if part := sliceSpans(found.spans, piece.start, piece.start+len(piece.text)); len(part) != 0 {
+						return part
+					}
+				}
+				return []ui.Span{{Text: piece.text}}
 			}
 			key := referenceKey{Index: i}
 			if piece.target == nil {
