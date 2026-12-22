@@ -92,6 +92,11 @@ type HeaderActionContributor func(c *ui.Context, ctx SlotContext)
 // AboveChatContributor renders content directly above the embedded conversation.
 type AboveChatContributor func(c *ui.Context, ctx SlotContext)
 
+type aboveChatSlot struct {
+	key    func(SlotContext) string
+	render AboveChatContributor
+}
+
 // InspectorSection contributes a disclosure to the contact overview.
 // Tab is retained for compatibility. The overview no longer segments sections.
 type InspectorSection struct {
@@ -159,7 +164,7 @@ type config struct {
 	sidebarDecorators     []SidebarItemDecorator
 	createMenuItems       []CreateMenuContributor
 	headerActions         []HeaderActionContributor
-	aboveChatSlots        []AboveChatContributor
+	aboveChatSlots        []aboveChatSlot
 	inspectorSections     []InspectorSectionContributor
 	overviewMeta          []OverviewMetaContributor
 	profileStats          []ProfileStatContributor
@@ -249,9 +254,16 @@ func WithHeaderActions(fn HeaderActionContributor) Option {
 
 // WithAboveChatSlot registers a slot rendered above the embedded conversation.
 func WithAboveChatSlot(fn AboveChatContributor) Option {
+	return WithAboveChatSlotOn(nil, fn)
+}
+
+// WithAboveChatSlotOn keeps a slot mounted across equal nonempty keys.
+// The key must cover every captured value and action owner. Reactive reads
+// in the contributor remain live. A nil key or empty result always refreshes.
+func WithAboveChatSlotOn(key func(SlotContext) string, fn AboveChatContributor) Option {
 	return func(c *config) {
 		if fn != nil {
-			c.aboveChatSlots = append(c.aboveChatSlots, fn)
+			c.aboveChatSlots = append(c.aboveChatSlots, aboveChatSlot{key: key, render: fn})
 		}
 	}
 }

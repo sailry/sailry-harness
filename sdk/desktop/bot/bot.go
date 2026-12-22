@@ -50,6 +50,7 @@ var (
 	WithCreateMenuItems       = botdesktop.WithCreateMenuItems
 	WithHeaderActions         = botdesktop.WithHeaderActions
 	WithAboveChatSlot         = botdesktop.WithAboveChatSlot
+	WithAboveChatSlotOn       = botdesktop.WithAboveChatSlotOn
 	WithInspectorSections     = botdesktop.WithInspectorSections
 	WithInspectorChannels     = botdesktop.WithInspectorChannels
 	WithOpenInspectorOnSelect = botdesktop.WithOpenInspectorOnSelect

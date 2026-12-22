@@ -194,11 +194,7 @@ func (h *botPaneHost) workspacePane() shell.WorkspacePane {
 					}
 					return host.Kind == PaneKind && host.ID == id
 				}
-				ui.Show(active, func() {
-					for _, above := range ctrl.cfg.aboveChatSlots {
-						ui.Dynamic(func() { above(c, ctrl.slotContext(ct)) })
-					}
-				})
+				ui.Show(active, func() { ctrl.renderAboveChat(c, ct) })
 				conv.Render(c)
 				// Only the active pane owns the window's dialogs.
 				ui.Show(active, func() { ctrl.renderContactProfile(c); ctrl.renderChannelDialog(c) })

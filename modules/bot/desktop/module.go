@@ -927,6 +927,24 @@ func renderContactTitle(c *ui.Context, contact ContactView) {
 	})
 }
 
+func (p *controller) renderAboveChat(c *ui.Context, contact ContactView) {
+	for _, slot := range p.cfg.aboveChatSlots {
+		if slot.key == nil {
+			ui.Dynamic(func() { slot.render(c, p.slotContext(contact)) })
+			continue
+		}
+		current := ui.NewMemoFunc(func() SlotContext { return p.slotContext(contact) }, nil)
+		key := ui.NewMemo(func() string { return slot.key(current.Get()) })
+		ui.Dynamic(func() {
+			if key.Get() == "" {
+				slot.render(c, current.Get())
+				return
+			}
+			slot.render(c, current.Peek())
+		})
+	}
+}
+
 func (p *controller) render(c *ui.Context) {
 	ui.Column().Key("bot-page").Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 		// Keep the conversation and its composer mounted for the life of this contact.
@@ -936,9 +954,7 @@ func (p *controller) render(c *ui.Context) {
 				kit.Result(c, kit.ResultProps{Icon: botIcon, Title: i18n.T(c, "bot_sidebar_empty"), SubTitle: i18n.T(c, "bot_sidebar_empty_hint")}).Style(style.Grow(1), style.Justify(style.Center))
 				return
 			}
-			for _, above := range p.cfg.aboveChatSlots {
-				ui.Dynamic(func() { above(c, p.slotContext(contact)) })
-			}
+			p.renderAboveChat(c, contact)
 			conv := p.mountConversation(contact)
 			if conv.Render != nil {
 				conv.Render(c)
