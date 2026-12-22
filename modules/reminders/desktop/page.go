@@ -1,6 +1,7 @@
 package remindersdesktop
 
 import (
+	"reflect"
 	"slices"
 	"strconv"
 
@@ -10,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -17,19 +19,21 @@ const editorDialogWidth = 480
 
 func (ctrl *controller) render(c *ui.Context, changes *ui.Signal[uint64]) {
 	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
-	ui.Dynamic(func() { changes.Get(); ctrl.renderList(c) })
+	ui.Watch(changes.Get, func(_, _ uint64) { ctrl.flushToasts(c) })
+	ui.Dynamic(func() { ctrl.renderList(c, changes) })
 	// List refreshes and history notifications must not replace a focused editor.
 	type editorKey struct {
 		editor        *editorState
 		busy, pending bool
 	}
-	ui.DynamicOn(func() editorKey {
+	editor := ui.NewMemo(func() editorKey {
 		changes.Get()
 		ctrl.mu.Lock()
 		defer ctrl.mu.Unlock()
 		return editorKey{ctrl.editor, ctrl.busy, ctrl.pending != nil}
-	}, func(key editorKey) {
-		if key.editor == nil {
+	})
+	ui.Dynamic(func() {
+		if editor.Get().editor == nil {
 			return
 		}
 		ctrl.renderEditorDialog(c, t, changes)
@@ -46,60 +50,110 @@ func (ctrl *controller) render(c *ui.Context, changes *ui.Signal[uint64]) {
 	})
 }
 
-func (ctrl *controller) renderList(c *ui.Context) {
-	ctrl.flushToasts(c)
-	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
-	p := theme.Of(c)
+func sameProjection[T any](a, b T) bool { return reflect.DeepEqual(a, b) }
 
+type reminderRow struct {
+	item         ReminderItem
+	tab, project string
+	late         bool
+	timeText     string
+}
+
+type projectFilter struct {
+	selected string
+	options  []kit.SelectOption
+}
+
+type recoveryBanner struct {
+	visible, busy bool
+	message       string
+}
+
+type reminderList struct {
+	ids               []string
+	rows              map[string]reminderRow
+	loading, disabled bool
+	filter            projectFilter
+	recovery          recoveryBanner
+	done              []string
+	showCompleted     bool
+}
+
+// Read a consistent controller snapshot. The toolbar, membership and
+// individual cards below each follow just the values they display.
+func (ctrl *controller) listState(t Translate, nowMs int64) reminderList {
 	ctrl.mu.Lock()
-	loaded := ctrl.loaded
-	loading := ctrl.loading
-	busy := ctrl.busy
-	pending := ctrl.pending
-	projFilter := ctrl.projFilter
-	showCompleted := ctrl.showCompleted
-	items := slices.Clone(ctrl.items)
-	projects := slices.Clone(ctrl.projects)
-	var panelID, panelTab string
-	if ctrl.panel != nil {
-		panelID, panelTab = ctrl.panel.reminderID, ctrl.panel.tab
+	defer ctrl.mu.Unlock()
+	state := reminderList{
+		loading:  !ctrl.loaded && ctrl.loading,
+		disabled: ctrl.busy || ctrl.pending != nil,
+		rows:     make(map[string]reminderRow, len(ctrl.items)),
 	}
-	hasEditor := ctrl.editor != nil
-	hasDelete := ctrl.deleting != nil
-	ctrl.mu.Unlock()
-
-	nowMs := ctrl.now().UnixMilli()
-	disabled := busy || pending != nil
-
-	filtered := make([]ReminderItem, 0, len(items))
-	for _, it := range items {
-		if !ctrl.projectsEnabled {
-			filtered = append(filtered, it)
-			continue
-		}
-		switch projFilter {
-		case "all":
-			filtered = append(filtered, it)
-		case "none":
-			if it.Reminder.Project == nil {
-				filtered = append(filtered, it)
-			}
-		default:
-			if it.Reminder.Project != nil && it.Reminder.Project.String() == projFilter {
-				filtered = append(filtered, it)
+	state.showCompleted = ctrl.showCompleted
+	if ctrl.projectsEnabled {
+		state.filter = projectFilter{ctrl.projFilter, ctrl.projectFilterOptions(ctrl.projects, ctrl.items, t)}
+	}
+	if ctrl.editor == nil && ctrl.deleting == nil && ctrl.pending != nil {
+		state.recovery = recoveryBanner{true, ctrl.busy, ctrl.pending.errorKey}
+	}
+	for _, item := range SortReminders(ctrl.items) {
+		project := item.Reminder.Project
+		if ctrl.projectsEnabled && ctrl.projFilter != "all" {
+			if project == nil && ctrl.projFilter != "none" || project != nil && project.String() != ctrl.projFilter {
+				continue
 			}
 		}
-	}
-	ordered := SortReminders(filtered)
-	var openItems, doneItems []ReminderItem
-	for _, it := range ordered {
-		if it.Reminder.Completed {
-			doneItems = append(doneItems, it)
+		id := item.Reminder.ID
+		row := reminderRow{item: item, project: ctrl.projectNameLocked(project, t)}
+		if ctrl.panel != nil && ctrl.panel.reminderID == id {
+			row.tab = ctrl.panel.tab
+		}
+
+		row.late = IsOverdue(item.Reminder, nowMs)
+		row.timeText = t("reminders_no_time")
+		if item.Unavailable {
+			row.timeText = t("reminders_execution_unavailable")
+		} else if item.Reminder.DueMs != nil {
+			row.timeText = FormatWhen(*item.Reminder.DueMs, nowMs, ctrl.loc, t)
+		}
+		if item.Reminder.Completed {
+			state.done = append(state.done, id)
 		} else {
-			openItems = append(openItems, it)
+			state.ids = append(state.ids, id)
 		}
-	}
 
+		state.rows[id] = row
+	}
+	return state
+}
+
+func (ctrl *controller) renderList(c *ui.Context, changes *ui.Signal[uint64]) {
+	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
+	state := ui.NewMemoFunc(func() reminderList {
+		changes.Get()
+		return ctrl.listState(t, ctrl.now().UnixMilli())
+	}, nil)
+	disabled := ui.NewMemo(func() bool { return state.Get().disabled })
+	recovery := ui.NewMemo(func() recoveryBanner { return state.Get().recovery })
+	filter := ui.NewMemoFunc(func() projectFilter { return state.Get().filter }, sameProjection[projectFilter])
+	ids := ui.NewMemoFunc(func() []string { return state.Get().ids }, slices.Equal[[]string])
+	rows := func(order func() []string) {
+		ui.For(order, func(id string) string { return id }, func(id string) {
+			data := ui.NewMemoFunc(func() reminderRow { return state.Get().rows[id] }, sameProjection[reminderRow])
+			ui.Dynamic(func() {
+				if row := data.Get(); row.item.Reminder.ID == id {
+					ctrl.renderReminderRow(c, row, disabled.Get, changes, t)
+				}
+			})
+		})
+	}
+	done := ui.NewMemoFunc(func() []string { return state.Get().done }, slices.Equal[[]string])
+	loading := ui.NewMemo(func() bool { return state.Get().loading })
+	type disclosure struct {
+		count int
+		show  bool
+	}
+	completed := ui.NewMemo(func() disclosure { return disclosure{len(done.Get()), state.Get().showCompleted} })
 	kit.Page(c, "reminders-page", t("reminders_page_title"), t("reminders_description"), func() {
 		// Toolbar: optional Project filter + New reminder button.
 		toolbarJustify := style.End
@@ -108,22 +162,23 @@ func (ctrl *controller) renderList(c *ui.Context) {
 		}
 		ui.Row().Key("toolbar").Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Justify(toolbarJustify), style.Gap(12)).Children(func() {
 			if ctrl.projectsEnabled {
-				filterOpts := ctrl.projectFilterOptions(projects, items, t)
-				selectedFilter := projFilter
-				el := kit.SelectField(c, "reminders-project-filter", draftSignal(&selectedFilter, func() {
-					ctrl.mu.Lock()
-					ctrl.projFilter = selectedFilter
-					ctrl.mu.Unlock()
-					ctrl.wake()
-				}), kit.SelectProps{
-					Label:       t("reminders_project"),
-					Placeholder: t("reminders_all_projects"),
-					Options:     filterOpts,
-				}).Key("project-filter")
-				el.Style(style.Width(200), style.MaxWidth(style.Percent(100)))
-
+				ui.Dynamic(func() {
+					f := filter.Get()
+					selectedFilter := f.selected
+					el := kit.SelectField(c, "reminders-project-filter", draftSignal(&selectedFilter, func() {
+						ctrl.mu.Lock()
+						ctrl.projFilter = selectedFilter
+						ctrl.mu.Unlock()
+						ctrl.wake()
+					}), kit.SelectProps{
+						Label:       t("reminders_project"),
+						Placeholder: t("reminders_all_projects"),
+						Options:     f.options,
+					}).Key("project-filter")
+					el.Style(style.Width(200), style.MaxWidth(style.Percent(100)))
+				})
 			}
-			kit.Primary(c, t("reminders_create"), disabled).Key("create").Children(func() {
+			kit.Primary(c, t("reminders_create"), false).Disabled(disabled.Get).Key("create").Children(func() {
 				ui.Text(t("reminders_create")).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 			}).OnClick(func() {
 				ctrl.openEditor(nil)
@@ -131,8 +186,13 @@ func (ctrl *controller) renderList(c *ui.Context) {
 		})
 
 		// Uncertain durable mutation recovery banner.
-		if !hasEditor && !hasDelete && pending != nil {
-			msgKey := pending.errorKey
+		ui.Dynamic(func() {
+			state := recovery.Get()
+			if !state.visible {
+				return
+			}
+			busy := state.busy
+			msgKey := state.message
 			if msgKey == "" {
 				msgKey = "reminders_unknown"
 			}
@@ -142,63 +202,61 @@ func (ctrl *controller) renderList(c *ui.Context) {
 					kit.Secondary(c, t("reminders_cancel")).Key("cancel").Disabled(busy).OnClick(ctrl.dismissPending)
 				})
 			})
-		}
+		})
 
-		if !loaded && loading {
-			kit.Card(c, func() {
-				ui.Row().Style(style.Width(style.Fill), style.Height(96), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					kit.Loader(c, 24)
+		ui.Dynamic(func() {
+			if loading.Get() {
+				kit.Card(c, func() {
+					ui.Row().Style(style.Width(style.Fill), style.Height(96), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						kit.Loader(c, 24)
+					})
 				})
-			})
-			return
-		}
-
-		// Open list (hidden when only completed reminders exist).
-		if len(openItems) > 0 || len(doneItems) == 0 {
-			if len(openItems) == 0 {
+				return
+			}
+			// Open list (hidden when only completed reminders exist).
+			emptyTitle := t("reminders_empty")
+			ui.Show(func() bool { return len(ids.Get())+len(done.Get()) == 0 }, func() {
 				kit.Result(c, kit.ResultProps{
 					Icon:  icons.Bell,
-					Title: t("reminders_empty"),
+					Title: emptyTitle,
 					Card:  true,
 				})
-			} else {
-				ui.Column().Key("open-list").Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-					for _, item := range openItems {
-						ctrl.renderReminderRow(c, item, nowMs, disabled, panelID, panelTab, t)
-					}
-				})
-			}
-		}
-
-		// Collapsible Completed (N) section.
-		if len(doneItems) > 0 {
-			ui.Column().Key("completed-section").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-				chev := icons.ChevronRight
-				if showCompleted {
-					chev = icons.ChevronDown
-				}
-				label := t("reminders_completed") + " " + strconv.Itoa(len(doneItems))
-				kit.Ghost(c, label, false).Key("completed-toggle").Style(style.Height(28), style.PaddingX(8), style.Gap(6), style.AlignSelf(style.Start)).Children(func() {
-					ui.Icon(chev).Style(style.FontSize(14), style.TextColor(p.MutedForeground))
-					ui.Text(t("reminders_completed")).Style(style.FontSize(kit.RowFont), style.TextColor(p.Foreground))
-					kit.Tag(c, strconv.Itoa(len(doneItems)))
-				}).OnClick(func() {
-					ctrl.mu.Lock()
-					ctrl.showCompleted = !ctrl.showCompleted
-					ctrl.mu.Unlock()
-					ctrl.wake()
-				})
-				if showCompleted {
-					ui.Column().Key("done-list").Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-						for _, item := range doneItems {
-							ctrl.renderReminderRow(c, item, nowMs, disabled, panelID, panelTab, t)
-						}
-					})
-				}
 			})
-		}
+			ui.Show(func() bool { return len(ids.Get()) > 0 }, func() {
+				ui.Column().Key("open-list").Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+					rows(ids.Get)
+				})
+			})
+			// Collapsible Completed (N) section.
+			ui.Show(func() bool { return len(done.Get()) > 0 }, func() {
+				ui.Column().Key("completed-section").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+					ui.Dynamic(func() {
+						p := theme.Of(c)
+						value := completed.Get()
+						showCompleted := value.show
+						chev := icons.ChevronRight
+						if showCompleted {
+							chev = icons.ChevronDown
+						}
+						label := t("reminders_completed") + " " + strconv.Itoa(value.count)
+						kit.Ghost(c, label, false).Key("completed-toggle").Style(style.Height(28), style.PaddingX(8), style.Gap(6), style.AlignSelf(style.Start)).Children(func() {
+							ui.Icon(chev).Style(style.FontSize(14), style.TextColor(p.MutedForeground))
+							ui.Text(t("reminders_completed")).Style(style.FontSize(kit.RowFont), style.TextColor(p.Foreground))
+							kit.Tag(c, strconv.Itoa(value.count))
+						}).OnClick(func() {
+							ctrl.mu.Lock()
+							ctrl.showCompleted = !ctrl.showCompleted
+							ctrl.mu.Unlock()
+							ctrl.wake()
+						})
+					})
+					ui.Show(func() bool { return completed.Get().show }, func() {
+						ui.Column().Key("done-list").Style(style.Width(style.Fill), style.Gap(10)).Children(func() { rows(done.Get) })
+					})
+				})
+			})
+		})
 	})
-
 }
 
 func (ctrl *controller) projectFilterOptions(projects []projectOption, items []ReminderItem, t Translate) []kit.SelectOption {
@@ -229,19 +287,11 @@ func (ctrl *controller) projectFilterOptions(projects []projectOption, items []R
 	return opts
 }
 
-func (ctrl *controller) renderReminderRow(c *ui.Context, item ReminderItem, nowMs int64, globalDisabled bool, panelID, panelTab string, t Translate) {
+func (ctrl *controller) renderReminderRow(c *ui.Context, row reminderRow, disabled func() bool, changes *ui.Signal[uint64], t Translate) {
 	p := theme.Of(c)
-	rowDisabled := globalDisabled || item.Unavailable
-	openTab := ""
-	if panelID == item.Reminder.ID {
-		openTab = panelTab
-	}
-	late := IsOverdue(item.Reminder, nowMs)
-
-	ctrl.mu.Lock()
-	projName := ctrl.projectNameLocked(item.Reminder.Project, t)
-	ctrl.mu.Unlock()
-
+	item, openTab, projName := row.item, row.tab, row.project
+	blocked := func() bool { return item.Unavailable || disabled() }
+	late, timeText := row.late, row.timeText
 	card := kit.CardSurface(c,
 		ui.Row().Key("reminder-row-"+item.Reminder.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(12), style.Padding(12, 16), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border), style.Align(style.Center)))
 	if openTab != "" {
@@ -250,9 +300,12 @@ func (ctrl *controller) renderReminderRow(c *ui.Context, item ReminderItem, nowM
 	card.Children(func() {
 		// Completion checkbox.
 		completed := item.Reminder.Completed
-		ui.Checkbox(draftSignal(&completed, func() {
+		value := draftSignal(&completed, func() {
 			ctrl.toggleCompleted(item, completed)
-		}), "").Key("complete").Label(t("reminders_complete") + ": " + item.Reminder.Title).Disabled(rowDisabled)
+		})
+		// A failed mutation can publish the original value without replacing the row.
+		ui.Watch(changes.Get, func(_, _ uint64) { completed = item.Reminder.Completed; value.Set(completed) })
+		ui.Checkbox(value, "").Key("complete").Label(t("reminders_complete") + ": " + item.Reminder.Title).Disabled(blocked)
 
 		// Title (strikethrough when completed) + project subtitle.
 		ui.Column().Key("summary").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(4)).Children(func() {
@@ -272,12 +325,6 @@ func (ctrl *controller) renderReminderRow(c *ui.Context, item ReminderItem, nowM
 
 		// Time / Overdue tag.
 		ui.Row().Key("time").Style(style.Shrink(0), style.Align(style.Center), style.Gap(8)).Children(func() {
-			timeText := t("reminders_no_time")
-			if item.Unavailable {
-				timeText = t("reminders_execution_unavailable")
-			} else if item.Reminder.DueMs != nil {
-				timeText = FormatWhen(*item.Reminder.DueMs, nowMs, ctrl.loc, t)
-			}
 			timeCol := p.MutedForeground
 			if late {
 				timeCol = p.Danger
@@ -296,11 +343,11 @@ func (ctrl *controller) renderReminderRow(c *ui.Context, item ReminderItem, nowM
 			kit.IconButton(c, icons.ClockNav, t("reminders_records"), 28, openTab == "records").Key("records").OnClick(func() {
 				ctrl.inspect(item, "records")
 			})
-			kit.Action(c, icons.EditNav, t("reminders_edit"), rowDisabled).Key("edit").OnClick(func() {
+			kit.Action(c, icons.EditNav, t("reminders_edit"), false).Disabled(blocked).Style(style.Disabled(style.Opacity(0.5))).Key("edit").OnClick(func() {
 				cp := item
 				ctrl.openEditor(&cp)
 			})
-			kit.Action(c, icons.TrashNav, t("reminders_remove"), rowDisabled).Key("delete").OnClick(func() {
+			kit.Action(c, icons.TrashNav, t("reminders_remove"), false).Disabled(blocked).Style(style.Disabled(style.Opacity(0.5))).Key("delete").OnClick(func() {
 				ctrl.requestDelete(item)
 			})
 		})
@@ -334,8 +381,7 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 			}
 		}
 	})
-	kit.Dialog(c, shown, func(panel ui.Element) {
-		panel.Style(style.Width(func() float32 { return min(editorDialogWidth, max(size.Get().Width-48, 280)) })).Label(title)
+	contents := func() {
 		kit.DialogHeader(c, title)
 
 		ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
@@ -354,12 +400,20 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 			// Controller reloads replace only directory-dependent options, never text inputs.
 			options := ui.NewSignal(uint64(0))
 			refresh := func() { options.Set(options.Peek() + 1) }
-			ui.Dynamic(func() {
+			choices := ui.NewMemoFunc(func() []projectOption {
 				changes.Get()
 				ctrl.mu.Lock()
-				nodes := slices.Clone(ctrl.nodes)
-				projects := slices.Clone(ctrl.projects)
-				ctrl.mu.Unlock()
+				defer ctrl.mu.Unlock()
+				return slices.Clone(ctrl.projects)
+			}, sameProjection[[]projectOption])
+			hosts := ui.NewMemoFunc(func() []viewapi.NodeInfo {
+				changes.Get()
+				ctrl.mu.Lock()
+				defer ctrl.mu.Unlock()
+				return slices.Clone(ctrl.nodes)
+			}, sameProjection[[]viewapi.NodeInfo])
+			ui.Dynamic(func() {
+				nodes := hosts.Get()
 				// 3. Execution host (locked on edit)
 				kit.Field(c, "field-host", t("reminders_execution_host"), "", func() {
 					hostOpts := make([]kit.SelectOption, 0, len(nodes)+1)
@@ -404,7 +458,7 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 								// Clear project if it does not belong to the newly chosen host.
 								if ed.project != nil {
 									belongs := false
-									for _, pr := range projects {
+									for _, pr := range choices.Peek() {
 										if pr.Node == n.ID && pr.Project.ID == *ed.project {
 											belongs = true
 											break
@@ -428,11 +482,8 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 
 			})
 			ui.Dynamic(func() {
-				changes.Get()
 				options.Get()
-				ctrl.mu.Lock()
-				projects := slices.Clone(ctrl.projects)
-				ctrl.mu.Unlock()
+				projects := choices.Get()
 				// 4. Project
 				if ctrl.projectsEnabled || ed.project != nil {
 					kit.Field(c, "field-project", t("reminders_project"), "", func() {
@@ -495,6 +546,10 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 			}
 			kit.PrimaryBusy(c, saveLabel, false, busy).Key("save").OnClick(ctrl.saveEditor)
 		})
+	}
+	kit.Dialog(c, shown, func(panel ui.Element) {
+		panel.Style(style.Width(func() float32 { return min(editorDialogWidth, max(size.Get().Width-48, 280)) })).Label(title)
+		ui.Dynamic(contents)
 	})
 }
 
