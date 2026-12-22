@@ -12,21 +12,24 @@ func Page(c *ui.Context, key any, title, description string, body func(), action
 }
 
 // SettingsPage adds vertical space around the heading without changing group spacing.
-func SettingsPage(c *ui.Context, key any, maxWidth float32, title, description string, body func(), actions ...func()) ui.Element {
+// A bound description updates the subtitle without replacing the scroll view.
+func SettingsPage[V ui.StringValue](c *ui.Context, key any, maxWidth float32, title string, description V, body func(), actions ...func()) ui.Element {
 	return pageFrame(c, key, maxWidth, settingsTitleFont, 8, 12, title, description, body, actions...)
 }
 
-func pageFrame(c *ui.Context, key any, maxWidth, titleFont, headingInset, titleGap float32, title, description string, body func(), actions ...func()) ui.Element {
+func pageFrame[V ui.StringValue](c *ui.Context, key any, maxWidth, titleFont, headingInset, titleGap float32, title string, description V, body func(), actions ...func()) ui.Element {
 	if maxWidth <= 0 {
 		maxWidth = PageWidth
 	}
+	read, bound := textSource(description)
+	hasDescription := bound || read() != ""
 	return ui.ScrollView().Key(key).Style(s.Width(s.Fill), s.Height(s.Fill)).Children(func() {
 		ui.Column().Style(s.Width(s.Fill), s.MaxWidth(maxWidth), s.Margin(0, s.AutoMargin), s.Padding(24), s.Gap(24)).Children(func() {
-			if title != "" || description != "" || len(actions) > 0 && actions[0] != nil {
+			if title != "" || hasDescription || len(actions) > 0 && actions[0] != nil {
 				ui.Row().Key("heading").Style(s.PaddingY(headingInset), s.Gap(16), s.Align(s.Center)).Children(func() {
 					ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(titleGap)).Children(func() {
 						ui.Text(title).Style(s.FontSize(titleFont), s.TextColor(func() s.Color { return theme.Of(c).Foreground }))
-						if description != "" {
+						if hasDescription {
 							ui.Text(description).Style(s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
 						}
 					})

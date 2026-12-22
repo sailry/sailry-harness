@@ -2,6 +2,7 @@ package statisticsdesktop
 
 import (
 	"encoding/hex"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -110,6 +111,18 @@ type usageData struct {
 	recent   []protocol.UsagePoint
 	groups   []scopedUsageGroup
 	requests protocol.UsagePage
+}
+
+func sameSeries(a, b *usageData) bool {
+	return a == b || a != nil && b != nil &&
+		a.query.StartMs == b.query.StartMs && a.query.EndMs == b.query.EndMs &&
+		a.query.UtcOffsetMinutes == b.query.UtcOffsetMinutes &&
+		reflect.DeepEqual(a.totals, b.totals) && reflect.DeepEqual(a.days, b.days) && reflect.DeepEqual(a.recent, b.recent)
+}
+
+func sameGroups(a, b *usageData) bool {
+	return a == b || a != nil && b != nil && a.node == b.node &&
+		a.query.Dimension == b.query.Dimension && reflect.DeepEqual(a.groups, b.groups)
 }
 
 type usageViewState struct {
@@ -419,8 +432,15 @@ func (s *usagePageState) accept(view usageViewState, generation uint64) bool {
 	if generation != s.generation {
 		return false
 	}
-	cp := view
-	s.view = &cp
+	// Watch deliveries reproject immutable reports, including when only the
+	// connection or refresh status changed. Keep the data identity used by
+	// card bindings without suppressing newer status or resource cursors.
+	if s.view != nil && reflect.DeepEqual(s.view.report, view.report) {
+		view.report = s.view.report
+	}
+	if s.view == nil || *s.view != view {
+		s.view = &view
+	}
 	if isRevokedFault(view.err) || !view.refreshing && (view.report != nil || view.err != nil) {
 		s.previous = nil
 	}

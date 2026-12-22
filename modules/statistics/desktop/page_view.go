@@ -117,7 +117,8 @@ func (r *usagePageRenderer) render(c *ui.Context, host usagePageHost) {
 		host.SelectFilter(field, value)
 		r.showTab(1)
 	}
-	usageDynamicOn(func() string { r.revision.Get(); return usageWindow(st.query) }, func(window string) {
+	ui.Dynamic(func() {
+		window := func() string { r.revision.Get(); return usageWindow(st.query) }
 		kit.SettingsPage(c, "usage-scroll", usagePageContentMaxWidth, t("usage"), window, func() {
 			toolbar := ui.Row().Key("usage-filters").Style(style.Width(style.Fill), style.Wrap(true), style.Justify(style.SpaceBetween), style.Align(style.Center), style.Gap(12))
 			toolbar.Children(func() { r.renderFilters(c, host, t) })
@@ -170,6 +171,11 @@ func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st 
 			})
 			return
 		}
+		// The watch delivers a single immutable report. A change of grouping
+		// does not invalidate the time series, or vice versa.
+		report := func() *usageData { r.revision.Get(); return st.data() }
+		series := ui.NewMemoFunc(report, sameSeries)
+		groups := ui.NewMemoFunc(report, sameGroups)
 		type chartKey struct {
 			data     *usageData
 			layout   chartLayout
@@ -187,7 +193,7 @@ func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st 
 				r.revision.Get()
 				width := size.Get().Width
 				cols := summaryColumns(width)
-				return summaryKey{st.data(), st.previous != nil, cols, width/float32(cols) > 218}
+				return summaryKey{series.Get(), st.previous != nil, cols, width/float32(cols) > 218}
 			}, func(k summaryKey) {
 				if k.data != nil {
 					r.renderSummary(c, host, k.data, k.columns, k.spark, t)
@@ -196,7 +202,7 @@ func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st 
 		})
 		usageDynamicOn(func() chartKey {
 			r.revision.Get()
-			return chartKey{st.data(), chartLayoutFor(size.Get().Width), st.previous != nil, rangeUnit(st.rangeKey)}
+			return chartKey{series.Get(), chartLayoutFor(size.Get().Width), st.previous != nil, rangeUnit(st.rangeKey)}
 		}, func(k chartKey) {
 			if k.data != nil {
 				r.renderCharts(c, st, k.data, k.layout, t)
@@ -211,7 +217,7 @@ func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st 
 			}
 			usageDynamicOn(func() breakdownKey {
 				r.revision.Get()
-				return breakdownKey{st.data(), st.breakdown, host.InventoryRevision(), st.generation, st.expanded, host.ProjectsEnabled()}
+				return breakdownKey{groups.Get(), st.breakdown, host.InventoryRevision(), st.generation, st.expanded, host.ProjectsEnabled()}
 			}, func(k breakdownKey) {
 				if k.data != nil {
 					r.renderBreakdown(c, host, st, k.data, t)
@@ -220,16 +226,11 @@ func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st 
 		})
 	})
 	r.renderCard(c, "usage-activity-card", func() {
-		type calendar struct {
-			data     *usageData
-			cache    *heatmapCache
-			view     *usageViewState
-			interval bool
-		}
-		usageDynamicOn(func() calendar {
+		source := ui.NewMemoFunc(func() heatmapCache {
 			r.revision.Get()
-			return calendar{st.data(), host.HeatmapCache(), st.view, st.interval}
-		}, func(k calendar) { r.renderActivity(c, host, st, k.data, t) })
+			return st.calendarSource(host.HeatmapCache())
+		}, sameCalendar)
+		ui.Dynamic(func() { r.renderActivity(c, source.Get(), t) })
 	})
 }
 

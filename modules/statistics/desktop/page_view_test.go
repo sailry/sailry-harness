@@ -64,8 +64,12 @@ func TestDemoUsagePageRenderFiltersBreakdownAndLocaleReset(t *testing.T) {
 	}
 
 	// Switch breakdown to Project and verify rendering cleanly.
+	summary, trend := activeCtrl.renderer.summaryCache.data, activeCtrl.renderer.trendCache.data
 	activeCtrl.SelectBreakdown("project")
 	tester.Frame()
+	if summary == nil || trend == nil || activeCtrl.renderer.summaryCache.data != summary || activeCtrl.renderer.trendCache.data != trend {
+		t.Fatal("grouping change replaced the unchanged summary or trend")
+	}
 	if activeCtrl.state.breakdown != "project" {
 		t.Fatalf("expected project breakdown, got %q", activeCtrl.state.breakdown)
 	}
