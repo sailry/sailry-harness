@@ -53,7 +53,8 @@ func monitor(c *ui.Context, s *State, h *Host, act Actions) {
 		}
 		ui.Show(func() bool { return s.hasSample(h) }, func() {
 			t := tonesOf(p)
-			ui.Dynamic(func() { cpuCard(c, sample(), t, wide) })
+			count := ui.NewMemo(func() int { return len(sample().Cores) })
+			ui.Dynamic(func() { cpuCard(c, sample, count.Get(), t, wide) })
 			ui.Show(func() bool { return len(sample().GPUs) > 0 }, func() { gpuCard(c, s, h, sample, t, wide) })
 			memoryCard(c, sample, t, wide)
 			trendCard(c, s, sample, t)
@@ -61,7 +62,7 @@ func monitor(c *ui.Context, s *State, h *Host, act Actions) {
 				networkCard(c, sample, t)
 				diskCard(c, s, h, sample, t)
 			})
-			ui.Dynamic(func() { storageCard(c, s, h, sample(), t) })
+			ui.Dynamic(func() { storageCard(c, s, h, sample, t) })
 			processPanel(c, s, h, sample, t, act)
 		}, func() {
 			ui.Dynamic(func() {
@@ -141,12 +142,11 @@ func heading(c *ui.Context, label string, tone style.Color) {
 
 // figure is a card's main value, 32 DIP in the code font, and its unit
 // after it.
-func figure(c *ui.Context, value, unit string) {
-	p := theme.Of(c)
+func figure[V ui.StringValue](c *ui.Context, value V, unit string) {
 	ui.Row().Style(style.Gap(4), style.Align(style.Baseline)).Children(func() {
 		ui.Text(value).Style(style.FontSize(32), style.Font("monospace"), style.SingleLine(true), style.LineHeight(1.2))
 		if unit != "" {
-			ui.Text(unit).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+			ui.Text(unit).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 		}
 	})
 }
@@ -186,45 +186,56 @@ func detail(c *ui.Context, key string, wide func() bool) ui.Element {
 
 // cpuCard is the processor: its load, the cores and the load averages
 // beside their rings, then every core's load after a divider.
-func cpuCard(c *ui.Context, m *Metrics, t tones, wide func() bool) {
+func cpuCard(c *ui.Context, sample func() *Metrics, count int, t tones, wide func() bool) {
 	p := theme.Of(c)
+	load := ui.NewMemo(func() [3]float64 {
+		if values := sample().Load; values != nil {
+			return *values
+		}
+		return [3]float64{}
+	})
+	hasLoad := func() bool { return sample().Load != nil }
 	panel(c, "cpu", false, func() {
 		ui.Row().Style(style.Wrap(true), style.GapX(blockGap), style.GapY(20), style.Align(style.Center)).Children(func() {
 			ui.Row().Key("load").Style(style.Basis(summaryBasis), style.Shrink(1), style.MinWidth(0), style.Gap(16), style.Align(style.Center)).Children(func() {
 				ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(2)).Children(func() {
 					heading(c, i18n.T(c, "metrics_cpu"), t.cpu)
-					value, unit := dash, ""
-					if !math.IsNaN(m.CPU) {
-						value, unit = fmt.Sprintf("%.1f", m.CPU), "%"
-					}
-					figure(c, value, unit)
+					ui.Show(func() bool { return !math.IsNaN(sample().CPU) }, func() {
+						figure(c, func() string { return fmt.Sprintf("%.1f", sample().CPU) }, "%")
+					}, func() {
+						figure(c, dash, "")
+					})
 					ui.Row().Key("detail").Style(style.Wrap(true), style.GapX(16), style.GapY(2)).Children(func() {
-						if len(m.Cores) > 0 {
-							ui.Text(i18n.T(c, "host_cores", "count", len(m.Cores))).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+						if count > 0 {
+							ui.Text(i18n.T(c, "host_cores", "count", count)).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
 						}
-						if m.Load != nil {
+						ui.Show(hasLoad, func() {
 							ui.Row().Style(style.Gap(4)).Children(func() {
 								ui.Text(i18n.T(c, "host_load")).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
-								ui.Text(Load(m.Load[0])+"  "+Load(m.Load[1])+"  "+Load(m.Load[2])).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true))
+								ui.Text(func() string { v := load.Get(); return Load(v[0]) + "  " + Load(v[1]) + "  " + Load(v[2]) }).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true))
 							})
-						}
+						})
 					})
 				})
-				if m.Load != nil && len(m.Cores) > 0 {
-					var arcs []arc
-					for _, v := range m.Load {
-						share := min(v/float64(len(m.Cores)), 1)
-						arcs = append(arcs, arc{share, t.load(share*100, t.cpu)})
-					}
-					rings(c, 84, 7, 3, t.track, i18n.T(c, "host_load"), arcs...)
+				if count > 0 {
+					ui.Show(hasLoad, func() {
+						ui.Dynamic(func() {
+							var arcs []arc
+							for _, v := range load.Get() {
+								share := min(v/float64(count), 1)
+								arcs = append(arcs, arc{share, t.load(share*100, t.cpu)})
+							}
+							rings(c, 84, 7, 3, t.track, i18n.T(c, "host_load"), arcs...)
+						})
+					})
 				}
 			})
 			detail(c, "cores", wide).Children(func() {
-				if len(m.Cores) == 0 {
+				if count == 0 {
 					ui.Text(i18n.T(c, "host_sampling")).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
 					return
 				}
-				cores(c, m.Cores, t)
+				cores(c, sample, count, t)
 			})
 		})
 	})
@@ -233,26 +244,31 @@ func cpuCard(c *ui.Context, m *Metrics, t tones, wide func() bool) {
 // cores are the logical processors' loads as MyGo progress bars: one column
 // up to four, two up to sixteen, four past that, each with its number and
 // its percentage.
-func cores(c *ui.Context, loads []float64, t tones) {
+func cores(c *ui.Context, sample func() *Metrics, count int, t tones) {
 	p := theme.Of(c)
 	columns := 4
 	switch {
-	case len(loads) <= 4:
+	case count <= 4:
 		columns = 1
-	case len(loads) <= 16:
+	case count <= 16:
 		columns = 2
 	}
 	ui.Row().Style(style.Gap(20), style.Align(style.Start)).Children(func() {
 		for col := range columns {
 			ui.Column().Key(col).Style(style.Grow(1), style.Shrink(1), style.Basis(0), style.MinWidth(0), style.Gap(6)).Children(func() {
-				for i := col; i < len(loads); i += columns {
-					v := loads[i]
-					name := i18n.T(c, "host_core", "index", i+1, "value", Percent(v))
+				for i := col; i < count; i += columns {
+					v := ui.NewMemo(func() float64 {
+						if loads := sample().Cores; i < len(loads) {
+							return loads[i]
+						}
+						return 0
+					})
+					name := func() string { return i18n.T(c, "host_core", "index", i+1, "value", Percent(v.Get())) }
 					ui.Row().Key(i).Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 						ui.Text(fmt.Sprintf("%02d", i+1)).Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true), style.Width(26), style.TextColor(p.MutedForeground))
-						ui.ProgressBar(min(max(v, 0), 100)/100).Key("bar").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(4)).Label(name).Style(style.TextColor(t.load(v, t.cpu)))
+						ui.ProgressBar(func() float64 { return min(max(v.Get(), 0), 100) / 100 }).Key("bar").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(4)).Label(name).Style(style.TextColor(func() style.Color { return t.load(v.Get(), t.cpu) }))
 						if columns < 4 {
-							ui.Text(strconv.Itoa(int(math.Round(v)))+"%").Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true), style.Width(40), style.TextAlign(style.End), style.TextColor(p.MutedForeground))
+							ui.Text(func() string { return strconv.Itoa(int(math.Round(v.Get()))) + "%" }).Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true), style.Width(40), style.TextAlign(style.End), style.TextColor(p.MutedForeground))
 						}
 					})
 				}
@@ -511,37 +527,62 @@ func diskCard(c *ui.Context, s *State, h *Host, sample func() *Metrics, t tones)
 // its mount, file system, used of total and how full it is over a MyGo
 // progress bar, with its read and write beside the mount. A tile chooses
 // the volume the disk card follows.
-func storageCard(c *ui.Context, s *State, h *Host, m *Metrics, t tones) {
+func storageCard(c *ui.Context, s *State, h *Host, sample func() *Metrics, t tones) {
 	p := theme.Of(c)
-	volumes := m.Disks
-	chosen, _ := m.Volume(s.disk.Get())
+	type volume struct {
+		mount    string
+		index    int
+		selected bool
+	}
+	volumes := ui.NewMemoFunc(func() []volume {
+		m := sample()
+		chosen, _ := m.Volume(s.disk.Get())
+		items := make([]volume, len(m.Disks))
+		for i, d := range m.Disks {
+			items[i] = volume{d.Mount, i, d.Mount == chosen.Mount}
+		}
+		return items
+	}, slices.Equal[[]volume])
 	panel(c, "storage", false, func() {
 		ui.Row().Key("head").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 			title(c, i18n.T(c, "host_storage")).Style(style.Grow(1))
-			ui.Text(i18n.T(c, "host_partition_count", "count", len(volumes))).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+			ui.Text(func() string { return i18n.T(c, "host_partition_count", "count", len(volumes.Get())) }).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
 		})
-		if len(volumes) == 0 {
+		ui.Show(func() bool { return len(volumes.Get()) == 0 }, func() {
 			ui.Text(i18n.T(c, "metrics_no_disks")).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.MutedForeground))
-			return
-		}
-		ui.Row().Key("volumes").Style(style.Wrap(true), style.Gap(8), style.Align(style.Stretch)).Children(func() {
-			for _, d := range volumes {
-				used, percent := d.Used()
-				detail := fmt.Sprintf("%s  %s / %s  %d%%", d.FileSystem, Bytes(float64(used)), Bytes(float64(d.Total)), int(math.Round(percent)))
-				tile := kit.GhostLook(c, ui.ButtonBase().Key(d.Mount).Label(d.Mount).Description(detail).Selected(d.Mount == chosen.Mount), d.Mount == chosen.Mount).
-					Style(style.Grow(1), style.Shrink(1), style.Basis(400), style.MinWidth(0), style.Padding(12, 14), style.Justify(style.Start))
-				tile.Children(func() {
-					ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(6)).Children(func() {
-						ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
-							ui.Text(d.Mount).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
-							ui.Text(i18n.T(c, "host_read_short")+" "+transfer(c, h, d.ReadBytes)+"  "+i18n.T(c, "host_write_short")+" "+transfer(c, h, d.Written)).
-								Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true), style.Shrink(0), style.TextColor(p.MutedForeground))
-						})
-						ui.Text(detail).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.TextColor(p.MutedForeground))
-						ui.ProgressBar(percent/100).Key("capacity").Style(style.Width(style.Fill), style.Height(4)).Label(d.Mount).Style(style.TextColor(t.capacity(percent)))
+		}, func() {
+			ui.Row().Key("volumes").Style(style.Wrap(true), style.Gap(8), style.Align(style.Stretch)).Children(func() {
+				ui.For(volumes.Get, func(v volume) string { return v.mount }, func(v volume) {
+					disk := ui.NewMemo(func() Disk {
+						if ds := sample().Disks; v.index < len(ds) && ds[v.index].Mount == v.mount {
+							return ds[v.index]
+						}
+						return Disk{}
 					})
-				}).OnClick(func() { s.disk.Set(d.Mount) })
-			}
+					detail := ui.NewMemo(func() string {
+						d := disk.Get()
+						used, percent := d.Used()
+						return fmt.Sprintf("%s  %s / %s  %d%%", d.FileSystem, Bytes(float64(used)), Bytes(float64(d.Total)), int(math.Round(percent)))
+					})
+					percent := func() float64 { _, pct := disk.Get().Used(); return pct }
+					tile := kit.GhostLook(c, ui.ButtonBase().Key(v.mount).Label(v.mount).Description(detail).Selected(v.selected), v.selected).
+						Style(style.Grow(1), style.Shrink(1), style.Basis(400), style.MinWidth(0), style.Padding(12, 14), style.Justify(style.Start))
+					tile.Children(func() {
+						ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(6)).Children(func() {
+							ui.Row().Style(style.Gap(12), style.Align(style.Center)).Children(func() {
+								ui.Text(v.mount).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
+								ui.Text(func() string {
+									d := disk.Get()
+									return i18n.T(c, "host_read_short") + " " + transfer(c, h, d.ReadBytes) + "  " + i18n.T(c, "host_write_short") + " " + transfer(c, h, d.Written)
+								}).
+									Style(style.FontSize(kit.RowFont), style.Font("monospace"), style.SingleLine(true), style.Shrink(0), style.TextColor(p.MutedForeground))
+							})
+							ui.Text(detail).Style(style.FontSize(kit.CaptionFont), style.Font("monospace"), style.SingleLine(true), style.TextColor(p.MutedForeground))
+							ui.ProgressBar(func() float64 { return percent() / 100 }).Key("capacity").Style(style.Width(style.Fill), style.Height(4)).Label(v.mount).Style(style.TextColor(func() style.Color { return t.capacity(percent()) }))
+						})
+					}).OnClick(func() { s.disk.Set(v.mount) })
+				})
+			})
 		})
 	})
 }
