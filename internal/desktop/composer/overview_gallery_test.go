@@ -17,6 +17,39 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
+func TestOverviewGalleryInvertsActiveView(t *testing.T) {
+	uitest.Parallel(t)
+	var s OverviewState
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.System)
+		ui.Row().Style(style.Size(style.Fill), style.Align(style.Start), style.Background(func() style.Color { return theme.Of(c).Background })).Children(func() {
+			s.galleryActions(c)
+			ui.Box().Style(style.Size(8), style.Background(func() style.Color { return theme.Of(c).Foreground }))
+		})
+	}, 96, 48, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	for _, night := range []bool{true, false} {
+		tt.SetDark(night)
+		for _, x := range []int{16, 48, 16} {
+			at := ui.Point{X: float32(x), Y: 16}
+			tt.ClickAt(at)
+			for _, pointer := range []ui.Point{at, {X: 88, Y: 40}} {
+				tt.MoveTo(pointer)
+				img := tt.Image()
+				if img.RGBAAt(68, 4) == img.RGBAAt(88, 40) {
+					t.Fatal("missing foreground swatch")
+				}
+				if got, want := img.RGBAAt(x, 5), img.RGBAAt(68, 4); got != want {
+					t.Fatalf("dark=%v active x=%d fill=%v, want foreground %v", night, x, got, want)
+				}
+				if img.RGBAAt(64-x, 5) != img.RGBAAt(88, 40) {
+					t.Fatalf("dark=%v inactive view still filled", night)
+				}
+			}
+		}
+	}
+}
+
 func TestOverviewGalleryGridAndList(t *testing.T) {
 	uitest.Parallel(t)
 	img := image.NewRGBA(image.Rect(0, 0, 32, 16))

@@ -10,16 +10,19 @@ import (
 )
 
 func (s *OverviewState) galleryActions(c *ui.Context) {
-	p := theme.Of(c)
+	view := s.galleryList()
 	for _, list := range []bool{false, true} {
 		icon, key := icons.Grid, "directory_grid"
 		if list {
 			icon, key = icons.List, "directory_list"
 		}
-		selected := func() bool { return s.galleryList().Get() == list }
-		b := kit.IconButton(c, icon, i18n.T(c, key), 32, false).Selected(selected)
-		b.Style(style.TextColor(p.MutedForeground), style.Hover(style.TextColor(p.Foreground)), style.When(selected, style.Background(p.Selected()), style.TextColor(p.Foreground)))
-		b.OnClick(func() { s.galleryList().Set(list) })
+		b := kit.IconButton(c, icon, i18n.T(c, key), 32, false).Checked(func() bool { return view.Get() == list })
+		b.Style(style.Dynamic(func() style.Attr {
+			p := theme.Of(c)
+			return style.Of(style.TextColor(p.MutedForeground), style.Hover(style.TextColor(p.Foreground)),
+				style.Checked(style.Background(p.Foreground), style.TextColor(p.Background)))
+		}))
+		b.OnClick(func() { view.Set(list) })
 	}
 }
 
