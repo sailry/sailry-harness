@@ -1,6 +1,7 @@
 package projectsdesktop
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -85,5 +86,68 @@ func TestOverviewPressSurvivesEquivalentDeliveryAndOpensLatestSession(t *testing
 	tt.Frame()
 	if _, ok := tt.Find("Updated"); !ok {
 		t.Fatal("rename did not reach row")
+	}
+}
+
+func TestOverviewActivityKeepsSessionPressAndSearch(t *testing.T) {
+	for _, field := range []string{"rename", "add", "branch", "filter"} {
+		t.Run(field, func(t *testing.T) {
+			session := &viewmodel.Conversation{ID: "s", Title: "Keep"}
+			current := &viewmodel.Project{Name: "Project", Conversations: []*viewmodel.Conversation{session}}
+			for i := range 24 {
+				current.Conversations = append(current.Conversations, &viewmodel.Conversation{ID: fmt.Sprint(i), Title: fmt.Sprintf("Other %d", i)})
+			}
+			var opened *viewmodel.Conversation
+			branch := "main"
+			state := &shell.ProjectOverview{Actions: shell.ProjectActions{
+				OpenSession: func(cv *viewmodel.Conversation, done func(bool)) { opened = cv; done(true) },
+				Repository:  func() shell.ProjectRepository { return shell.ProjectRepository{Known: true, Branch: branch} },
+			}}
+			rev := ui.NewSignal(0)
+			tt := uitest.Fast(func(c *ui.Context) {
+				renderOverview(c, state, shell.ProjectView{Project: current, Current: func() *viewmodel.Project { return current }, Observe: func() { rev.Get() }})
+			}, 900, 650, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			bounds, ok := tt.Find("Keep")
+			if !ok {
+				t.Fatal("missing row")
+			}
+			tt.Press(bounds.Center(), 0)
+			tt.Frame()
+			before := len(tt.Remakes())
+			next := *session
+			current.Conversations[0] = &next
+			var label string
+			switch field {
+			case "rename":
+				label = "Renamed"
+				current.Conversations[1].Title = label
+			case "add":
+				label = "Added"
+				current.Conversations = append(current.Conversations, &viewmodel.Conversation{ID: "new", Title: label})
+			case "branch":
+				label = "topic"
+				branch = label
+			case "filter":
+				state.Search = "Keep"
+			}
+			rev.Set(1)
+			tt.Frame()
+			if label != "" && !tt.HasText(label) || field == "filter" && tt.HasText("Other 0") {
+				t.Fatalf("stale field %s: %v", field, tt.Texts())
+			}
+			for _, r := range tt.Remakes()[before:] {
+				if r.Remade() && r.Made > 16 {
+					t.Errorf("remounted records: %+v", r)
+					break
+				}
+			}
+			tt.Release(bounds.Center())
+			tt.Frame()
+			if opened != &next {
+				t.Fatal("click dropped or stale session target")
+			}
+		})
 	}
 }
