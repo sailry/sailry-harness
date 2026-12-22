@@ -276,43 +276,14 @@ type band struct{ room ui.Reader[ui.Size] }
 // Keep workspace scrolling and the activity popovers independent. A window
 // notification that leaves both projections unchanged rebuilds neither one.
 func (a *App) activityBand(c *ui.Context, b band) {
-	type item struct {
-		cv             *preview.Conversation
-		title, project string
-	}
-	type status struct {
-		plan  stripPlan
-		items []item
-	}
-	strip := ui.NewMemoFunc(func() status {
+	strip := ui.NewMemoFunc(func() stripPlan {
 		a.Observe()
-		plan := a.planStrip(c, b.room.Get().Width)
-		state := status{plan: plan}
-		for _, l := range plan.lanes {
-			for _, cv := range plan.groups[l] {
-				it := item{cv: cv, title: sidebar.Title(c, cv)}
-				if pr := a.Data.ProjectHolding(cv); pr != nil {
-					it.project = pr.Name
-				}
-				state.items = append(state.items, it)
-			}
-		}
-		return state
-	}, func(x, y status) bool {
-		if x.plan.slots != y.plan.slots || !slices.Equal(x.plan.lanes, y.plan.lanes) || !slices.Equal(x.items, y.items) {
-			return false
-		}
-		for _, l := range x.plan.lanes {
-			if len(x.plan.groups[l]) != len(y.plan.groups[l]) {
-				return false
-			}
-		}
-		return true
-	})
+		return a.planStrip(c, b.room.Get().Width)
+	}, sameStrip)
 	ui.DynamicOn(func() float32 {
 		a.Observe()
 		free := b.room.Get().Width - ButtonGap
-		if plan := strip.Get().plan; len(plan.lanes) > 0 {
+		if plan := strip.Get(); len(plan.lanes) > 0 {
 			free -= plan.width + ButtonGap
 		}
 		return a.workspaceGroupWidth(c, free)
@@ -322,7 +293,7 @@ func (a *App) activityBand(c *ui.Context, b band) {
 		}
 	})
 	ui.Spacer()
-	ui.Dynamic(func() { a.strip(c, strip.Get().plan) })
+	a.strip(c, strip.Get)
 }
 
 // Only a conversation with turns has searchable content and activity.

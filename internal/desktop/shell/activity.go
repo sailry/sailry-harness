@@ -2,6 +2,7 @@ package shell
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -68,34 +69,55 @@ func stripWidth(sizes []int, slots int) float32 {
 // with the title, which keeps titleRoom of it: in less, the groups show
 // fewer, down to a group's +N alone. The pointer resting on one shows its
 // title and project.
-func (a *App) strip(c *ui.Context, plan stripPlan) {
-	if len(plan.lanes) == 0 {
-		return
-	}
-	slots, groups, lanes := plan.slots, plan.groups, plan.lanes
-	ui.Row().Key("strip").Style(style.Gap(laneGap), style.Shrink(0)).Children(func() {
-		for _, l := range lanes {
-			list := groups[l]
-			ui.Row().Key(int(l)).Style(style.Gap(stripGap), style.Shrink(0)).Children(func() {
-				shown := list
-				if len(list) > slots {
-					shown = list[:slots-1]
-				}
-				for _, cv := range shown {
-					a.avatar(c, cv, l)
-				}
-				if rest := len(list) - len(shown); rest > 0 {
-					a.overflow(c, l, list, rest)
-				}
+func (a *App) strip(c *ui.Context, plan func() stripPlan) {
+	lanes := ui.NewMemoFunc(func() []lane { return plan().lanes }, slices.Equal[[]lane])
+	ui.Show(func() bool { return len(lanes.Get()) != 0 }, func() {
+		ui.Row().Key("strip").Style(style.Gap(laneGap), style.Shrink(0)).Children(func() {
+			ui.For(lanes.Get, func(l lane) lane { return l }, func(l lane) {
+				list := ui.NewMemoFunc(func() []activityItem { return plan().groups[l] }, slices.Equal[[]activityItem])
+				shown := ui.NewMemoFunc(func() []activityItem {
+					items, slots := list.Get(), plan().slots
+					if slots > 0 && len(items) > slots {
+						return items[:slots-1]
+					}
+					return items
+				}, slices.Equal[[]activityItem])
+				rest := ui.NewMemo(func() int { return len(list.Get()) - len(shown.Get()) })
+				ui.Row().Key(int(l)).Style(style.Gap(stripGap), style.Shrink(0)).Children(func() {
+					ui.For(shown.Get, activityItem.key, func(item activityItem) { ui.Dynamic(func() { a.avatar(c, item, l) }) })
+					ui.Show(func() bool { return rest.Get() > 0 }, func() {
+						ui.Dynamic(func() { a.overflow(c, l, list.Get, rest.Get) })
+					})
+				})
 			})
-		}
+		})
 	})
+}
+
+// Never retain a transcript graph in an activity button. Its source Node
+// and session identify both the row and the action across snapshots.
+type activityItem struct {
+	node, id, title, project string
+}
+
+func (i activityItem) key() [2]string { return [2]string{i.node, i.id} }
+
+func sameStrip(x, y stripPlan) bool {
+	if x.slots != y.slots || !slices.Equal(x.lanes, y.lanes) {
+		return false
+	}
+	for _, l := range x.lanes {
+		if !slices.Equal(x.groups[l], y.groups[l]) {
+			return false
+		}
+	}
+	return true
 }
 
 // stripPlan is what the strip shows in the room it shares with the title:
 // its groups, the lanes that fit and the buttons each shows, and its width.
 type stripPlan struct {
-	groups map[lane][]*preview.Conversation
+	groups map[lane][]activityItem
 	lanes  []lane
 	slots  int
 	width  float32
@@ -104,18 +126,24 @@ type stripPlan struct {
 // planStrip fits the strip into room, which the title, or the band's tabs
 // in its place, shares with it.
 func (a *App) planStrip(c *ui.Context, room float32) stripPlan {
-	groups := map[lane][]*preview.Conversation{}
-	add := func(list []*preview.Conversation) {
+	groups := map[lane][]activityItem{}
+	add := func(list []*preview.Conversation, project string) {
 		for _, cv := range list {
+			var l lane
 			switch {
 			case cv.Archived:
+				continue
 			case cv.Status == preview.Waiting:
-				groups[laneWaiting] = append(groups[laneWaiting], cv)
+				l = laneWaiting
 			case cv.Status == preview.Running:
-				groups[laneRunning] = append(groups[laneRunning], cv)
+				l = laneRunning
 			case cv.Status.IsUnread():
-				groups[laneCompleted] = append(groups[laneCompleted], cv)
+				l = laneCompleted
+			default:
+				continue
 			}
+			item := activityItem{node: cv.Node, id: cv.ID, title: sidebar.Title(c, cv), project: project}
+			groups[l] = append(groups[l], item)
 		}
 	}
 	source := a.Sidebar.Data
@@ -123,10 +151,10 @@ func (a *App) planStrip(c *ui.Context, room float32) stripPlan {
 		source = a.Data
 	}
 	for _, pr := range source.Projects {
-		add(pr.Conversations)
+		add(pr.Conversations, pr.Name)
 	}
 	// Chats without a project show too, their preview naming none.
-	add(source.Unassigned)
+	add(source.Unassigned, i18n.T(c, "activity_no_project"))
 	w := c.Size().Get().Width
 	slots := 3
 	if w < 480 {
@@ -168,28 +196,28 @@ func (a *App) planStrip(c *ui.Context, room float32) stripPlan {
 // no selected state) holding its 20 DIP agent mark: turning in its color
 // while it runs, otherwise in the lane's color with the lane's status dot
 // in a 1 DIP background ring at its bottom right.
-func (a *App) avatar(c *ui.Context, cv *preview.Conversation, l lane) {
+func (a *App) avatar(c *ui.Context, item activityItem, l lane) {
 	p := theme.Of(c)
-	title := sidebar.Title(c, cv)
-	b := ui.ButtonBase().Key(sidebar.RowKey(cv)).Label(title+" · "+i18n.T(c, l.key())).Style(style.Size(28), style.Radius(p.Radius), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0), style.Cursor(style.CursorPointer))
+	title := item.title
+	b := ui.ButtonBase().Key(item.key()).Label(title+" · "+i18n.T(c, l.key())).Style(style.Size(28), style.Radius(p.Radius), style.Align(style.Center), style.Justify(style.Center), style.Shrink(0), style.Cursor(style.CursorPointer))
 	b.Children(func() {
 		tone, _, color := l.look(p)
 		if l == laneRunning {
-			kit.Agent(c, cv.ID, kit.AgentColor(c, cv.ID), true, 20)
+			kit.Agent(c, item.id, kit.AgentColor(c, item.id), true, 20)
 			return
 		}
 		ui.Box().Style(style.Size(20), style.Shrink(0)).Children(func() {
-			kit.Agent(c, cv.ID, color, false, 20)
+			kit.Agent(c, item.id, color, false, 20)
 			kit.StatusRing(c, tone, p.Background).Style(style.Position(style.Absolute), style.Right(0), style.Bottom(0))
 		})
-	}).OnClick(a.action(func() { a.OpenConversation(cv.ID) }))
-	a.preview(c, b, cv)
+	}).OnClick(func() { a.OpenConversationOn(item.node, item.id) })
+	item.preview(c, b)
 }
 
 // overflow is a group's +N: a 28 DIP text button in the lane's color
 // (12 DIP), its name as the tooltip, opening a 300 DIP popover below it
 // that lists the group's sessions as 36 DIP rows.
-func (a *App) overflow(c *ui.Context, l lane, list []*preview.Conversation, rest int) {
+func (a *App) overflow(c *ui.Context, l lane, list func() []activityItem, rest func() int) {
 	p := theme.Of(c)
 	_, _, color := l.look(p)
 	if l == laneRunning {
@@ -199,19 +227,17 @@ func (a *App) overflow(c *ui.Context, l lane, list []*preview.Conversation, rest
 	open := ui.NewSignal(false)
 	size := c.Size()
 	ui.Box().Key("more").Style(style.Size(28), style.Shrink(0)).Children(func() {
-		b := ui.ButtonBase().Key("button").Label(fmt.Sprintf("%s · +%d", name, rest)).Style(style.Size(28), style.Radius(p.Radius), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).OnClick(func() { open.Set(!open.Peek()) })
+		b := ui.ButtonBase().Key("button").Label(func() string { return fmt.Sprintf("%s · +%d", name, rest()) }).Style(style.Size(28), style.Radius(p.Radius), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).OnClick(func() { open.Set(!open.Peek()) })
 		b.HasPopup(ui.PopupDialog).Expanded(open)
 		kit.Tooltip(c, b, name)
 		b.Children(func() {
-			ui.Textf("+%d", rest).Style(style.FontSize(kit.CaptionFont), style.TextColor(color))
+			ui.Text(func() string { return fmt.Sprintf("+%d", rest()) }).Style(style.FontSize(kit.CaptionFont), style.TextColor(color))
 		})
 		kit.Popover(c, b, open, func(panel ui.Element) {
 			panel.Style(style.Width(300))
 			ui.ScrollView().Key("list").Style(style.MaxHeight(func() float32 { return min(320, size.Get().Height-96) }), style.Gap(4)).Children(func() {
-				ui.Dynamic(func() {
-					for _, cv := range list {
-						a.overflowRow(c, cv, l, open)
-					}
+				ui.For(list, activityItem.key, func(item activityItem) {
+					ui.Dynamic(func() { a.overflowRow(c, item, l, open) })
 				})
 			})
 		}, ui.Placement{Side: ui.SideBottom, Align: style.End, Offset: 4})
@@ -220,29 +246,25 @@ func (a *App) overflow(c *ui.Context, l lane, list []*preview.Conversation, rest
 
 // overflowRow is a session in a +N popover: a ghost row with its 16 DIP
 // agent mark, its title and the lane's 16 DIP progress glyph.
-func (a *App) overflowRow(c *ui.Context, cv *preview.Conversation, l lane, open *ui.Signal[bool]) {
+func (a *App) overflowRow(c *ui.Context, item activityItem, l lane, open *ui.Signal[bool]) {
 	p := theme.Of(c)
 	_, glyph, color := l.look(p)
-	title := sidebar.Title(c, cv)
-	row := kit.Ghost(c, title+" · "+i18n.T(c, l.key()), false).Key(sidebar.RowKey(cv)).Style(style.Height(36), style.PaddingX(8), style.Gap(8), style.Shrink(0), style.Justify(style.Start))
+	title := item.title
+	row := kit.Ghost(c, title+" · "+i18n.T(c, l.key()), false).Key(item.key()).Style(style.Height(36), style.PaddingX(8), style.Gap(8), style.Shrink(0), style.Justify(style.Start))
 	row.Children(func() {
-		kit.Agent(c, cv.ID, kit.AgentColor(c, cv.ID), false, 16)
+		kit.Agent(c, item.id, kit.AgentColor(c, item.id), false, 16)
 		ui.Text(title).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1), style.Shrink(1), style.MinWidth(0))
 		ui.Icon(glyph).Style(style.FontSize(16), style.TextColor(color), style.Shrink(0))
-	}).OnClick(a.action(func() {
+	}).OnClick(func() {
 		open.Set(false)
-		a.OpenConversation(cv.ID)
-	}))
-	a.preview(c, row, cv)
+		a.OpenConversationOn(item.node, item.id)
+	})
+	item.preview(c, row)
 }
 
 // preview shows a session's hover card: its title over its project, right-
 // aligned with anchor 40 DIPs under its top edge (Anchor::TopRight, top_10),
 // clearing the 28 DIP avatar.
-func (a *App) preview(c *ui.Context, anchor ui.Element, cv *preview.Conversation) {
-	project := i18n.T(c, "activity_no_project")
-	if pr := a.Data.ProjectHolding(cv); pr != nil {
-		project = pr.Name
-	}
-	kit.SessionCard(c, anchor, kit.Session{Title: sidebar.Title(c, cv), Project: project}, false, kit.Bottom, nil)
+func (item activityItem) preview(c *ui.Context, anchor ui.Element) {
+	kit.SessionCard(c, anchor, kit.Session{Title: item.title, Project: item.project}, false, kit.Bottom, nil)
 }
