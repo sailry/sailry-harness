@@ -5,6 +5,7 @@ import (
 	"github.com/egoist/mygo/style"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 
 	"github.com/egoist/mygo/ui"
@@ -209,60 +210,77 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook,
 		info.room = room
 		return info
 	})
+	// Width changes matter only when they move commands into overflow.
+	// The current paragraph name has its own binding on the block menu.
+	type toolbar struct {
+		info            controls
+		history         []editorControl
+		visible, hidden [][]editorControl
+	}
+	layout := ui.NewMemoFunc(func() toolbar {
+		info := projected.Get()
+		// Only a Markdown file's controls show the format at the caret; reading it
+		// from a source editor copies the whole buffer.
+		format := info.format
+		preview := notebook && info.mode == 0
+		control := func(action, label string, icon *ui.SVG, selected bool) editorControl {
+			return editorControl{action: action, label: label, icon: icon, selected: selected, disabled: !info.write}
+		}
+		find := control("find", "files_find", icons.Search, false)
+		find.disabled = false
+		wrap := control("wrap", "files_wrap", icons.EditorWrap, info.wrap)
+		wrap.disabled = false
+		groups := [][]editorControl{{find, control("replace", "files_replace", icons.Replace, false)}, {wrap}}
+		if preview {
+			groups = [][]editorControl{{find}}
+		} else if markdown {
+			insert := control("insert", "files_insert", icons.Plus, false)
+			insert.menu = true
+			groups = [][]editorControl{
+				{control("italic", "files_italic", icons.EditorItalic, format.italic), control("strike", "files_strike", icons.EditorStrike, format.strike), control("inline_code", "files_inline_code", icons.Code, format.code), control("link", "files_link", icons.EditorLink, format.link)},
+				{control("block:bullet", "files_block_bullet", icons.EditorBullet, format.block == "bullet"), control("block:ordered", "files_block_ordered", icons.EditorOrdered, format.block == "ordered"), control("block:task", "files_block_task", icons.EditorTask, format.block == "task"), control("block:quote", "files_block_quote", icons.Quote, format.block == "quote"), control("insert:table", "files_insert_table", icons.EditorTable, false), insert},
+				{find},
+			}
+			// Find and soft wrap are one group at the bar's end.
+			if info.mode == 1 {
+				groups[2] = append(groups[2], wrap)
+			}
+		}
+
+		var history []editorControl
+		if !preview {
+			undo, redo := info.undo, info.redo
+			history = []editorControl{control("undo", "files_undo", icons.Undo, false), control("redo", "files_redo", icons.Redo, false)}
+			history[0].disabled = history[0].disabled || !undo
+			history[1].disabled = history[1].disabled || !redo
+		}
+		if info.compact {
+			// Keep the view switch and close button reachable on narrow cards.
+			groups[0] = append([]editorControl{control("bold", "files_bold", icons.EditorBold, format.bold)}, groups[0]...)
+		}
+		if info.hideHistory {
+			groups = append([][]editorControl{history}, groups...)
+			history = nil
+		}
+		visible, hidden := fitEditorControls(groups, info.room)
+		info.room, info.format.block = 0, ""
+		return toolbar{info, history, visible, hidden}
+	}, func(a, b toolbar) bool {
+		equal := slices.Equal[[]editorControl]
+		return a.info == b.info && equal(a.history, b.history) && slices.EqualFunc(a.visible, b.visible, equal) && slices.EqualFunc(a.hidden, b.hidden, equal)
+	})
 	bar.Children(func() {
 		ui.Dynamic(func() {
-			info := projected.Get()
-			// Only a Markdown file's controls show the format at the caret; reading it
-			// from a source editor copies the whole buffer.
-			format := info.format
-			preview := notebook && item.source == 0
-			control := func(action, label string, icon *ui.SVG, selected bool) editorControl {
-				return editorControl{action: action, label: label, icon: icon, selected: selected, disabled: !pr.fileWritable(item)}
-			}
-			find := control("find", "files_find", icons.Search, false)
-			find.disabled = false
-			wrap := control("wrap", "files_wrap", icons.EditorWrap, state.wrap)
-			wrap.disabled = false
-			groups := [][]editorControl{{find, control("replace", "files_replace", icons.Replace, false)}, {wrap}}
-			if preview {
-				groups = [][]editorControl{{find}}
-			} else if markdown {
-				insert := control("insert", "files_insert", icons.Plus, false)
-				insert.menu = true
-				groups = [][]editorControl{
-					{control("italic", "files_italic", icons.EditorItalic, format.italic), control("strike", "files_strike", icons.EditorStrike, format.strike), control("inline_code", "files_inline_code", icons.Code, format.code), control("link", "files_link", icons.EditorLink, format.link)},
-					{control("block:bullet", "files_block_bullet", icons.EditorBullet, format.block == "bullet"), control("block:ordered", "files_block_ordered", icons.EditorOrdered, format.block == "ordered"), control("block:task", "files_block_task", icons.EditorTask, format.block == "task"), control("block:quote", "files_block_quote", icons.Quote, format.block == "quote"), control("insert:table", "files_insert_table", icons.EditorTable, false), insert},
-					{find},
-				}
-				// Find and soft wrap are one group at the bar's end.
-				if item.source == 1 {
-					groups[2] = append(groups[2], wrap)
-				}
-			}
-
-			var history []editorControl
-			if !preview {
-				undo, redo := info.undo, info.redo
-				history = []editorControl{control("undo", "files_undo", icons.Undo, false), control("redo", "files_redo", icons.Redo, false)}
-				history[0].disabled = history[0].disabled || !undo
-				history[1].disabled = history[1].disabled || !redo
-			}
+			current := layout.Get()
+			info, history, visible, hidden := current.info, current.history, current.visible, current.hidden
 			compact, titled := info.compact, info.titled
-			if compact {
-				// Keep the view switch and close button reachable on narrow cards.
-				groups[0] = append([]editorControl{control("bold", "files_bold", icons.EditorBold, format.bold)}, groups[0]...)
-			}
-			if info.hideHistory {
-				groups = append([][]editorControl{history}, groups...)
-				history = nil
-			}
-			visible, hidden := fitEditorControls(groups, info.room)
+
 			blockMenu := func(menu *kit.Menu) {
 				for _, block := range []string{"paragraph", "heading1", "heading2", "heading3", "heading4", "heading5", "heading6", "code", "callout"} {
 					if block == "code" {
 						menu.Separator()
 					}
-					choice := menu.Item(editorBlockLabel(c, block)).Shortcut(editorShortcut("block:" + block)).Checked(format.block == block).Disabled(!pr.fileWritable(item))
+					choice := menu.Item(editorBlockLabel(c, block)).Shortcut(editorShortcut("block:" + block)).Checked(projected.Peek().format.block == block).Disabled(!pr.fileWritable(item))
 					if choice.Chosen() {
 						pr.runEditorAction(c, path, "block:"+block)
 					}
@@ -276,7 +294,7 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook,
 					ui.Text(filepath.Base(path)).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
 				})
 			}
-			kit.IconButtonHint(c, icons.Save, i18n.T(c, "files_save"), editorShortcut("save"), 28, false).KeepFocus().Disabled(!pr.fileWritable(item) || !item.dirty || state.saving).OnClick(func() { pr.saveEditor(c, path) })
+			kit.IconButtonHint(c, icons.Save, i18n.T(c, "files_save"), editorShortcut("save"), 28, false).KeepFocus().Disabled(!info.write || !info.dirty || info.saving).OnClick(func() { pr.saveEditor(c, path) })
 			if len(history) > 0 {
 				separator(c)
 				for _, cmd := range history {
@@ -286,12 +304,12 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook,
 			if markdown && !compact {
 				separator(c)
 				kit.MenuButton(c, "file-block-menu", func(button ui.Element) {
-					kit.GhostLook(c, button, false).Style(style.Direction(style.Horizontal), style.Height(28), style.MinWidth(100), style.Gap(4), style.PaddingX(8)).Disabled(!pr.fileWritable(item)).Children(func() {
-						ui.Text(editorBlockLabel(c, format.block)).Style(style.FontSize(kit.CaptionFont))
+					kit.GhostLook(c, button, false).Style(style.Direction(style.Horizontal), style.Height(28), style.MinWidth(100), style.Gap(4), style.PaddingX(8)).Disabled(!info.write).Children(func() {
+						ui.Text(func() string { return editorBlockLabel(c, projected.Get().format.block) }).Style(style.FontSize(kit.CaptionFont))
 						ui.Icon(icons.ChevronDown).Style(style.FontSize(12))
 					})
 				}, blockMenu)
-				pr.editorControl(c, path, control("bold", "files_bold", icons.EditorBold, format.bold))
+				pr.editorControl(c, path, editorControl{action: "bold", label: "files_bold", icon: icons.EditorBold, selected: info.format.bold, disabled: !info.write})
 			}
 			// A Markdown file's find group stands at the bar's end, after the one
 			// spacer, with no divider before it.
@@ -316,7 +334,7 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook,
 					kit.IconLook(c, button, icons.EllipsisVertical, i18n.T(c, "files_more"), "", 28, false)
 				}, func(menu *kit.Menu) {
 					if compact {
-						menu.Submenu(editorBlockLabel(c, format.block), blockMenu).Disabled(!pr.fileWritable(item))
+						menu.Submenu(editorBlockLabel(c, projected.Peek().format.block), blockMenu).Disabled(!pr.fileWritable(item))
 					}
 					for gi, group := range hidden {
 						if gi > 0 {
@@ -334,7 +352,7 @@ func (pr *Project) editorToolbar(c *ui.Context, path string, markdown, notebook,
 			}
 			if markdown || notebook {
 				separator(c)
-				mode := ui.NewSignal(item.source)
+				mode := ui.NewSignal(info.mode)
 				kit.Segmented(c, "view", mode, info.modes[:], kit.SegmentedProps{})
 				ui.Watch(mode.Get, func(v, _ int) {
 					if item.source != v {

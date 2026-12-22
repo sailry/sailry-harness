@@ -615,3 +615,65 @@ func TestStackedMarkdownClose(t *testing.T) {
 		t.Fatalf("cancel lost draft: %q", draft)
 	}
 }
+
+func TestToolbarPressSurvivesEquivalentLockAndLayout(t *testing.T) {
+	const path = "notes.md"
+	pr := editorFixture(path, "# Notes")
+	version := ui.NewSignal(0)
+	locked := false
+	pr.DocumentsLocked = func() bool { version.Get(); return locked }
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { pr.editorToolbar(c, path, true, false, false) })
+	}, 1400, 150)
+	defer tt.Close()
+	tt.SetLocale("en")
+	for range 4 {
+		tt.Frame()
+	}
+	source, ok := tt.Find(i18n.In("en", "content_source"))
+	if !ok {
+		t.Fatal(tt.Texts())
+	}
+	point := source.Center()
+	tt.Press(point, 0)
+	tt.Frame()
+	start := len(tt.Remakes())
+	version.Set(1)
+	tt.Frame()
+	tt.Resize(1399, 150)
+	tt.Frame()
+	tt.Frame()
+	for _, rec := range tt.Remakes()[start:] {
+		if rec.Remade() && strings.Contains(rec.At, "editor_toolbar.go:") {
+			t.Errorf("unchanged controls replaced: %+v", rec)
+		}
+	}
+	tt.Release(point)
+	tt.Frame()
+	if pr.Files.item(path).source != 1 {
+		t.Fatal("switch lost the press")
+	}
+	// The source editor finishes mounting after the mode switch. Its
+	// actual heading should replace the initial paragraph label in place.
+	start = len(tt.Remakes())
+	pr.Files.item(path).editor = &editor.State{Buffer: editor.NewBuffer("# Notes")}
+	pr.Refresh()
+	tt.Frame()
+	if !tt.HasText(i18n.In("en", "files_block_heading", "level", "1")) {
+		t.Fatalf("heading missing: %q", tt.Texts())
+	}
+	for _, rec := range tt.Remakes()[start:] {
+		if rec.Remade() && strings.Contains(rec.At, "editor_toolbar.go:") {
+			t.Errorf("label update replaced toolbar: %+v", rec)
+		}
+	}
+	locked = true
+	version.Set(2)
+	tt.Frame()
+	bold, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "files_bold"))
+	if !ok || !bold.Disabled {
+		t.Fatalf("lock failed to disable editing: %+v", bold)
+	}
+}
