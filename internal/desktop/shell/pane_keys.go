@@ -79,7 +79,7 @@ func (a *App) enlargedPane(c *ui.Context) {
 	col := ui.Column().Key("enlarged").Style(s.Position(s.Absolute), s.Top(enlargedInset), s.Left(enlargedInset), s.Right(enlargedInset), s.Bottom(enlargedInset),
 		s.ZIndex(3), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch), s.Overflow(s.Clip), s.Radius(func() float32 { return theme.Of(c).RadiusLg }))
 	kit.FrostFunc(c, floating.BindPaneRim(c, col), func(p *theme.Palette) s.Color { return p.Background }, kit.SurfaceTint)
-	a.pane(c, col, w.handle(t), true, func() {
+	a.pane(c, col, w.handle(t), nil, func() {
 		if w.Group(t) >= 0 {
 			a.closePane(c, t)
 		} else {

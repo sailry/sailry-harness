@@ -689,7 +689,7 @@ func (a *App) syncSidebar() {
 }
 
 func (a *App) panelContent(c *ui.Context, col ui.Element) {
-	a.pane(c, col, &a.panelPane, true, func() {
+	a.pane(c, col, &a.panelPane, nil, func() {
 		if a.extensionDetails() {
 			a.Settings.CloseDetails()
 			return
@@ -944,20 +944,18 @@ func (a *App) openPanel(k panel.Kind) {
 // (CloseFocused) while the focus is inside it and it can close: the
 // innermost element taking a key gets it (Element.Shortcut), so the panel
 // and a page close only themselves, and nothing outside them sees the key.
-func (a *App) pane(c *ui.Context, e ui.Element, ref *ui.Element, closes bool, close func()) {
+func (a *App) pane(c *ui.Context, e ui.Element, ref *ui.Element, canClose func() bool, close func()) {
 	e.Focusable().FocusRing(false).Ref(ref)
-	if closes {
-		e.OnKey(func(k ui.KeyEvent) bool {
-			if k.Mods != CloseFocused.Mods || k.Key != CloseFocused.Key {
-				return false
-			}
-			if !k.Repeat {
-				close()
-				a.Notify()
-			}
-			return true
-		})
-	}
+	e.OnKey(func(k ui.KeyEvent) bool {
+		if k.Mods != CloseFocused.Mods || k.Key != CloseFocused.Key || canClose != nil && !canClose() {
+			return false
+		}
+		if !k.Repeat {
+			close()
+			a.Notify()
+		}
+		return true
+	})
 }
 
 func (a *App) panelFocused(c *ui.Context) bool {

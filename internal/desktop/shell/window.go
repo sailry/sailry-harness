@@ -258,12 +258,12 @@ type pageRoute struct {
 	messages           *conversation.State
 	tree               *panes.Node
 	active, enlarged   panes.Target
-	available, closes  bool
+	available          bool
 }
 
 func (a *App) route() pageRoute {
 	a.Observe()
-	k := pageRoute{page: a.Page, closes: a.closable() || a.tabClosable() || a.workspaceSlots().Close != nil}
+	k := pageRoute{page: a.Page}
 	switch a.Page {
 	case ConversationPage:
 		k.messages, k.tree, k.enlarged = a.Messages, a.panes.Displayed(), a.panes.enlargedFrame
@@ -301,7 +301,10 @@ func (a *App) mountPage(c *ui.Context, k pageRoute) {
 	if page := a.nativePage(a.Page); page != nil && page.Resource != "" && page.BindKeys != nil && k.project != nil {
 		page.BindKeys(c, k.project, main)
 	}
-	a.pane(c, main, &a.mainPane, k.closes, func() {
+	// Keeping or closing the last tab changes the shortcut, not the
+	// displayed session. Resolve it when pressed, without remounting main.
+	canClose := func() bool { return a.closable() || a.tabClosable() || a.workspaceSlots().Close != nil }
+	a.pane(c, main, &a.mainPane, canClose, func() {
 		if !a.closePageTab(c) && !a.ClosePage() {
 			a.closeShownTab(c)
 		}

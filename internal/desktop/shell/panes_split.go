@@ -79,7 +79,7 @@ func (a *App) paneView(c *ui.Context, t panes.Target, header bool) {
 		col.Children(func() { a.enlargedSlot(c, t) })
 		return
 	}
-	a.pane(c, col, w.handle(t), true, func() { a.closePane(c, t) })
+	a.pane(c, col, w.handle(t), nil, func() { a.closePane(c, t) })
 	if w.pendingFocus == t && w.Active == t {
 		w.pendingFocus = panes.Target{}
 		col.Focus()
