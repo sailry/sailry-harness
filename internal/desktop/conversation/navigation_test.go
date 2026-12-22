@@ -3,6 +3,7 @@ package conversation_test
 import (
 	"fmt"
 	"image/color"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -26,6 +27,39 @@ func ink(tt *ui.Tester, x, y float32) int {
 	a, b := at(x, y), at(x+30, y) // past the ticks' resting width
 	d := func(p, q uint8) int { return max(int(p)-int(q), int(q)-int(p)) }
 	return d(a.R, b.R) + d(a.G, b.G) + d(a.B, b.B)
+}
+
+func TestNavigationPreviewDuringOutput(t *testing.T) {
+	s, cv, tt := plainTester(t)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Frame()
+	r, _ := rail(t, tt)
+	const i = 500
+	cv.Turns[i].User = "Inspect this earlier question"
+	s.NotifySession(cv.ID)
+	tt.MoveTo(ui.Point{X: r.X + 16, Y: r.Y + r.H*(i+0.5)/float32(len(cv.Turns))})
+	tt.Frame()
+	if !tt.HasText(cv.Turns[i].User) {
+		t.Fatal("the hovered question is not visible")
+	}
+	before := len(tt.Remakes())
+	for range 12 {
+		cv.Turns[len(cv.Turns)-1].Reply.Blocks[0].Text += " more"
+		s.NotifySession(cv.ID)
+		tt.Frame()
+	}
+	for _, rec := range tt.Remakes()[before:] {
+		if rec.Remade() && strings.Contains(rec.At, "/conversation/navigation.go:") {
+			t.Fatalf("an unrelated delivery replaced the navigation preview: %+v", rec)
+		}
+	}
+	cv.Turns[i].User = "Edited question\nSecond line"
+	s.NotifySession(cv.ID)
+	tt.Frame()
+	if !tt.HasText("Edited question") || tt.HasText("Inspect this earlier question") {
+		t.Fatal("the open preview missed a title edit")
+	}
 }
 
 // The rail ticks each turn, the last current while the list shows its

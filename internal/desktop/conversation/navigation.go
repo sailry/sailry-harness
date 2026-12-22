@@ -156,18 +156,33 @@ func (u *navigation) children() {
 			}
 			return true
 		})
-		ui.Dynamic(func() {
-			l.mount.revision.Get()
-			i, n := hover.Get(), len(u.turns())
-			if i < 0 || i >= n || kit.TipsHidden(c) {
-				return
+		// Keep the floating layer mounted as the reply streams. Only a
+		// change to the hovered title or tick geometry updates its content.
+		type preview struct {
+			title string
+			top   float32
+		}
+		tick := ui.NewMemo(func() preview {
+			i := hover.Get()
+			if i < 0 || kit.TipsHidden(c) {
+				return preview{}
 			}
-			anchor := ui.Box().Key("tick").Style(st.Position(st.Absolute), st.Left(trackPad), st.Top(tickY(size.Get().Height, n, i)), st.Width(railWidth-trackPad), st.Height(0)).PassThrough(true)
-			title := u.title(i)
-			t := c.Theme()
-			radius := theme.Of(c).Radius
+			l.mount.revision.Get()
+			n := len(u.turns())
+			if i >= n {
+				return preview{}
+			}
+			return preview{u.title(i), tickY(size.Get().Height, n, i)}
+		})
+		ui.Show(func() bool { return tick.Get().title != "" }, func() {
+			anchor := ui.Box().Key("tick").Style(st.Position(st.Absolute), st.Left(trackPad), st.Dynamic(func() st.Attr {
+				return st.Top(tick.Get().top)
+			}), st.Width(railWidth-trackPad), st.Height(0)).PassThrough(true)
 			kit.Attach(anchor, kit.Right, 8, func(tip ui.Element) {
-				kit.Floating(c, tip).Style(st.Radius(radius), st.Width(previewW+2*t.Space(2)), st.Padding(t.Space(1.25), t.Space(2)), st.FontSize(t.FontSize)).Children(func() { ui.Text(title) })
+				kit.Floating(c, tip).Style(st.Dynamic(func() st.Attr {
+					t := c.Theme()
+					return st.Of(st.Radius(theme.Of(c).Radius), st.Width(previewW+2*t.Space(2)), st.Padding(t.Space(1.25), t.Space(2)), st.FontSize(t.FontSize))
+				})).Children(func() { ui.Text(func() string { return tick.Get().title }) })
 			})
 		})
 	})
