@@ -389,8 +389,11 @@ type dockedHistoryPreviewEntry struct {
 }
 
 type dockedHistoryPreviewCache struct {
-	mu      sync.Mutex
-	entries map[protocol.SessionID]dockedHistoryPreviewEntry
+	// The picker can remount while a request is in flight. Keep the signal
+	// with the cache so the currently open picker receives the result.
+	revision *ui.Signal[struct{}]
+	mu       sync.Mutex
+	entries  map[protocol.SessionID]dockedHistoryPreviewEntry
 }
 
 type dockedHistoryOptions struct {
@@ -425,10 +428,14 @@ func (c *dockedHistoryPreviewCache) get(id protocol.SessionID, fp string) string
 	return entry.text
 }
 
-func (c *dockedHistoryPreviewCache) ensure(r *Runtime, sessions []protocol.Session, identityName string) {
+func (c *dockedHistoryPreviewCache) ensure(view *ui.Context, r *Runtime, sessions []protocol.Session, identityName string) {
 	if c == nil || r == nil || r.controller == nil || !r.controller.Connected() {
 		return
 	}
+	if c.revision == nil {
+		c.revision = ui.NewSignal(struct{}{})
+	}
+	c.revision.Get()
 	type pendingItem struct {
 		id protocol.SessionID
 		fp string
@@ -522,7 +529,7 @@ func (c *dockedHistoryPreviewCache) ensure(r *Runtime, sessions []protocol.Sessi
 			c.mu.Unlock()
 		}
 		if changed {
-			r.wake()
+			view.Post(c.revision.Notify)
 		}
 	})
 	if !started {
@@ -644,7 +651,7 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 		}
 		sessions := list()
 		identityName := strings.TrimSpace(opts.identityName)
-		opts.previews.ensure(opts.runtime, sessions, identityName)
+		opts.previews.ensure(view, opts.runtime, sessions, identityName)
 		shown = nil
 		hasNewRow = false
 		var items []kit.CommandItem
