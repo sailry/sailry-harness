@@ -65,6 +65,9 @@ func (u *Updater) mirrorPicker(c *ui.Context, hosts []string) {
 	u.Mirrors = slices.DeleteFunc(u.Mirrors, func(host string) bool { return !slices.Contains(hosts, host) })
 	title := i18n.T(c, "updates_mirrors")
 	kit.Row(c, "mirrors", title, i18n.T(c, "updates_mirrors_hint"), func() {
+		if u.Locked() {
+			u.mirrorsOpen = false
+		}
 		open := bind(&u.mirrorsOpen)
 		version := ui.NewSignal(0)
 		shown := func() string {
@@ -76,9 +79,6 @@ func (u *Updater) mirrorPicker(c *ui.Context, hosts []string) {
 				return fmt.Sprintf("%s +%d", u.Mirrors[0], len(u.Mirrors)-1)
 			}
 			return u.Mirrors[0]
-		}
-		if u.Locked() {
-			open.Set(false)
 		}
 		b := ui.ButtonBase().Key("mirror-trigger").Label(title).Disabled(u.Locked()).OnClick(func() { open.Set(!open.Peek()) })
 		kit.SelectTrigger(c, b, shown, func() bool { return false }, open.Get).Style(style.Width(192), style.MinWidth(0))
@@ -196,17 +196,108 @@ func (u *Updater) start(s UpdateState, now time.Time) {
 // row that carries the state's actions. A download's progress spans the
 // row; a ready update states what a restart stops and restarts in place,
 // so installing needs no dialog. Later folds the ready row to its action.
-func updates(c *ui.Context, m *Model) { ui.Dynamic(func() { m.observe(); updateRows(c, m) }) }
-func updateRows(c *ui.Context, m *Model) {
+func updates(c *ui.Context, m *Model) {
+	u := &m.Updater
+	// The preview advances on its own timer. Background notifications
+	// must neither restart that timer nor replace the controls.
+	type step struct {
+		state UpdateState
+		since time.Time
+	}
+	ui.DynamicOn(ObserveValue(m, func() step {
+		if m.UpdateActions == nil {
+			return step{u.State, u.since}
+		}
+		return step{}
+	}), func(s step) {
+		if s.state != UpdateChecking && s.state != UpdateDownloading && s.state != UpdateInstalling {
+			return
+		}
+		var tick, cancel func()
+		tick = func() {
+			if m.UpdateActions != nil || s.state != u.State || s.since != u.since {
+				return
+			}
+			if u.advance(c.Now(), m.Channel == 1) {
+				cancel = c.After(50*time.Millisecond, tick)
+			}
+			m.Refresh()
+		}
+		cancel = c.After(50*time.Millisecond, tick)
+		ui.OnCleanup(func() { cancel() })
+	})
+	type display struct {
+		state                                      UpdateState
+		current, version, notes, deferred, product string
+		failure                                    UpdateFailure
+		failed, verifying, total, live             bool
+	}
+	visible := ObserveValue(m, func() display {
+		d := display{state: u.State, live: m.UpdateActions != nil}
+		if u.Failure != nil && (u.State == UpdateIdle || u.State == UpdateAvailable) {
+			d.current = m.Version
+			d.failure, d.failed, d.product = *u.Failure, true, m.DisplayProductName(c.Locale())
+			return d
+		}
+		switch u.State {
+		case UpdateIdle, UpdateChecking:
+			d.current = m.Version
+		case UpdateAvailable:
+			d.current, d.version, d.notes = m.Version, u.Version, u.Notes
+		case UpdateDownloading:
+			d.version, d.notes = u.Version, u.Notes
+			d.verifying, d.total = u.Verifying, !u.Verifying && u.Total > 0
+		case UpdateReady:
+			d.version = u.Version
+			if u.deferred == u.Version {
+				d.deferred = u.deferred
+			} else {
+				d.notes = u.Notes
+			}
+		default:
+			d.version = u.Version
+		}
+		return d
+	})
+	hosts := ObserveRows(m, func() []string {
+		if actions := m.UpdateActions; actions != nil {
+			return actions.MirrorHosts
+		}
+		return nil
+	})
+	locked := ObserveValue(m, u.Locked)
+	channel := ObserveValue(m, func() int { return m.Channel })
+	kit.Group(c, "updates", i18n.T(c, "updates"), "", nil, func() {
+		kit.Card(c, func() {
+			ui.Dynamic(func() {
+				channel()
+				disabled := locked()
+				kit.Row(c, "channel", i18n.T(c, "updates_channel"), "", func() {
+					Pick(c, "channel", i18n.T(c, "updates_channel"), &m.Channel,
+						labels(c, []string{"updates_channel_stable", "updates_channel_experience"}), disabled).OnChange(m.PreferenceChanged).Style(style.Width(192))
+				})
+			})
+			ui.Dynamic(func() {
+				if available := hosts(); len(available) > 0 {
+					locked()
+					u.mirrorPicker(c, available)
+				}
+			})
+			ui.Dynamic(func() {
+				visible()
+				updateStatus(c, m)
+			})
+		})
+	})
+}
+
+func updateStatus(c *ui.Context, m *Model) {
 	u := &m.Updater
 	p := theme.Of(c)
 	name := cmp.Or(m.DisplayProductName(c.Locale()), i18n.T(c, "app"))
 	// The real updater reports its own state and toasts in every window.
 	live := m.UpdateActions
 	if live == nil {
-		if u.advance(c.Now(), m.Channel == 1) {
-			ui.OnCleanup(c.After(50*time.Millisecond, m.Refresh))
-		}
 		if u.State != u.shown || u.Failure != u.shownFailure {
 			c.Post(func() {
 				if m.UpdateActions == nil {
@@ -225,9 +316,11 @@ func updateRows(c *ui.Context, m *Model) {
 	run := func(action func(*UpdateActions) func(), preview func()) func() {
 		return func() {
 			defer m.Refresh()
-			if live != nil {
-				action(live)()
-			} else {
+			if current := m.UpdateActions; current != nil {
+				if fn := action(current); live != nil && fn != nil {
+					fn()
+				}
+			} else if live == nil {
 				preview()
 			}
 		}
@@ -272,7 +365,14 @@ func updateRows(c *ui.Context, m *Model) {
 					if lead != nil {
 						lead()
 					}
-					if description != "" {
+					if u.State == UpdateDownloading && u.Total > 0 && !u.Verifying {
+						ui.Column().Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(kit.TitleGap)).Children(func() {
+							ui.Text(title).Style(style.FontSize(kit.RowFont))
+							ui.Text(ObserveValue(m, func() string {
+								return fmt.Sprintf("%s / %s · %.0f%%", megabytes(u.Copied), megabytes(u.Total), u.Percent())
+							})).Style(style.FontSize(kit.RowFont), style.TextColor(p.Description()))
+						})
+					} else if description != "" {
 						kit.RowText(c, title, description).Style(style.Grow(1), style.Shrink(1))
 					} else {
 						ui.Row().Key("headline").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -294,75 +394,65 @@ func updateRows(c *ui.Context, m *Model) {
 			}
 		})
 	}
-	kit.Group(c, "updates", i18n.T(c, "updates"), "", nil, func() {
-		kit.Card(c, func() {
-			kit.Row(c, "channel", i18n.T(c, "updates_channel"), "", func() {
-				Pick(c, "channel", i18n.T(c, "updates_channel"), &m.Channel,
-					labels(c, []string{"updates_channel_stable", "updates_channel_experience"}), u.Locked()).OnChange(m.PreferenceChanged).Style(style.Width(192))
-			})
-			if live != nil && len(live.MirrorHosts) > 0 {
-				u.mirrorPicker(c, live.MirrorHosts)
-			}
-			version := u.Version
-			switch {
-			case u.Failure != nil && (u.State == UpdateIdle || u.State == UpdateAvailable):
-				row(mark(icons.TriangleAlert, p.Danger), i18n.T(c, u.Failure.Key, "app", name), m.Version, "", func() {
-					kit.Secondary(c, i18n.T(c, "updates_details")).Key("details").OnClick(func() { u.details = true; m.Refresh() })
-					kit.Secondary(c, i18n.T(c, "updates_check")).Key("check").OnClick(check)
-				}, nil)
-			case u.State == UpdateIdle:
-				row(nil, i18n.T(c, "updates_version"), m.Version, "", func() {
-					kit.Secondary(c, i18n.T(c, "updates_check")).Key("check").OnClick(check)
-				}, nil)
-			case u.State == UpdateChecking:
-				row(nil, i18n.T(c, "updates_checking"), m.Version, "", cancel, nil)
-			case u.State == UpdateAvailable:
-				row(mark(icons.Download, p.Info), i18n.T(c, "updates_available", "version", version), m.Version, "", func() {
-					IconButton(c, "download", nil, i18n.T(c, "updates_download"), true, false).
-						OnClick(run(func(a *UpdateActions) func() { return a.Download }, func() { u.start(UpdateDownloading, c.Now()) }))
-				}, releaseNotes)
-			case u.State == UpdateDownloading:
-				title, detail := i18n.T(c, "updates_downloading", "version", version), ""
+	details := bind(&u.details)
+	version := u.Version
+	switch {
+	case u.Failure != nil && (u.State == UpdateIdle || u.State == UpdateAvailable):
+		row(mark(icons.TriangleAlert, p.Danger), i18n.T(c, u.Failure.Key, "app", name), m.Version, "", func() {
+			kit.Secondary(c, i18n.T(c, "updates_details")).Key("details").OnClick(func() { details.Set(true) })
+			kit.Secondary(c, i18n.T(c, "updates_check")).Key("check").OnClick(check)
+		}, nil)
+	case u.State == UpdateIdle:
+		row(nil, i18n.T(c, "updates_version"), m.Version, "", func() {
+			kit.Secondary(c, i18n.T(c, "updates_check")).Key("check").OnClick(check)
+		}, nil)
+	case u.State == UpdateChecking:
+		row(nil, i18n.T(c, "updates_checking"), m.Version, "", cancel, nil)
+	case u.State == UpdateAvailable:
+		row(mark(icons.Download, p.Info), i18n.T(c, "updates_available", "version", version), m.Version, "", func() {
+			IconButton(c, "download", nil, i18n.T(c, "updates_download"), true, false).
+				OnClick(run(func(a *UpdateActions) func() { return a.Download }, func() { u.start(UpdateDownloading, c.Now()) }))
+		}, releaseNotes)
+	case u.State == UpdateDownloading:
+		title := i18n.T(c, "updates_downloading", "version", version)
+		if u.Verifying {
+			title = i18n.T(c, "updates_verifying")
+		}
+		row(mark(icons.Download, p.Info), title, "", "", cancel, func() {
+			v := ObserveValue(m, func() float64 {
 				if u.Verifying {
-					title = i18n.T(c, "updates_verifying")
-				} else if u.Total > 0 {
-					detail = fmt.Sprintf("%s / %s · %.0f%%", megabytes(u.Copied), megabytes(u.Total), u.Percent())
+					return -1
 				}
-				row(mark(icons.Download, p.Info), title, "", detail, cancel, func() {
-					v := u.Percent() / 100
-					if u.Verifying {
-						v = -1
-					}
-					ui.ProgressBar(v).Key("bar").Style(style.Width(style.Fill), style.Height(6)).Label(title)
-					releaseNotes()
-				})
-			case u.State == UpdateReady:
-				restart := func() {
-					IconButton(c, "install", nil, i18n.T(c, "updates_restart_now"), true, false).
-						OnClick(run(func(a *UpdateActions) func() { return a.Install }, func() { u.start(UpdateInstalling, c.Now()) }))
-				}
-				if u.deferred == version {
-					row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_ready_now", "version", version), "", "", restart, nil)
-					break
-				}
-				row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_ready_now", "version", version), "", i18n.T(c, "updates_restart_description"), func() {
-					kit.Secondary(c, i18n.T(c, "updates_later")).Key("later").OnClick(func() { u.deferred = version; m.Refresh() })
-					restart()
-				}, releaseNotes)
-			case u.State == UpdateInstalling:
-				row(nil, i18n.T(c, "updates_installing"), version, "", func() { busy(i18n.T(c, "updates_installing")) }, nil)
-			case u.State == UpdateRestarting:
-				row(nil, i18n.T(c, "updates_restarting"), version, "", func() { busy(i18n.T(c, "updates_restarting")) }, nil)
-			case u.State == UpdateStopped:
-				// Relaunching leaves the preview.
-				row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_restart_needed"), version, "", func() {
-					IconButton(c, "restart", nil, i18n.T(c, "updates_restart"), true, false).OnClick(run(func(a *UpdateActions) func() { return a.Restart }, func() { notice(c) }))
-				}, nil)
-			}
+				return u.Percent() / 100
+			})
+			ui.ProgressBar(v).Key("bar").Style(style.Width(style.Fill), style.Height(6)).Label(title)
+			releaseNotes()
 		})
-	})
-	if u.Failure != nil {
-		kit.Details(c, bind(&u.details), i18n.T(c, "updates_details"), "", u.Failure.Detail)
+	case u.State == UpdateReady:
+		restart := func() {
+			IconButton(c, "install", nil, i18n.T(c, "updates_restart_now"), true, false).
+				OnClick(run(func(a *UpdateActions) func() { return a.Install }, func() { u.start(UpdateInstalling, c.Now()) }))
+		}
+		if u.deferred == version {
+			row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_ready_now", "version", version), "", "", restart, nil)
+			break
+		}
+		row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_ready_now", "version", version), "", i18n.T(c, "updates_restart_description"), func() {
+			kit.Secondary(c, i18n.T(c, "updates_later")).Key("later").OnClick(func() { u.deferred = version; m.Refresh() })
+			restart()
+		}, releaseNotes)
+	case u.State == UpdateInstalling:
+		row(nil, i18n.T(c, "updates_installing"), version, "", func() { busy(i18n.T(c, "updates_installing")) }, nil)
+	case u.State == UpdateRestarting:
+		row(nil, i18n.T(c, "updates_restarting"), version, "", func() { busy(i18n.T(c, "updates_restarting")) }, nil)
+	case u.State == UpdateStopped:
+		// Relaunching leaves the preview.
+		row(mark(icons.CircleCheck, p.Success), i18n.T(c, "updates_restart_needed"), version, "", func() {
+			IconButton(c, "restart", nil, i18n.T(c, "updates_restart"), true, false).OnClick(run(func(a *UpdateActions) func() { return a.Restart }, func() { notice(c) }))
+		}, nil)
+	}
+	if u.Failure != nil && (u.State == UpdateIdle || u.State == UpdateAvailable) {
+		kit.Details(c, details, i18n.T(c, "updates_details"), "", u.Failure.Detail)
 	}
 }
 
