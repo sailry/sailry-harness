@@ -989,8 +989,15 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 						s.Meter.Simple = true
 						s.Indicator(c)
 					}
-					if ctx.ModelControl != nil && !ctx.SingleModel && !ctx.Readonly && !ctx.Child {
+				})
+				type modelSlot struct{ custom, hidden bool }
+				ui.DynamicOn(func() modelSlot {
+					observe()
+					return modelSlot{ctx.ModelControl != nil && !ctx.SingleModel && !ctx.Readonly && !ctx.Child, ctx.HideModelPicker}
+				}, func(slot modelSlot) {
+					if slot.custom {
 						ui.Dynamic(func() {
+							observe()
 							s.observe(DraftPart)
 							name := ""
 							var render func(*ui.Context)
@@ -1023,12 +1030,15 @@ func (s *State) toolbar(c *ui.Context, ctx *Context, actions Actions, submit fun
 								s.layer = layerMain
 							}
 						})
-					} else if ctx.HideModelPicker && ctx.inlineModelHint() {
-						// Group chats hide the picker. Keep the editor or settings action
-						// available without opening a second, unanchored model popover.
-						s.modelHintButton(c, ctx, *ctx.Notice, s.width > 0 && s.width < compactWidth)
-					} else if !ctx.HideModelPicker && !l.profile {
-						s.modelChip(c, ctx, actions)
+					} else if slot.hidden {
+						ui.Dynamic(func() {
+							observe()
+							if ctx.inlineModelHint() {
+								s.modelHintButton(c, ctx, *ctx.Notice, s.width > 0 && s.width < compactWidth)
+							}
+						})
+					} else if !l.profile {
+						s.mountModelChip(c, ctx, actions)
 					}
 				})
 				if l.profile {

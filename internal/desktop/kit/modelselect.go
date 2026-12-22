@@ -262,7 +262,7 @@ func modelBadge(c *ui.Context, m ModelOption) {
 	Tooltip(c, label, tip)
 }
 
-func modelRow(c *ui.Context, key any, label string, selected bool, content func()) ui.Element {
+func modelRow(c *ui.Context, key any, label string, selected func() bool, content func()) ui.Element {
 	p := theme.Of(c)
 	b := ui.ButtonBase().Key(key).Label(label).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.PopoverForeground))
 	modelOptionLook(b, p, selected)
@@ -274,12 +274,13 @@ func modelRow(c *ui.Context, key any, label string, selected bool, content func(
 	})
 }
 
-func modelOptionLook(b ui.Element, p *theme.Palette, selected bool) {
-	if selected {
-		b.Style(s.Background(modelSelectedBg(p)))
-		return
-	}
-	b.Style(s.Hover(s.Background(modelHoverBg(p))), s.Pressed(s.Background(modelSelectedBg(p))))
+func modelOptionLook(b ui.Element, p *theme.Palette, selected func() bool) {
+	b.Style(s.Hover(s.Background(modelHoverBg(p))), s.Pressed(s.Background(modelSelectedBg(p))), s.When(selected, s.Background(modelSelectedBg(p)), s.Hover(s.Background(modelSelectedBg(p)))))
+}
+
+func (o ModelPickerPanelProps) withValue(v ModelPickerValue) ModelPickerPanelProps {
+	o.SelectedModel, o.SelectedRole, o.SelectedTeam, o.Effort, o.Speed = v.Model, v.Role, v.Team, v.Effort, v.Speed
+	return o
 }
 
 func (o ModelPickerPanelProps) speedToggle(c *ui.Context, m ModelOption, change func(model, effort string, close bool)) {
@@ -346,21 +347,34 @@ func ModelColumnHeading(c *ui.Context, text string) ui.Element {
 // ModelPickerPanel hosts a replacement or the shared built-in picker.
 func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelProps) {
 	eligible := o.eligibleModels()
-	if renderReplacement(c, o, eligible) {
+	value := ui.NewMemo(func() ModelPickerValue {
+		if o.Current != nil {
+			return o.Current()
+		}
+		return ModelPickerValue{o.SelectedModel, o.SelectedRole, o.SelectedTeam, o.Effort, o.Speed}
+	})
+	initial := value.Peek()
+	if renderReplacement(c, o.withValue(initial), eligible) {
+		// Contributed renderers receive a snapshot of the accepted selection.
+		if o.Current != nil {
+			value.Get()
+		}
 		return
 	}
+	model := ui.NewMemo(func() string { return value.Get().Model })
+	selectedModel := ui.NewSelector(model)
 	p := theme.Of(c)
 	slotCtx := ModelPickerSlotContext{
 		Placement:     o.Placement,
 		HasModels:     len(eligible) > 0,
-		SelectedModel: o.SelectedModel,
+		SelectedModel: initial.Model,
 		Close:         o.Close,
 		OpenSettings:  o.OpenSettings,
 	}
 	search := ui.NewSignal(st.Query)
 	cursor := ui.NewSignal(st.Cursor)
 	move := func(id string) { st.Cursor = id; cursor.Set(id) }
-	chosen, listed := findModelOption(eligible, o.SelectedModel)
+	chosen, listed := findModelOption(eligible, initial.Model)
 	change := func(model, effort string, close bool) {
 		if o.OnSelectModel != nil && (o.Selection == nil || o.Selection.Active()) {
 			o.OnSelectModel(model, effort, close)
@@ -373,10 +387,11 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 			}
 			return
 		}
-		same := m.ID == o.SelectedModel
+		current := o.withValue(value.Peek())
+		same := m.ID == current.SelectedModel
 		move(m.ID)
 		closeNow := len(m.Efforts) == 0 || same
-		change(m.ID, o.carried(m), closeNow)
+		change(m.ID, current.carried(m), closeNow)
 	}
 
 	brands := collectBrandTabs(c, eligible)
@@ -386,7 +401,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 	}
 	if st.Expanded == nil {
 		st.Expanded = map[string]bool{}
-		if o.SelectedModel != "" && listed {
+		if initial.Model != "" && listed {
 			st.Expanded[CanonicalModelKey(chosen)] = true
 		}
 	}
@@ -401,12 +416,18 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 
 	ui.Column().Key("model-select").Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Shrink(1), s.Gap(6)).Children(func() {
 		if o.Hooks != nil && o.Hooks.HeaderSlot != nil {
-			o.Hooks.HeaderSlot(c, slotCtx)
+			ui.Dynamic(func() {
+				slot := slotCtx
+				slot.SelectedModel = model.Get()
+				o.Hooks.HeaderSlot(c, slot)
+			})
 		}
 		if len(eligible) == 0 && len(o.Roles) == 0 && len(o.Teams) == 0 && o.Hooks != nil && o.Hooks.EmptySlot != nil {
 			if o.Hooks.EmptySlot(c, slotCtx) {
 				if o.Hooks.FooterSlot != nil {
-					o.Hooks.FooterSlot(c, slotCtx)
+					slot := slotCtx
+					slot.SelectedModel = model.Get()
+					o.Hooks.FooterSlot(c, slot)
 				}
 				return
 			}
@@ -576,8 +597,9 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 						}
 						matched++
 						r := role
-						row := ui.ButtonBase().Key("role-"+r.ID).Label(r.Name).Role(ui.RoleOption).AccessSelected(r.ID == o.SelectedRole).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.Foreground))
-						modelRecipientLook(row, p, r.ID == o.SelectedRole)
+						selected := func() bool { return r.ID == value.Get().Role }
+						row := ui.ButtonBase().Key("role-"+r.ID).Label(r.Name).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.Foreground))
+						modelRecipientLook(row, p, selected)
 						row.Children(func() {
 							RoleAvatar(c, r.ID, r.Avatar, 18)
 							ui.Text(r.Name).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
@@ -612,8 +634,9 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 						}
 						matched++
 						tm := team
-						row := ui.ButtonBase().Key("team-"+tm.ID).Label(tm.Name).Role(ui.RoleOption).AccessSelected(tm.ID == o.SelectedTeam).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.Foreground))
-						modelRecipientLook(row, p, tm.ID == o.SelectedTeam)
+						selected := func() bool { return tm.ID == value.Get().Team }
+						row := ui.ButtonBase().Key("team-"+tm.ID).Label(tm.Name).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.Foreground))
+						modelRecipientLook(row, p, selected)
 						row.Children(func() {
 							SquadAvatar(c, tm.ID, tm.Members, 18)
 							ui.Text(tm.Name).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
@@ -636,7 +659,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 				}
 
 				if o.None != "" && query == "" {
-					first = modelRow(c, "none", o.None, o.SelectedModel == "" && o.SelectedRole == "" && o.SelectedTeam == "", nil).OnClick(func() {
+					first = modelRow(c, "none", o.None, func() bool { v := value.Get(); return v.Model == "" && v.Role == "" && v.Team == "" }, nil).OnClick(func() {
 						move("")
 						change("", "", true)
 					})
@@ -682,7 +705,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					}
 					if len(group.Entries) == 1 {
 						m := group.Entries[0]
-						selected := m.ID == o.SelectedModel
+						selected := func() bool { return selectedModel.Is(m.ID) }
 						row := ui.ButtonBase().Key("model-"+m.ID).Label(group.Name).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.PopoverForeground))
 						modelOptionLook(row, p, selected)
 						row.Children(func() {
@@ -706,24 +729,25 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 
 					// Multi-channel model: collapsible header row + indented channel rows.
 					open := query != "" || st.Expanded[group.Key]
-					var activeEntry *ModelOption
-					for i := range group.Entries {
-						if group.Entries[i].ID == o.SelectedModel {
-							activeEntry = &group.Entries[i]
-							break
+					activeEntry := ui.NewMemo(func() int {
+						for i, m := range group.Entries {
+							if selectedModel.Is(m.ID) {
+								return i
+							}
 						}
-					}
+						return -1
+					})
 					hdr := ui.ButtonBase().Key("group-"+group.Key).Role(ui.RoleDisclosure).Label(group.Name).Expanded(open).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.PopoverForeground))
-					if !open && activeEntry != nil {
-						hdr.Style(s.Background(modelSelectedBg(p)))
-					} else {
-						hdr.Style(s.Hover(s.Background(p.Hover)))
-					}
+					hdr.Style(s.Hover(s.Background(p.Hover)), s.When(func() bool { return !open && activeEntry.Get() >= 0 }, s.Background(modelSelectedBg(p)), s.Hover(s.Background(modelSelectedBg(p)))))
 					hdr.Children(func() {
 						modelMark(c, group.Entries[0], 15, p.MutedForeground)
 						ui.Text(group.Name).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-						if !open && activeEntry != nil && activeEntry.Provider != "" {
-							Tag(c, activeEntry.Provider).Style(s.Ellipsis("…"), s.MaxWidth(104), s.Shrink(0))
+						if !open {
+							ui.Dynamic(func() {
+								if i := activeEntry.Get(); i >= 0 && group.Entries[i].Provider != "" {
+									Tag(c, group.Entries[i].Provider).Style(s.Ellipsis("…"), s.MaxWidth(104), s.Shrink(0))
+								}
+							})
 						}
 						chevron := icons.ChevronRight
 						if open {
@@ -736,11 +760,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 							st.Expanded[group.Key] = !open
 							expanded.Notify()
 							if !open {
-								if activeEntry != nil {
-									move(activeEntry.ID)
-								} else {
-									move(group.Entries[0].ID)
-								}
+								move(group.Entries[max(activeEntry.Peek(), 0)].ID)
 							}
 						})
 					}
@@ -752,25 +772,17 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					}
 					for _, entry := range group.Entries {
 						m := entry
-						selected := m.ID == o.SelectedModel
+						selected := func() bool { return selectedModel.Is(m.ID) }
 						chLabel := m.Provider
 						if chLabel == "" {
 							chLabel = m.Name
 						}
 						sub := ui.ButtonBase().Key("model-"+m.ID).Label(chLabel).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelSubHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer))
 						selectedStyle := s.Of(s.Background(modelSelectedBg(p)), s.TextColor(p.Foreground))
-						if selected {
-							sub.Style(selectedStyle)
-						} else {
-							sub.Style(s.TextColor(p.MutedForeground), s.Hover(s.Background(modelHoverBg(p)), s.TextColor(p.PopoverForeground)), s.Pressed(selectedStyle))
-						}
+						sub.Style(s.TextColor(p.MutedForeground), s.Hover(s.Background(modelHoverBg(p)), s.TextColor(p.PopoverForeground)), s.Pressed(selectedStyle), s.When(selected, selectedStyle, s.Hover(selectedStyle)))
 						sub.Children(func() {
-							dotColor := p.Border
-							if selected {
-								dotColor = p.Primary
-							}
 							ui.Row().Key("dot-slot").Style(s.Size(15, 15), s.Shrink(0), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-								ui.Box().Key("dot").Style(s.Size(6, 6), s.Radius(3), s.Background(dotColor))
+								ui.Box().Key("dot").Style(s.Size(6, 6), s.Radius(3), s.Background(p.Border), s.When(selected, s.Background(p.Primary)))
 							})
 							ui.Text(chLabel).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 							if m.Locked {
@@ -788,7 +800,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 			})
 
 			// Focus/scroll management on initial open.
-			if row, ok := rows[o.SelectedModel]; st.Enter && ok {
+			if row, ok := rows[initial.Model]; st.Enter && ok {
 				row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				if !searched {
 					row.AutoFocus()
@@ -806,11 +818,14 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 			}
 			ui.Dynamic(func() {
 				cursor.Get()
+				currentValue := value.Get()
 				// Bottom fixed reasoning effort segmented bar (hidden on Bots/Teams or non-reasoning models).
 				renderFooter := func() {
 					if o.Hooks != nil && o.Hooks.FooterSlot != nil {
 						ui.Divider().Key("hooks-footer-sep").Style(s.Shrink(0), s.Background(p.Border))
-						o.Hooks.FooterSlot(c, slotCtx)
+						slot := slotCtx
+						slot.SelectedModel = model.Get()
+						o.Hooks.FooterSlot(c, slot)
 					}
 				}
 				if st.Brand == ModelRailRoles || st.Brand == ModelRailTeams {
@@ -824,8 +839,8 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 						effModel, hasEffModel = m, true
 					}
 				}
-				if !hasEffModel && listed {
-					if m, ok := findModelOption(shown, chosen.ID); ok {
+				if !hasEffModel && currentValue.Model != "" {
+					if m, ok := findModelOption(shown, currentValue.Model); ok {
 						effModel, hasEffModel = m, true
 					}
 				}
@@ -836,7 +851,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					renderFooter()
 					return
 				}
-				current := o.carried(effModel)
+				current := o.withValue(currentValue).carried(effModel)
 				levels := effModel.Efforts
 				if o.AutoEffort != "" {
 					levels = append([]string{""}, levels...)
@@ -871,10 +886,6 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 	})
 }
 
-func modelRecipientLook(row ui.Element, p *theme.Palette, selected bool) {
-	if selected {
-		row.Style(s.Background(modelSelectedBg(p)))
-	} else {
-		row.Style(s.Hover(s.Background(modelHoverBg(p))), s.Pressed(s.Background(p.Active)))
-	}
+func modelRecipientLook(row ui.Element, p *theme.Palette, selected func() bool) {
+	row.Style(s.Hover(s.Background(modelHoverBg(p))), s.Pressed(s.Background(p.Active)), s.When(selected, s.Background(modelSelectedBg(p)), s.Hover(s.Background(modelSelectedBg(p)))))
 }

@@ -1,6 +1,7 @@
 package composer
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -128,4 +129,79 @@ func TestModelsMountedSelectionSurvivesPageChanges(t *testing.T) {
 	if _, ok := tt.AccessByRole(ui.RoleButton, label+"Beta"); !ok || state.picker || first.Active() || first.Context().Err() == nil {
 		t.Fatalf("dismiss did not retire the selection and update the trigger: %q", tt.Texts())
 	}
+}
+
+func TestModelSelectionKeepsListMounted(t *testing.T) {
+	uitest.Parallel(t)
+	state := New("Model 00")
+	ctx := &Context{}
+	for i := range 60 {
+		name := fmt.Sprintf("Model %02d", i)
+		ctx.Models = append(ctx.Models, Model{ID: name, Name: name, Provider: "Example", Reasoning: true, Efforts: []string{"low", "high"}, DefaultEffort: "low"})
+	}
+	state.OpenModelList()
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		ui.Column().Style(style.Size(style.Fill), style.Justify(style.End), style.Padding(12)).Children(func() {
+			state.toolbar(c, ctx, nil, func() bool { return false })
+		})
+	}, 880, 720, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	check := func(step string, fn func()) {
+		t.Helper()
+		before := len(tt.Remakes())
+		fn()
+		tt.Frame()
+		for _, rec := range tt.Remakes()[before:] {
+			if rec.Remade() && rec.Made >= len(ctx.Models) {
+				t.Errorf("%s: %s remade %d nodes", step, rec.At, rec.Made)
+			}
+		}
+	}
+	for _, name := range []string{"Model 01", "Model 02", "Model 03", "Model 00"} {
+		row, ok := tt.AccessByRole(ui.RoleListItem, name)
+		if !ok {
+			t.Fatalf("missing %s in model list: %q", name, tt.Texts())
+		}
+		at := row.Bounds.Center()
+		tt.Press(at, 0)
+		check("while pressed", func() { state.Refresh(ToolbarPart, RunPart) })
+		check(name, func() { tt.Release(at) })
+		selected, ok := tt.AccessByRole(ui.RoleListItem, name)
+		if !ok || !selected.Selected || !state.picker || state.Model != name || state.layer != layerModels {
+			t.Fatalf("wrong selection %q: %+v, model=%q, layer=%d", name, selected, state.Model, state.layer)
+		}
+		check("background", func() { state.Refresh(ToolbarPart, RunPart) })
+	}
+	ctx.Models[1].Name = "Model 01 (renamed)"
+	state.Refresh(ToolbarPart)
+	tt.Frame()
+	if _, ok := tt.AccessByRole(ui.RoleListItem, "Model 01 (renamed)"); !ok {
+		t.Error("open menu missed a changed catalog entry")
+	}
+	ctx.Models[1].Locked = true
+	state.Refresh(ToolbarPart)
+	tt.Frame()
+	if err := tt.Click("Model 01 (renamed)"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if state.Model != "Model 00" {
+		t.Fatal("accepted a newly locked model")
+	}
+	if err := tt.Click("Model 02"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if state.Model != "Model 02" {
+		t.Fatal("did not accept an unlocked model")
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Frame()
+	if state.picker || !tt.HasText("Model 02") {
+		t.Fatal("closing the panel did not refresh the chip")
+	}
+
 }

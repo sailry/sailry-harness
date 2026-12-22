@@ -398,6 +398,115 @@ func modelHintLabel(c *ui.Context, label string) {
 	ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.TextColor(p.MutedForeground), style.Shrink(1), style.MinWidth(0))
 }
 
+func snapshotPickerModel(m Model) Model {
+	m.Efforts = slices.Clone(m.Efforts)
+	m.BadgeTooltipLocales = maps.Clone(m.BadgeTooltipLocales)
+	m.Features = slices.Clone(m.Features)
+	for i, f := range m.Features {
+		m.Features[i].Options = slices.Clone(f.Options)
+	}
+	return m
+}
+
+func snapshotPickerTeam(t Team) Team {
+	t.Members = slices.Clone(t.Members)
+	if t.AvatarRole != nil {
+		t.AvatarRole = new(*t.AvatarRole)
+	}
+	return t
+}
+
+// A toolbar notification during a press must not dispose the anchor or the
+// popover. The open panel owns its draft choice until it closes.
+func (s *State) mountModelChip(c *ui.Context, ctx *Context, actions Actions) {
+	type trigger struct {
+		open, narrow, readonly, discussion, persistent bool
+		fixed                                          FixedRecipient
+		model                                          Model
+		effort                                         float64
+		features                                       map[string]string
+		team                                           *Team
+		role                                           *Role
+		hooks                                          *kit.ModelPickerHooks
+		toolbar, notice                                uint64
+	}
+	key := ui.NewMemoFunc(func() trigger {
+		toolbar, notice := s.observe(ToolbarPart), s.observe(NoticePart)
+		s.observe(RunPart)
+		k := trigger{open: s.picker, narrow: s.width > 0 && s.width < compactWidth, readonly: ctx.Readonly, discussion: ctx.DiscussionOnly, fixed: ctx.FixedRecipient, hooks: ctx.ModelPickerHooks}
+		if len(ctx.Models) == 0 || ctx.inlineModelHint() {
+			k.toolbar, k.notice = toolbar, notice
+			return k
+		}
+		if !s.picker {
+			if team := s.team(ctx); team != nil {
+				k.team = new(snapshotPickerTeam(*team))
+			}
+			if role := s.activeRole(ctx); role != nil {
+				k.role = new(*role)
+			}
+			var choice *MemberModel
+			if ctx.FixedRecipient.Role != "" && !ctx.DiscussionOnly {
+				choice = s.controlMember(ctx)
+			}
+			k.model = snapshotPickerModel(s.controlModel(controlModels(ctx, choice), choice))
+			k.persistent = s.nativeLongTask(ctx, k.model)
+			k.effort = *s.controlEffort(choice)
+			k.features = maps.Clone(s.controlFeatures(choice))
+		}
+		return k
+	}, func(a, b trigger) bool { return reflect.DeepEqual(a, b) })
+	ui.Dynamic(func() { key.Get(); s.modelChip(c, ctx, actions) })
+}
+
+// Keep the native picker through unrelated publications, but never keep
+// offering a model, member or permission that has been withdrawn.
+func (s *State) observeModelCatalog(ctx *Context) func() {
+	type inventory struct {
+		models, members              []Model
+		roles                        []Role
+		teams                        []Team
+		longTask, active, eligible   bool
+		settings, editRole, editTeam bool
+		saveRole, saveTeam, custom   bool
+		owner                        *MemberModel
+	}
+	var last inventory
+	var generation uint64
+	revision := ui.NewMemo(func() uint64 {
+		s.observe(ToolbarPart)
+		s.observe(RunPart)
+		next := inventory{models: ctx.Models, members: ctx.MemberModels, roles: ctx.Roles, teams: ctx.Teams,
+			longTask: ctx.longTaskEnabled(), active: ctx.ActiveLongTask,
+			eligible: ctx.LongTaskMode != nil && !s.Running && !ctx.Child && !ctx.modeHidden() && s.Mode != Plan,
+			settings: ctx.SelectModel != nil, editRole: ctx.EditRole != nil, editTeam: ctx.EditTeam != nil,
+			saveRole: ctx.SaveRoleModel != nil, saveTeam: ctx.SaveTeamMemberModel != nil, custom: ctx.ModelPicker != nil,
+		}
+		if ctx.FixedRecipient.Role != "" {
+			next.owner = s.MemberModels[ctx.FixedRecipient.Role]
+		}
+		if generation != 0 && last.owner == next.owner && reflect.DeepEqual(last, next) {
+			return generation
+		}
+		// Hosts can edit catalogs in place. Copy only on an actual change.
+		last = next
+		last.models, last.members = slices.Clone(next.models), slices.Clone(next.members)
+		for _, models := range [][]Model{last.models, last.members} {
+			for i, m := range models {
+				models[i] = snapshotPickerModel(m)
+			}
+		}
+		last.roles = slices.Clone(next.roles)
+		last.teams = slices.Clone(next.teams)
+		for i, t := range last.teams {
+			last.teams[i] = snapshotPickerTeam(t)
+		}
+		generation++
+		return generation
+	})
+	return func() { revision.Get() }
+}
+
 // modelChip opens the full model controls above it, right-aligned.
 func (s *State) modelChip(c *ui.Context, ctx *Context, actions Actions) {
 	p := theme.Of(c)
@@ -562,7 +671,9 @@ func (s *State) modelPopover(c *ui.Context, chip ui.Element, ctx *Context, actio
 	})
 	kit.Popover(c, chip, open, func(panel ui.Element) {
 		s.trackModelSelection(c, ctx, chip.Bounds())
+		catalog := s.observeModelCatalog(ctx)
 		s.mountModelPanel(open, func(page *modelPanel) {
+			catalog()
 			page.controls(c, ctx, actions)
 			panel.Style(style.Padding(12), style.Width(s.popoverWidth(c, 12)))
 			s.sizePopover(panel)
@@ -1279,7 +1390,6 @@ func (s *State) modelPicker(c *ui.Context, ctx *Context, models []Model, choice 
 }
 
 func (s *modelPanel) modelPicker(c *ui.Context, ctx *Context, models []Model, choice *MemberModel, onSave func(*MemberModel)) {
-	chosen := s.controlModel(models, choice)
 	options := s.pickerOptions(ctx, models)
 	var roles []kit.RoleOption
 	var teams []kit.TeamOption
@@ -1299,14 +1409,22 @@ func (s *modelPanel) modelPicker(c *ui.Context, ctx *Context, models []Model, ch
 			teams = append(teams, kit.TeamOption{ID: tm.ID, Name: tm.Name, Summary: summary, Members: members})
 		}
 	}
-	selectedModel := chosen.ID
-	if (s.Team != "" || s.Role != "") && choice == nil {
-		selectedModel = ""
-	}
-	currentEffort := ""
-	if !s.nativeLongTask(ctx, chosen) && len(efforts(chosen)) > 0 {
-		currentEffort = s.controlEffortName(c, chosen, choice)
-	}
+	// A row pick keeps the list open until an effort is confirmed. Only
+	// navigation replaces the page. Publish the accepted choice separately.
+	picked := ui.NewSignal(struct{}{})
+	current := ui.NewMemo(func() kit.ModelPickerValue {
+		picked.Get()
+		s.observe(ToolbarPart)
+		chosen := s.controlModel(models, choice)
+		v := kit.ModelPickerValue{Model: chosen.ID, Role: s.Role, Team: s.Team}
+		if (s.Team != "" || s.Role != "") && choice == nil {
+			v.Model = ""
+		}
+		if !s.nativeLongTask(ctx, chosen) && len(efforts(chosen)) > 0 {
+			v.Effort = s.controlEffortName(c, chosen, choice)
+		}
+		return v
+	})
 	wh := c.Size().Get().Height
 	maxList := max(120, min(pickerHeight, wh-pickerReserve)-140)
 	kit.ModelPickerPanel(c, &s.modelPickerState, kit.ModelPickerPanelProps{
@@ -1315,10 +1433,7 @@ func (s *modelPanel) modelPicker(c *ui.Context, ctx *Context, models []Model, ch
 		Models:        options,
 		Roles:         roles,
 		Teams:         teams,
-		SelectedModel: selectedModel,
-		SelectedRole:  s.Role,
-		SelectedTeam:  s.Team,
-		Effort:        currentEffort,
+		Current:       current.Get,
 		AlwaysSearch:  true,
 		MaxListHeight: maxList,
 		Hooks:         ctx.ModelPickerHooks,
@@ -1334,8 +1449,12 @@ func (s *modelPanel) modelPicker(c *ui.Context, ctx *Context, models []Model, ch
 				if m.ID != id {
 					continue
 				}
-				defer s.changed.Notify()
-				if m.ID == selectedModel && s.nativeLongTask(ctx, m) {
+				if close {
+					defer s.changed.Notify()
+				} else {
+					defer picked.Notify()
+				}
+				if m.ID == current.Peek().Model && s.nativeLongTask(ctx, m) {
 					if close {
 						s.layer, s.switchingExecution = layerMain, false
 					}

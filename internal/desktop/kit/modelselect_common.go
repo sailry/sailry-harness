@@ -188,8 +188,16 @@ type ModelPickerState struct {
 	Enter    bool
 }
 
+// ModelPickerValue is the mutable selection within a mounted catalog.
+type ModelPickerValue struct {
+	Model, Role, Team, Effort, Speed string
+}
+
 // ModelPickerPanelProps configures the shared compact Scheme 1 model picker body.
 type ModelPickerPanelProps struct {
+	// Current lets the native list follow accepted changes without discarding
+	// its rows. Snapshot callers can use the individual selection fields.
+	Current       func() ModelPickerValue
 	Selection     *ModelSelection
 	Label         string
 	None          string
