@@ -7,7 +7,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
-	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
 // The resolver is called once, before layout. Mount the asynchronous result
@@ -58,26 +57,7 @@ func (r *Runtime) resolveConversationVideo(stage ui.Element, session string, fil
 			}, func() {
 				ui.Video(player).Fit(ui.Contain).Style(s.Size(s.Fill)).PassThrough(true)
 				ui.Show(player.Ready, func() {
-					hover := ui.NewSignal(false)
-					button := ui.ButtonBase().Key("play").Label(file.Name()).Style(s.Position(s.Absolute), s.Top(0), s.Left(0), s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer)).OnHover(hover.Set).OnClick(func() {
-						if player.Playing() {
-							player.Pause()
-						} else {
-							player.Play()
-						}
-					})
-					button.Children(func() {
-						ui.Show(func() bool { return !player.Playing() || hover.Get() || button.Focused() }, func() {
-							ui.Box().Style(s.Size(40), s.Radius(20), s.Background(func() s.Color { return theme.Of(c).Surface.Alpha(.87) }), s.Align(s.Center), s.Justify(s.Center)).Children(func() {
-								ui.Icon(func() *ui.SVG {
-									if player.Playing() {
-										return icons.Pause
-									}
-									return icons.Play
-								}).Style(s.FontSize(20), s.TextColor(func() s.Color { return theme.Of(c).Foreground }))
-							})
-						})
-					})
+					conversation.VideoControl(c, player, file.Name())
 				}, func() {
 					cover := ui.Box().Style(s.Position(s.Absolute), s.Size(s.Fill))
 					kit.GeneratedMediaCover(c, cover, func() bool { return true })

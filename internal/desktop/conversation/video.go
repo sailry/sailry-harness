@@ -36,7 +36,7 @@ func (s *State) videoRow(c *ui.Context, files []File, actions Actions) {
 					}, func() {
 						ui.Video(player).Fit(ui.Contain).Style(style.Size(style.Fill)).PassThrough(true)
 						ui.Show(player.Ready, func() {
-							ui.Dynamic(func() { videoControl(c, player, f.Name()) })
+							VideoControl(c, player, f.Name())
 						})
 					})
 				})
@@ -60,8 +60,9 @@ func (s *State) videoRow(c *ui.Context, files []File, actions Actions) {
 	})
 }
 
-func videoControl(c *ui.Context, player *ui.VideoPlayer, label string) {
-	p := theme.Of(c)
+// VideoControl keeps the playback button mounted as frames arrive. Both
+// synchronous previews and the live resolver use the same player state.
+func VideoControl(c *ui.Context, player *ui.VideoPlayer, label string) {
 	hover := ui.NewSignal(false)
 	button := ui.ButtonBase().Key("play").Style(style.Position(style.Absolute), style.Top(0), style.Left(0), style.Size(style.Fill), style.Align(style.Center), style.Justify(style.Center), style.Cursor(style.CursorPointer)).Label(label).OnHover(hover.Set).OnClick(func() {
 		if player.Playing() {
@@ -71,14 +72,14 @@ func videoControl(c *ui.Context, player *ui.VideoPlayer, label string) {
 		}
 	})
 	button.Children(func() {
-		ui.Show(func() bool { return !player.Playing() || hover.Get() || button.Focused() }, func() {
-			ui.Box().Style(style.Size(40), style.Radius(20), style.Background(p.Surface.Alpha(.87)), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+		ui.Show(func() bool { return !player.IsPlaying() || hover.Get() || button.Focused() }, func() {
+			ui.Box().Style(style.Size(40), style.Radius(20), style.Background(func() style.Color { return theme.Of(c).Surface.Alpha(.87) }), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 				ui.Icon(func() *ui.SVG {
-					if player.Playing() {
+					if player.IsPlaying() {
 						return icons.Pause
 					}
 					return icons.Play
-				}).Style(style.FontSize(20), style.TextColor(p.Foreground))
+				}).Style(style.FontSize(20), style.TextColor(func() style.Color { return theme.Of(c).Foreground }))
 			})
 		})
 
