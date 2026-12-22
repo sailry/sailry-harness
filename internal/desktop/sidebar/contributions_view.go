@@ -28,11 +28,40 @@ type Section struct {
 	AddMenu []SessionMenuEntry
 	// HeaderActions renders optional controls before "+" in the section header.
 	HeaderActions func(c *ui.Context, muted st.Color)
+	// HeaderActionsKey identifies all captured inputs. Empty redraws every snapshot.
+	HeaderActionsKey string
 	// Empty renders the section body when it has no rows.
 	Empty func(*ui.Context)
 	// Limit caps visible rows before a Show more / Show less toggle; 0 shows all.
 	Limit int
 	Rows  []SectionRow
+}
+
+// Compare only provider snapshots. Theme and other signals read while
+// drawing still update the slot independently of its provider's key.
+type sectionSlot struct {
+	key  string
+	draw func(*ui.Context)
+}
+
+func drawSectionSlot(c *ui.Context, current func() sectionSlot) {
+	slot := ui.NewMemoFunc(current, func(a, b sectionSlot) bool { return a.key != "" && a.key == b.key })
+	ui.Dynamic(func() {
+		if draw := slot.Get().draw; draw != nil {
+			draw(c)
+		}
+	})
+}
+
+func sectionHeaderActions(c *ui.Context, muted st.Color, current func() Section) {
+	drawSectionSlot(c, func() sectionSlot {
+		sec := current()
+		actions := sec.HeaderActions
+		if actions == nil {
+			return sectionSlot{}
+		}
+		return sectionSlot{sec.HeaderActionsKey, func(c *ui.Context) { actions(c, muted) }}
+	})
 }
 
 // Contributions are fresh snapshots, including their callbacks. Key the mounted
@@ -112,11 +141,7 @@ func (s *State) sections(c *ui.Context, sections func() []Section, top bool) {
 				}
 				if h.extra {
 					plus.extra = func(muted st.Color) {
-						ui.Dynamic(func() {
-							if actions := current().HeaderActions; actions != nil {
-								actions(c, muted)
-							}
-						})
+						sectionHeaderActions(c, muted, current)
 					}
 				}
 			}
@@ -131,12 +156,16 @@ func (s *State) workspaceHeader(c *ui.Context, sections func() []Section, hint s
 	ui.Row().Key("workspace-heading").Style(st.Width(st.Fill), st.Height(32), st.PaddingStart(6), st.Align(st.Center)).Children(func() {
 		ui.Text(i18n.T(c, "sidebar_workspace")).Style(st.FontSize(15), st.TextColor(p.Foreground), st.Grow(1), st.Shrink(1), st.MinWidth(0), st.SingleLine(true), st.Ellipsis("…"))
 		// Top sections have no group header. Keep their controls next to New chat.
-		ui.Dynamic(func() {
+		forSidebarRows(func() []Section {
+			var top []Section
 			for _, sec := range sections() {
 				if sec.Top && sec.HeaderActions != nil {
-					sec.HeaderActions(c, p.MutedForeground)
+					top = append(top, sec)
 				}
 			}
+			return top
+		}, func(sec Section) string { return sec.Key }, func(current func() Section) {
+			sectionHeaderActions(c, p.MutedForeground, current)
 		})
 		newChat := kit.IconButton(c, icons.Pencil, i18n.T(c, "conversation"), 32, false).Key("new").Style(st.TextColor(p.MutedForeground)).OnClick(func() { s.NewChat(); s.changed() })
 		kit.ShortcutBadge(c, newChat, hint)

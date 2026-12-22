@@ -19,8 +19,9 @@ type SectionRow struct {
 	Description string              // accessible status of the parent row
 	Detail      string              // optional 2nd-line preview when two-line mode is active
 	Leading     func(c *ui.Context) // an icon or avatar
-	LeadingKey  string              // optional identity of all captured Leading inputs; empty redraws every snapshot
+	LeadingKey  string              // optional identity of all captured Leading inputs. Empty redraws every snapshot
 	Trailing    func(c *ui.Context) // a count or status, optional
+	TrailingKey string              // optional identity of all captured Trailing inputs. Empty redraws every snapshot
 	Selected    bool
 	Running     bool
 	Unread      bool

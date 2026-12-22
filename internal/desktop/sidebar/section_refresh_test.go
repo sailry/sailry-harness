@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
@@ -31,12 +32,16 @@ func TestNavigationRefreshRetainsSectionRows(t *testing.T) {
 				name := fmt.Sprintf("Contact %d", i)
 				rows = append(rows, SectionRow{Key: name, Title: name, Selected: i == 0,
 					LeadingKey: name, Leading: func(*ui.Context) { ui.Text("A") },
+					TrailingKey: "pinned", Trailing: func(*ui.Context) { ui.Text("P") },
 					Drag: &panes.Drag{Target: panes.Target{Kind: panes.Session, ID: name}},
 					Open: func() { opened = v }})
 			}
 			return []Section{
-				{Key: "shortcuts", Top: true, Rows: []SectionRow{{Key: "home", Title: "Home", LeadingKey: "home", Leading: func(*ui.Context) { ui.Text("H") }}}},
-				{Key: "contacts", Title: "Contacts", Rows: rows},
+				{Key: "shortcuts", Top: true,
+					HeaderActionsKey: "inbox", HeaderActions: func(*ui.Context, st.Color) { ui.Text("I") },
+					Rows: []SectionRow{{Key: "home", Title: "Home", LeadingKey: "home", Leading: func(*ui.Context) { ui.Text("H") }}}},
+				{Key: "contacts", Title: "Contacts", Rows: rows,
+					HeaderActionsKey: "sort", HeaderActions: func(*ui.Context, st.Color) { ui.Text("S") }},
 			}
 		}
 		tt := selectionTester(s)
@@ -204,4 +209,49 @@ func TestSectionRefreshPreservesExpansionPagingAndRename(t *testing.T) {
 	if renamed != version || title != "Renamed child" || !tt.HasText(title) {
 		t.Fatalf("rename committed to version %d, title %q, rows %v", renamed, title, tt.Texts())
 	}
+}
+
+func TestSectionActionAndStatusSnapshots(t *testing.T) {
+	s := New(&viewmodel.Data{}, "")
+	live := ui.NewSignal("A")
+	version, status := 0, "idle"
+	var draws [3]int
+	s.Sections = func(*ui.Context) []Section {
+		v, state := version, status
+		return []Section{
+			{Key: "top", Top: true, HeaderActionsKey: "constant", HeaderActions: func(*ui.Context, st.Color) {
+				draws[0]++
+				ui.Text("top-" + live.Get())
+			}},
+			{Key: "custom", Top: true, HeaderActions: func(*ui.Context, st.Color) { ui.Text(fmt.Sprintf("custom-%d", v)) }},
+			{Key: "contacts", Title: "Contacts", HeaderActionsKey: state, HeaderActions: func(*ui.Context, st.Color) {
+				draws[1]++
+				ui.Text("action-" + state)
+			}, Rows: []SectionRow{{Key: "person", Title: "Person", TrailingKey: state, Trailing: func(*ui.Context) {
+				draws[2]++
+				ui.Text(state + "-" + live.Get())
+			}}}},
+		}
+	}
+	tt := selectionTester(s)
+	defer tt.Close()
+	before := draws
+	version++
+	s.Refresh()
+	tt.Frame()
+	if draws != before || !tt.HasText("custom-1") {
+		t.Fatalf("snapshot rebuilt keyed controls or missed custom update: %v -> %v, %v", before, draws, tt.Texts())
+	}
+	status = "busy"
+	s.Refresh()
+	tt.Frame()
+	if draws[0] != before[0] || !tt.HasText("action-busy") || !tt.HasText("busy-A") {
+		t.Fatalf("changed status did not stay local: %v -> %v, %v", before, draws, tt.Texts())
+	}
+	live.Set("B")
+	tt.Frame()
+	if !tt.HasText("top-B") || !tt.HasText("busy-B") {
+		t.Fatalf("retained controls lost their own dependency: %v", tt.Texts())
+	}
+	uitest.CheckSignals(t, tt)
 }

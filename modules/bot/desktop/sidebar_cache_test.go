@@ -85,3 +85,48 @@ func TestSidebarRowCacheLiveChanges(t *testing.T) {
 		t.Fatal("cache outlived catalog")
 	}
 }
+
+func TestContactStatusKeys(t *testing.T) {
+	var badge SidebarBadge
+	cfg := defaultConfig()
+	WithSidebarItemDecorator(func(*ui.Context, ContactView) SidebarBadge { return badge })(&cfg)
+	p := &controller{revision: ui.NewSignal(uint64(0)), cfg: cfg, contacts: []ContactView{{Kind: "group", Key: "team", Name: "Team", Pinned: true}}}
+	var section shell.SidebarSection
+	cat := i18n.New(Locales)
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		ui.Dynamic(func() { section = p.sidebarSections(c)[0] })
+	}, 320, 520, "en")
+	defer tt.Close()
+	refresh := func() string {
+		p.publish()
+		tt.Frame()
+		return section.Rows[0].TrailingKey
+	}
+	pin, sort := section.Rows[0].TrailingKey, section.HeaderActionsKey
+	if pin == "" || sort == "" || refresh() != pin || section.HeaderActionsKey != sort {
+		t.Fatal("pin and sort controls need stable keys")
+	}
+	badge.WaitingCount = 1
+	waiting := refresh()
+	badge.WaitingCount++
+	more := refresh()
+	if waiting == "" || waiting == pin || more == waiting {
+		t.Fatal("status key missed a change in the waiting count")
+	}
+	badge.Failed = true
+	failed := refresh()
+	badge.WaitingCount++
+	if failed == "" || failed == more || refresh() != failed {
+		t.Fatal("failure status should hide the waiting count")
+	}
+	p.contacts[0].Pinned = false
+	if refresh() == failed {
+		t.Fatal("pin change ignored")
+	}
+	badge.Trailing = func(*ui.Context) { ui.Text("custom") }
+	if refresh() != "" {
+		t.Fatal("custom decoration must refresh with the provider")
+	}
+	uitest.CheckSignals(t, tt)
+}

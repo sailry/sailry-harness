@@ -239,6 +239,10 @@ func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
 		rows[i].LeadingKey = fmt.Sprintf("%q:%q:%q:%q:%d", avatar.ID, avatar.Kind, avatar.Icon, avatar.MemberAvatars, motion)
 		rows[i].Leading = func(c *ui.Context) { renderContactAvatar(c, avatar, 24, motion) }
 		rows[i].Trailing = trailing
+		// A decorator can capture data beyond the built-in indicator.
+		if trailing != nil && badge.Trailing == nil {
+			rows[i].TrailingKey = fmt.Sprintf("%t:%d:%s", pinned, tone, description)
+		}
 		rows[i].Description = description
 		rows[i].Unread = ct.Unread || badge.WaitingCount > 0
 	}
@@ -249,6 +253,8 @@ func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
 		AddLabel:   i18n.T(c, "bot_contact_add"),
 		AddInPlace: true,
 		AddMenu:    addMenu,
+		// The menu reads the controller's current sort order when it opens.
+		HeaderActionsKey: fmt.Sprintf("%p", p),
 		HeaderActions: func(c *ui.Context, muted style.Color) {
 			label := i18n.T(c, "sidebar_sort")
 			kit.MenuButton(c, "bot-sidebar-sort", func(b ui.Element) {

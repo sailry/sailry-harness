@@ -109,29 +109,17 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 	var leading, trailing func()
 	if row.Leading != nil {
 		leading = func() {
-			// Only deduplicate provider snapshots. Reads inside draw (theme,
-			// animation, etc.) remain dependencies of the dynamic slot.
-			type icon struct {
-				key  string
-				draw func(*ui.Context)
-			}
-			slot := ui.NewMemoFunc(func() icon {
+			drawSectionSlot(c, func() sectionSlot {
 				r := current()
-				return icon{r.LeadingKey, r.Leading}
-			}, func(a, b icon) bool { return a.key != "" && a.key == b.key })
-			ui.Dynamic(func() {
-				if draw := slot.Get().draw; draw != nil {
-					draw(c)
-				}
+				return sectionSlot{r.LeadingKey, r.Leading}
 			})
 		}
 	}
 	if row.Trailing != nil {
 		trailing = func() {
-			ui.Dynamic(func() {
-				if draw := current().Trailing; draw != nil {
-					draw(c)
-				}
+			drawSectionSlot(c, func() sectionSlot {
+				r := current()
+				return sectionSlot{r.TrailingKey, r.Trailing}
 			})
 		}
 	}
