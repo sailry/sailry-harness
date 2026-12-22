@@ -1303,11 +1303,15 @@ func (s *State) replyAvatar(c *ui.Context, name, role string, size float32) {
 			kit.BeamAvatar(c, name, size)
 		}
 	}
-	if s.cache == nil || (s.cache.binding == nil && s.cache.published == nil) || s.cache.mount.slot == s.cache.mount.id {
+	if s.cache == nil || s.cache.mount == nil || s.cache.mount.slot == s.cache.mount.id {
 		draw()
 		return
 	}
 	m := s.cache.mount
+	if _, local := m.actions.(dockedDetails); !local && s.cache.binding == nil && s.cache.published == nil {
+		draw()
+		return
+	}
 	motion := kit.BotMotionOf(c)
 	// The catalog can change while this panel keeps the same speaker and reply.
 	catalog := ui.NewMemo(func() uint64 {

@@ -45,6 +45,8 @@ func TestDockedBotPreviewHandoff(t *testing.T) {
 			s.SpeakerRoleAvatar = func(_ *ui.Context, _, role string, _ float32) bool {
 				if a.generation == 0 {
 					ui.Text("Preview " + role)
+				} else if a.catalog == 4 {
+					ui.Text("Changed " + role)
 				} else {
 					ui.Text("Live " + role)
 				}
@@ -98,6 +100,13 @@ func TestDockedBotPreviewHandoff(t *testing.T) {
 			if kind == "named" && (!tt.HasText("Live qa") || tt.HasText("Preview qa")) {
 				t.Fatalf("stale speaker: %q", tt.Texts())
 			}
+			if kind == "named" {
+				a.catalog++
+				checkRowRefresh(t, tt, false, update)
+				if !tt.HasText("Changed qa") || tt.HasText("Live qa") {
+					t.Fatal("speaker avatar did not follow the catalog")
+				}
+			}
 			if kind == "default" {
 				if !tt.HasText("Live report.html") || !tt.HasText("Default avatar") {
 					t.Fatalf("missing new resolver or avatar: %q", tt.Texts())
@@ -136,6 +145,8 @@ func TestDockedBotHistoryNotification(t *testing.T) {
 	for range 6 {
 		checkRowRefresh(t, tt, false, notify)
 	}
+	a.catalog++
+	checkRowRefresh(t, tt, false, notify)
 	turns[0].Reply.Blocks[0].Text = "Updated review"
 	checkRowRefresh(t, tt, true, notify)
 	if !tt.HasText("Updated review") {

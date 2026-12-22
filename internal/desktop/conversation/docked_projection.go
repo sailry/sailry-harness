@@ -67,6 +67,11 @@ func (m *sessionMount) dockedPublication(allowPreview bool) dockedProjection {
 	if p.resource == 0 {
 		return p
 	}
+	// Window hosts publish link and file changes through the resource
+	// revision. Their speaker catalog belongs to the avatar binding alone.
+	if _, local := feed.(dockedDetails); local {
+		p.catalog = 0
+	}
 	p.identity.readonly = s.ReadOnly
 	if s.speakerMode() == SpeakersAlways {
 		p.identity.fallback, p.identity.avatar = s.DefaultSpeaker, s.DefaultSpeakerAvatar != nil
