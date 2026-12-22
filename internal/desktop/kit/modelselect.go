@@ -96,7 +96,7 @@ func ModelSelectBound(c *ui.Context, read func() ModelSelectProps) ui.Element {
 					ui.Icon(icons.TriangleAlert).Style(s.FontSize(14), s.Shrink(0), s.TextColor(p.Warning))
 					text(name).Style(s.TextColor(p.MutedForeground))
 				default:
-					modelMark(c, chosen, 16, p.Foreground)
+					modelMark(p, chosen, 16, p.Foreground)
 					text(name)
 					if effort != "" {
 						ui.Text(effort).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(0), s.TextColor(p.MutedForeground))
@@ -253,7 +253,7 @@ func modelSelectCatalog(read func() ModelSelectProps) *ui.Memo[*modelCatalog] {
 }
 
 // modelMark draws a model's family brand mark (or provider mark/initial fallback).
-func modelMark(c *ui.Context, m ModelOption, size float32, color s.Color) {
+func modelMark(p *theme.Palette, m ModelOption, size float32, color s.Color) {
 	if mark := modelBrandSVG(m); mark != nil {
 		ui.Icon(mark).Style(s.FontSize(size), s.Shrink(0), s.TextColor(color))
 		return
@@ -265,7 +265,7 @@ func modelMark(c *ui.Context, m ModelOption, size float32, color s.Color) {
 	if len(initial) == 0 {
 		return
 	}
-	ui.Row().Style(s.Size(size), s.Shrink(0), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.Background(theme.Of(c).Secondary)).Children(func() {
+	ui.Row().Style(s.Size(size), s.Shrink(0), s.Radius(4), s.Align(s.Center), s.Justify(s.Center), s.Background(p.Secondary)).Children(func() {
 		ui.Text(string(unicode.ToUpper(initial[0]))).Style(s.FontSize(size*0.62), s.SingleLine(true), s.TextColor(color))
 	})
 }
@@ -283,14 +283,11 @@ func modelSelectedBg(p *theme.Palette) s.Color {
 }
 
 func modelBadge(c *ui.Context, m ModelOption) {
-	if m.Badge == "" {
-		return
-	}
 	var label ui.Element
 	if m.ManagedSource != "" {
 		label = Badge(c, m.Badge, Neutral)
 	} else {
-		label = ui.Text(m.Badge).Style(s.FontSize(BadgeFont), s.TextColor(theme.Of(c).MutedForeground), s.SingleLine(true))
+		label = ui.Text(m.Badge).Style(s.FontSize(BadgeFont), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }), s.SingleLine(true))
 	}
 	label.Style(s.Ellipsis("…"), s.MaxWidth(112), s.Shrink(0))
 	tip := m.BadgeTooltip
@@ -302,8 +299,7 @@ func modelBadge(c *ui.Context, m ModelOption) {
 	Tooltip(c, label, tip)
 }
 
-func modelRow(c *ui.Context, key any, label string, selected func() bool, content func()) ui.Element {
-	p := theme.Of(c)
+func modelRow(p *theme.Palette, key any, label string, selected func() bool, content func()) ui.Element {
 	b := ui.ButtonBase().Key(key).Label(label).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.PopoverForeground))
 	modelOptionLook(b, p, selected)
 	return b.Children(func() {
@@ -384,7 +380,7 @@ func (o ModelPickerPanelProps) speedToggle(c *ui.Context, m ModelOption, change 
 // ModelColumnHeading heads a column of model choices.
 func ModelColumnHeading(c *ui.Context, text string) ui.Element {
 	return ui.Row().Key("heading").Style(s.Width(s.Fill), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Align(s.Center)).Children(func() {
-		ui.Text(text).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.SingleLine(true), s.Shrink(1), s.MinWidth(0), s.TextColor(theme.Of(c).MutedForeground))
+		ui.Text(text).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.SingleLine(true), s.Shrink(1), s.MinWidth(0), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
 	})
 }
 
@@ -463,7 +459,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 	}
 
 	brand := ui.NewSignal(st.Brand)
-	expanded := ui.NewSignalFunc(st.Expanded, nil)
+
 	maxList := o.MaxListHeight
 	if maxList <= 0 {
 		maxList = modelListHeight
@@ -489,7 +485,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 			}
 		}
 		var submit func()
-		var first ui.Element
+		var first func() ui.Element
 		if searched {
 			ui.Row().Key("search-row").Style(s.Width(s.Fill), s.MinWidth(0), s.Shrink(0), s.Gap(6), s.Align(s.Center)).Children(func() {
 				if o.OnBack != nil {
@@ -503,9 +499,9 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 				})
 				input.Key("query").Label(label).Style(s.Radius(999), s.Grow(1), s.MinWidth(0)).AutoFocus()
 				input.OnTextKey(func(k ui.TextKey) bool {
-					if k.Key == ui.KeyDown && k.Mods == 0 && first.Valid() {
+					if k.Key == ui.KeyDown && k.Mods == 0 && first != nil && first().Valid() {
 						// This is keyboard navigation even if the search field was clicked.
-						first.Focus(ui.FocusOptions{FocusVisible: true})
+						first().Focus(ui.FocusOptions{FocusVisible: true})
 						return true
 					}
 					return false
@@ -546,245 +542,168 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 			ui.Divider().Key("header-sep").Style(s.Shrink(0), s.Background(p.Border))
 		}
 
-		// Keep the editor mounted while the query changes. Cursor moves only
-		// update the effort control, not filtering, sorting or the list itself.
-		ui.Dynamic(func() {
+		// The list, input and footer have separate lifetimes. Reconcile by
+		// canonical group so a filter or disclosure preserves the other rows.
+		results := ui.NewMemoFunc(func() modelResults {
 			st.Query = search.Get()
-			brand.Get()
-			expanded.Get()
-			first = ui.Element{}
-			query := strings.ToLower(strings.TrimSpace(st.Query))
-			var shown []ModelOption
-			var firstRoleID, firstTeamID string
-			switch st.Brand {
-			case ModelRailRoles:
-				for _, role := range o.Roles {
-					if query != "" && !strings.Contains(strings.ToLower(role.Name+" "+role.Summary), query) {
-						continue
-					}
-					firstRoleID = role.ID
-					break
-				}
-			case ModelRailTeams:
-				for _, team := range o.Teams {
-					if query != "" && !strings.Contains(strings.ToLower(team.Name+" "+team.Summary), query) {
-						continue
-					}
-					firstTeamID = team.ID
-					break
-				}
-			default:
-				for _, m := range eligible {
-					if st.Brand != "" && m.Brand != st.Brand {
-						continue
-					}
-					if query != "" {
-						haystack := strings.ToLower(optionDisplayName(m) + " " + optionShortID(m) + " " + m.Name + " " + m.Provider + " " + m.ProviderTag)
-						if !strings.Contains(haystack, query) {
-							continue
-						}
-					}
-					shown = append(shown, m)
-				}
+			return pickerResults(o, eligible, brands, brand.Get(), strings.ToLower(strings.TrimSpace(st.Query)))
+		}, func(a, b modelResults) bool { return reflect.DeepEqual(a, b) })
+		rows := map[string]ui.Element{}
+		first = func() ui.Element {
+			if items := results.Peek().items; len(items) > 0 {
+				return rows[items[0].key]
 			}
-			groups := groupModelsByCanonical(shown)
-			brandLabels := map[string]string{}
-			brandRank := map[string]int{}
-			for i, bt := range brands {
-				brandLabels[bt.ID] = bt.Label
-				brandRank[bt.ID] = i
+			return ui.Element{}
+		}
+		submit = func() {
+			if o.Selection != nil && !o.Selection.Active() {
+				return
 			}
-			groupedByBrand := st.Brand == "" && len(brands) > 1
-			slices.SortStableFunc(groups, func(a, b canonicalModelGroup) int {
-				if groupedByBrand {
-					ra, oka := brandRank[a.Brand]
-					if !oka {
-						ra = len(brands)
-					}
-					rb, okb := brandRank[b.Brand]
-					if !okb {
-						rb = len(brands)
-					}
-					if ra != rb {
-						return ra - rb
-					}
-				}
-				if a.Priority != b.Priority {
-					return b.Priority - a.Priority
-				}
-				// Newer release dates first; undated models follow dated ones.
-				if a.ReleaseDate != b.ReleaseDate {
-					if a.ReleaseDate == "" {
-						return 1
-					}
-					if b.ReleaseDate == "" {
-						return -1
-					}
-					if a.ReleaseDate > b.ReleaseDate {
-						return -1
-					}
-					return 1
-				}
-				return strings.Compare(strings.ToLower(a.Name), strings.ToLower(b.Name))
-			})
-
-			submit = func() {
+			for _, item := range results.Peek().items {
 				switch {
-				case st.Brand == ModelRailRoles && firstRoleID != "":
-					if o.OnSelectRole != nil && (o.Selection == nil || o.Selection.Active()) {
-						o.OnSelectRole(firstRoleID)
-					}
-				case st.Brand == ModelRailTeams && firstTeamID != "":
-					if o.OnSelectTeam != nil && (o.Selection == nil || o.Selection.Active()) {
-						o.OnSelectTeam(firstTeamID)
-					}
-				case len(groups) > 0 && len(groups[0].Entries) > 0:
-					choose(groups[0].Entries[0])
+				case item.role != nil && o.OnSelectRole != nil:
+					o.OnSelectRole(item.role.ID)
+				case item.team != nil && o.OnSelectTeam != nil:
+					o.OnSelectTeam(item.team.ID)
+				case len(item.group.Entries) > 0:
+					choose(item.group.Entries[0])
+				default:
+					continue
+				}
+				return
+			}
+		}
+		bind := func(key string, row ui.Element) {
+			rows[key] = row
+			ui.OnCleanup(func() {
+				if rows[key] == row {
+					delete(rows, key)
+				}
+			})
+		}
+		bindModel := func(id string, row ui.Element) {
+			if id == "" {
+				bind("none", row)
+			} else {
+				bind("model-"+id, row)
+			}
+			row.OnFocus(func(focused bool) {
+				if focused && row.FocusVisible() {
+					move(id)
+				}
+			})
+		}
+		// Only show the trailing provider pill on single-channel rows when
+		// models come from more than one distinct provider (avoids repeating
+		// the exact same provider name on every row in single-provider setups).
+		seenProviders := map[string]struct{}{}
+		for _, m := range o.Models {
+			if prov := strings.TrimSpace(m.Provider); prov != "" {
+				seenProviders[prov] = struct{}{}
+				if len(seenProviders) > 1 {
+					break
 				}
 			}
-			rows := map[string]ui.Element{}
-			list := ui.ScrollView().Key("models").Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Shrink(1), s.MaxHeight(maxList), s.Gap(2)).Role(ui.RoleListBox).Label(o.Label).FocusGroup(ui.Vertical)
-			list.Children(func() {
-				if st.Brand == ModelRailRoles {
-					matched := 0
-					for _, role := range o.Roles {
-						if query != "" && !strings.Contains(strings.ToLower(role.Name+" "+role.Summary), query) {
-							continue
-						}
-						matched++
-						r := role
-						selected := func() bool { return r.ID == value.Get().Role }
-						row := ui.ButtonBase().Key("role-"+r.ID).Label(r.Name).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.Foreground))
-						modelRecipientLook(row, p, selected)
-						row.Children(func() {
-							RoleAvatar(c, r.ID, r.Avatar, 18)
-							ui.Text(r.Name).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-							if r.Summary != "" {
-								mName, mEffort := splitSummaryInline(r.Summary)
-								ui.Row().Key("sum").Style(s.Align(s.Center), s.Gap(4), s.MaxWidth(140), s.Shrink(0)).Children(func() {
-									ui.Text(mName).Key("n").Style(s.FontSize(CaptionFont), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0), s.TextColor(p.PopoverForeground.Alpha(0.85)))
-									if mEffort != "" {
-										ui.Text(mEffort).Key("e").Style(s.FontSize(CaptionFont), s.SingleLine(true), s.Shrink(0), s.TextColor(p.MutedForeground))
-									}
-								})
-							}
-						}).OnClick(func() {
-							if o.OnSelectRole != nil && (o.Selection == nil || o.Selection.Active()) {
-								o.OnSelectRole(r.ID)
-							}
-						})
-						if first == (ui.Element{}) {
-							first = row
-						}
-					}
-					if matched == 0 {
-						ui.Text(i18n.T(c, "composer_model_empty")).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.Padding(6, 8), s.TextColor(p.MutedForeground))
-					}
-					return
-				}
-				if st.Brand == ModelRailTeams {
-					matched := 0
-					for _, team := range o.Teams {
-						if query != "" && !strings.Contains(strings.ToLower(team.Name+" "+team.Summary), query) {
-							continue
-						}
-						matched++
-						tm := team
-						selected := func() bool { return tm.ID == value.Get().Team }
-						row := ui.ButtonBase().Key("team-"+tm.ID).Label(tm.Name).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.Foreground))
-						modelRecipientLook(row, p, selected)
-						row.Children(func() {
-							SquadAvatar(c, tm.ID, tm.Members, 18)
-							ui.Text(tm.Name).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-							if tm.Summary != "" {
-								ui.Text(tm.Summary).Style(s.FontSize(CaptionFont), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(110), s.Shrink(0), s.TextColor(p.MutedForeground))
-							}
-						}).OnClick(func() {
-							if o.OnSelectTeam != nil && (o.Selection == nil || o.Selection.Active()) {
-								o.OnSelectTeam(tm.ID)
-							}
-						})
-						if first == (ui.Element{}) {
-							first = row
-						}
-					}
-					if matched == 0 {
-						ui.Text(i18n.T(c, "composer_model_empty")).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.Padding(6, 8), s.TextColor(p.MutedForeground))
-					}
-					return
-				}
+		}
+		showProviderPill := len(seenProviders) > 1
 
-				if o.None != "" && query == "" {
-					first = modelRow(c, "none", o.None, func() bool { v := value.Get(); return v.Model == "" && v.Role == "" && v.Team == "" }, nil).OnClick(func() {
+		list := ui.ScrollView().Key("models").Style(s.Width(s.Fill), s.MinWidth(0), s.MinHeight(0), s.Shrink(1), s.MaxHeight(maxList), s.Gap(2)).Role(ui.RoleListBox).Label(o.Label).FocusGroup(ui.Vertical)
+		list.Children(func() {
+			ui.Show(func() bool { return len(results.Get().items) == 0 }, func() {
+				ui.Text(func() string { return i18n.T(c, "composer_model_empty") }).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.Padding(6, 8), s.TextColor(p.MutedForeground))
+			})
+			ui.For(func() []pickerItem { return results.Get().items }, func(item pickerItem) string { return item.key }, func(item pickerItem) {
+				if r := item.role; r != nil {
+					selected := func() bool { return r.ID == value.Get().Role }
+					row := ui.ButtonBase().Key("role-"+r.ID).Label(r.Name).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.Foreground))
+					modelRecipientLook(row, p, selected)
+					row.Children(func() {
+						ui.Dynamic(func() { RoleAvatar(c, r.ID, r.Avatar, 18) })
+						ui.Text(r.Name).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+						if r.Summary != "" {
+							mName, mEffort := splitSummaryInline(r.Summary)
+							ui.Row().Key("sum").Style(s.Align(s.Center), s.Gap(4), s.MaxWidth(140), s.Shrink(0)).Children(func() {
+								ui.Text(mName).Key("n").Style(s.FontSize(CaptionFont), s.SingleLine(true), s.Ellipsis("…"), s.Shrink(1), s.MinWidth(0), s.TextColor(p.PopoverForeground.Alpha(0.85)))
+								if mEffort != "" {
+									ui.Text(mEffort).Key("e").Style(s.FontSize(CaptionFont), s.SingleLine(true), s.Shrink(0), s.TextColor(p.MutedForeground))
+								}
+							})
+						}
+					}).OnClick(func() {
+						if o.OnSelectRole != nil && (o.Selection == nil || o.Selection.Active()) {
+							o.OnSelectRole(r.ID)
+						}
+					})
+
+					bind(item.key, row)
+					return
+				}
+				if tm := item.team; tm != nil {
+					selected := func() bool { return tm.ID == value.Get().Team }
+					row := ui.ButtonBase().Key("team-"+tm.ID).Label(tm.Name).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.Foreground))
+					modelRecipientLook(row, p, selected)
+					row.Children(func() {
+						ui.Dynamic(func() { SquadAvatar(c, tm.ID, tm.Members, 18) })
+						ui.Text(tm.Name).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+						if tm.Summary != "" {
+							ui.Text(tm.Summary).Style(s.FontSize(CaptionFont), s.SingleLine(true), s.Ellipsis("…"), s.MaxWidth(110), s.Shrink(0), s.TextColor(p.MutedForeground))
+						}
+					}).OnClick(func() {
+						if o.OnSelectTeam != nil && (o.Selection == nil || o.Selection.Active()) {
+							o.OnSelectTeam(tm.ID)
+						}
+					})
+
+					bind(item.key, row)
+					return
+				}
+				if item.key == "none" {
+					row := modelRow(p, "none", o.None, func() bool { v := value.Get(); return v.Model == "" && v.Role == "" && v.Team == "" }, nil).OnClick(func() {
 						move("")
 						change("", "", true)
 					})
-					rows[""] = first
-				}
-				if len(groups) == 0 && first == (ui.Element{}) {
-					ui.Text(i18n.T(c, "composer_model_empty")).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.Padding(6, 8), s.TextColor(p.MutedForeground))
+
+					bindModel("", row)
 					return
 				}
-
-				// Only show the trailing provider pill on single-channel rows when
-				// models come from more than one distinct provider (avoids repeating
-				// the exact same provider name on every row in single-provider setups).
-				seenProviders := map[string]struct{}{}
-				for _, m := range o.Models {
-					if prov := strings.TrimSpace(m.Provider); prov != "" {
-						seenProviders[prov] = struct{}{}
-						if len(seenProviders) > 1 {
-							break
-						}
-					}
+				group := item.group
+				if item.inset > 0 {
+					ui.Row().Key("sec-"+group.Brand).Style(s.Width(s.Fill), s.Padding(item.inset, 8, 2, 8), s.Align(s.Center)).Children(func() {
+						ui.Text(func() string {
+							if item.heading == "" {
+								return i18n.T(c, "provider_other")
+							}
+							return item.heading
+						}).Style(s.FontSize(RowFont), s.SingleLine(true), s.TextColor(p.MutedForeground))
+					})
 				}
-				showProviderPill := len(seenProviders) > 1
+				if len(group.Entries) == 1 {
+					m := group.Entries[0]
+					selected := func() bool { return selectedModel.Is(m.ID) }
+					row := ui.ButtonBase().Key("model-"+m.ID).Label(group.Name).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.PopoverForeground))
+					modelOptionLook(row, p, selected)
+					row.Children(func() {
+						modelMark(p, m, 15, p.MutedForeground)
+						ui.Text(group.Name).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
+						if m.Locked {
+							ui.Icon(icons.Shield).Style(s.FontSize(12), s.Shrink(0), s.TextColor(p.MutedForeground))
+						}
+						if showProviderPill && m.Provider != "" {
+							Badge(c, m.Provider, Neutral).Style(s.Ellipsis("…"), s.MaxWidth(128), s.Shrink(0))
+						}
+						speedToggle(m)
+						if m.Badge != "" {
+							ui.Dynamic(func() { modelBadge(c, m) })
+						}
+					}).OnClick(func() { choose(m) })
 
-				lastSection := "\x00"
-				sectionIdx := 0
-				for _, g := range groups {
-					group := g
-					if groupedByBrand && group.Brand != lastSection {
-						lastSection = group.Brand
-						secLabel := brandLabels[group.Brand]
-						if secLabel == "" {
-							secLabel = i18n.T(c, "provider_other")
-						}
-						topPad := float32(4)
-						if sectionIdx > 0 || first != (ui.Element{}) {
-							topPad = 8
-						}
-						sectionIdx++
-						ui.Row().Key("sec-"+group.Brand).Style(s.Width(s.Fill), s.Padding(topPad, 8, 2, 8), s.Align(s.Center)).Children(func() {
-							ui.Text(secLabel).Style(s.FontSize(RowFont), s.SingleLine(true), s.TextColor(p.MutedForeground))
-						})
-					}
-					if len(group.Entries) == 1 {
-						m := group.Entries[0]
-						selected := func() bool { return selectedModel.Is(m.ID) }
-						row := ui.ButtonBase().Key("model-"+m.ID).Label(group.Name).Role(ui.RoleOption).AccessSelected(selected).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.PopoverForeground))
-						modelOptionLook(row, p, selected)
-						row.Children(func() {
-							modelMark(c, m, 15, p.MutedForeground)
-							ui.Text(group.Name).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
-							if m.Locked {
-								ui.Icon(icons.Shield).Style(s.FontSize(12), s.Shrink(0), s.TextColor(p.MutedForeground))
-							}
-							if showProviderPill && m.Provider != "" {
-								Badge(c, m.Provider, Neutral).Style(s.Ellipsis("…"), s.MaxWidth(128), s.Shrink(0))
-							}
-							speedToggle(m)
-							modelBadge(c, m)
-						}).OnClick(func() { choose(m) })
-						rows[m.ID] = row
-						if first == (ui.Element{}) {
-							first = row
-						}
-						continue
-					}
-
-					// Multi-channel model: collapsible header row + indented channel rows.
-					open := query != "" || st.Expanded[group.Key]
+					bindModel(m.ID, row)
+					return
+				}
+				// Each disclosure owns just its channel rows.
+				expanded := ui.NewSignal(item.filtered || st.Expanded[group.Key])
+				ui.Dynamic(func() {
+					open := expanded.Get()
 					activeEntry := ui.NewMemo(func() int {
 						for i, m := range group.Entries {
 							if selectedModel.Is(m.ID) {
@@ -796,7 +715,7 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 					hdr := ui.ButtonBase().Key("group-"+group.Key).Role(ui.RoleDisclosure).Label(group.Name).Expanded(open).Style(s.Width(s.Fill), s.MinWidth(0), s.Height(modelRowHeight), s.Shrink(0), s.PaddingX(8), s.Gap(8), s.Radius(p.RadiusLg), s.Justify(s.Start), s.Align(s.Center), s.Cursor(s.CursorPointer), s.TextColor(p.PopoverForeground))
 					hdr.Style(s.Hover(s.Background(p.Hover)), s.When(func() bool { return !open && activeEntry.Get() >= 0 }, s.Background(modelSelectedBg(p)), s.Hover(s.Background(modelSelectedBg(p)))))
 					hdr.Children(func() {
-						modelMark(c, group.Entries[0], 15, p.MutedForeground)
+						modelMark(p, group.Entries[0], 15, p.MutedForeground)
 						ui.Text(group.Name).Style(s.FontSize(RowFont), s.LineHeight(20.0/14), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0))
 						if !open {
 							ui.Dynamic(func() {
@@ -811,20 +730,19 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 						}
 						ui.Icon(chevron).Style(s.FontSize(12), s.Shrink(0), s.TextColor(p.MutedForeground))
 					})
-					if query == "" {
+					if !item.filtered {
 						hdr.OnClick(func() {
 							st.Expanded[group.Key] = !open
-							expanded.Notify()
+							expanded.Set(!open)
 							if !open {
 								move(group.Entries[max(activeEntry.Peek(), 0)].ID)
 							}
 						})
 					}
-					if first == (ui.Element{}) {
-						first = hdr
-					}
+
+					bind(item.key, hdr)
 					if !open {
-						continue
+						return
 					}
 					for _, entry := range group.Entries {
 						m := entry
@@ -848,96 +766,97 @@ func ModelPickerPanel(c *ui.Context, st *ModelPickerState, o ModelPickerPanelPro
 								ui.Text(m.ProviderTag).Style(s.FontSize(BadgeFont), s.SingleLine(true), s.Shrink(0), s.Padding(0, 6), s.Radius(999), s.Background(p.Foreground.Alpha(0.06)), s.TextColor(p.MutedForeground))
 							}
 							speedToggle(m)
-							modelBadge(c, m)
+							if m.Badge != "" {
+								ui.Dynamic(func() { modelBadge(c, m) })
+							}
 						}).OnClick(func() { choose(m) })
-						rows[m.ID] = sub
-					}
-				}
-			})
 
-			// Focus/scroll management on initial open.
-			if row, ok := rows[initial.Model]; st.Enter && ok {
+						bindModel(m.ID, sub)
+					}
+				})
+			})
+		})
+		if st.Enter {
+			key := "model-" + initial.Model
+			if initial.Model == "" {
+				key = "none"
+			}
+			if row, ok := rows[key]; ok {
 				row.ScrollIntoView(ui.ScrollIntoViewOptions{})
 				if !searched {
 					row.AutoFocus()
 				}
-			} else if st.Enter && !searched && first != (ui.Element{}) {
-				first.AutoFocus()
+			} else if !searched && first().Valid() {
+				first().AutoFocus()
 			}
 			st.Enter = false
-			for id, row := range rows {
-				row.OnFocus(func(focused bool) {
-					if focused && row.FocusVisible() {
-						move(id)
-					}
-				})
+		}
+		ui.Dynamic(func() {
+			cursor.Get()
+			currentValue := value.Get()
+			// Bottom fixed reasoning effort segmented bar (hidden on Bots/Teams or non-reasoning models).
+			renderFooter := func() {
+				if o.Hooks != nil && o.Hooks.FooterSlot != nil {
+					ui.Divider().Key("hooks-footer-sep").Style(s.Shrink(0), s.Background(p.Border))
+					slot := slotCtx
+					slot.SelectedModel = model.Get()
+					o.Hooks.FooterSlot(c, slot)
+				}
 			}
-			ui.Dynamic(func() {
-				cursor.Get()
-				currentValue := value.Get()
-				// Bottom fixed reasoning effort segmented bar (hidden on Bots/Teams or non-reasoning models).
-				renderFooter := func() {
-					if o.Hooks != nil && o.Hooks.FooterSlot != nil {
-						ui.Divider().Key("hooks-footer-sep").Style(s.Shrink(0), s.Background(p.Border))
-						slot := slotCtx
-						slot.SelectedModel = model.Get()
-						o.Hooks.FooterSlot(c, slot)
-					}
+			shown := results.Get().shown
+			if brand.Get() == ModelRailRoles || brand.Get() == ModelRailTeams {
+				renderFooter()
+				return
+			}
+			var effModel ModelOption
+			var hasEffModel bool
+			if st.Cursor != "" {
+				if m, ok := findModelOption(shown, st.Cursor); ok {
+					effModel, hasEffModel = m, true
 				}
-				if st.Brand == ModelRailRoles || st.Brand == ModelRailTeams {
-					renderFooter()
-					return
+			}
+			if !hasEffModel && currentValue.Model != "" {
+				if m, ok := findModelOption(shown, currentValue.Model); ok {
+					effModel, hasEffModel = m, true
 				}
-				var effModel ModelOption
-				var hasEffModel bool
-				if st.Cursor != "" {
-					if m, ok := findModelOption(shown, st.Cursor); ok {
-						effModel, hasEffModel = m, true
-					}
+			}
+			if st.Cursor == "" && rows["none"] != (ui.Element{}) && rows["none"].Focused() {
+				hasEffModel = false
+			}
+			if !hasEffModel || effModel.Locked || len(effModel.Efforts) == 0 {
+				renderFooter()
+				return
+			}
+			current := o.withValue(currentValue).carried(effModel)
+			levels := effModel.Efforts
+			if o.AutoEffort != "" {
+				levels = append([]string{""}, levels...)
+			}
+			labels := make([]string, len(levels))
+			selectedIdx := 0
+			for i, lv := range levels {
+				if lv == "" {
+					labels[i] = o.AutoEffort
+				} else {
+					labels[i] = lv
 				}
-				if !hasEffModel && currentValue.Model != "" {
-					if m, ok := findModelOption(shown, currentValue.Model); ok {
-						effModel, hasEffModel = m, true
-					}
+				if lv == current {
+					selectedIdx = i
 				}
-				if st.Cursor == "" && rows[""] != (ui.Element{}) && rows[""].Focused() {
-					hasEffModel = false
-				}
-				if !hasEffModel || effModel.Locked || len(effModel.Efforts) == 0 {
-					renderFooter()
-					return
-				}
-				current := o.withValue(currentValue).carried(effModel)
-				levels := effModel.Efforts
-				if o.AutoEffort != "" {
-					levels = append([]string{""}, levels...)
-				}
-				labels := make([]string, len(levels))
-				selectedIdx := 0
-				for i, lv := range levels {
-					if lv == "" {
-						labels[i] = o.AutoEffort
-					} else {
-						labels[i] = lv
-					}
-					if lv == current {
-						selectedIdx = i
-					}
-				}
-				ui.Divider().Key("effort-sep").Style(s.Shrink(0), s.Background(p.Border))
-				ui.Row().Key("effort-bar").Style(s.Width(s.Fill), s.MinWidth(0), s.Shrink(0), s.Padding(4, 2, 0, 2), s.Gap(8), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
-					ui.Text(i18n.T(c, "model_effort")).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(0), s.TextColor(p.MutedForeground))
-					selected := ui.NewSignal(selectedIdx)
-					ui.Row().Key("efforts-scroll").Style(s.Overflow(s.ScrollX), s.MinWidth(0), s.Shrink(1)).Scrollbars(false).Children(func() {
-						Segmented(c, "efforts", selected, labels, SegmentedProps{}).Label(i18n.T(c, "composer_effort")).Style(s.Shrink(0)).OnChange(func() {
-							if idx := selected.Peek(); idx != selectedIdx && idx >= 0 && idx < len(levels) {
-								change(effModel.ID, levels[idx], true)
-							}
-						})
+			}
+			ui.Divider().Key("effort-sep").Style(s.Shrink(0), s.Background(p.Border))
+			ui.Row().Key("effort-bar").Style(s.Width(s.Fill), s.MinWidth(0), s.Shrink(0), s.Padding(4, 2, 0, 2), s.Gap(8), s.Align(s.Center), s.Justify(s.SpaceBetween)).Children(func() {
+				ui.Text(i18n.T(c, "model_effort")).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(0), s.TextColor(p.MutedForeground))
+				selected := ui.NewSignal(selectedIdx)
+				ui.Row().Key("efforts-scroll").Style(s.Overflow(s.ScrollX), s.MinWidth(0), s.Shrink(1)).Scrollbars(false).Children(func() {
+					Segmented(c, "efforts", selected, labels, SegmentedProps{}).Label(i18n.T(c, "composer_effort")).Style(s.Shrink(0)).OnChange(func() {
+						if idx := selected.Peek(); idx != selectedIdx && idx >= 0 && idx < len(levels) {
+							change(effModel.ID, levels[idx], true)
+						}
 					})
 				})
-				renderFooter()
 			})
+			renderFooter()
 		})
 	})
 }

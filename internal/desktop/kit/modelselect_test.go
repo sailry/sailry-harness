@@ -869,3 +869,46 @@ func TestModelSelectRetainsCatalogOnChoiceAndNotifications(t *testing.T) {
 		t.Error("lost catalog update")
 	}
 }
+
+func TestPickerSearchAndExpansionRetainOtherRows(t *testing.T) {
+	p := ModelSelectProps{Label: "Choose", Model: "00"}
+	for i := range 60 {
+		id := fmt.Sprintf("%02d", i)
+		p.Models = append(p.Models, ModelOption{ID: id, Name: "Example " + id, Provider: "Gateway"})
+	}
+	p.Models = append(p.Models, ModelOption{ID: "other/01", Name: "Example 01", Provider: "Second"})
+	tt, _ := modelSelectTester(t, &p, theme.Dark, 1, nil)
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	if err := tt.Click("Choose"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	tt.Advance(time.Second)
+	before := len(tt.Remakes())
+	for range 3 {
+		h, ok := tt.AccessByRole(ui.RoleDisclosure, "Example 01")
+		if !ok {
+			t.Fatal("no channels to expand")
+		}
+		tt.ClickAt(h.Bounds.Center())
+		tt.Frame()
+	}
+	search, ok := tt.AccessByRole(ui.RoleTextField, i18n.In("en", "search"))
+	if !ok {
+		t.Fatal("missing model search")
+	}
+	tt.ClickAt(search.Bounds.Center())
+	for _, s := range []string{"e", "x", "a", "m", "ple", " 0"} {
+		tt.Type(s)
+		tt.Frame()
+	}
+	if tt.HasExactText("Example 21") || !tt.HasExactText("Example 03") {
+		t.Fatal("model filter did not narrow results")
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && r.Made >= len(p.Models) {
+			t.Errorf("%s replaced %d nodes", r.At, r.Made)
+		}
+	}
+}
