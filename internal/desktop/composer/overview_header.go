@@ -29,6 +29,16 @@ func OverviewExtraSection(c *ui.Context, group kit.SidebarGroup, rows func()) {
 }
 
 func overviewSection(c *ui.Context, group kit.SidebarGroup, extra bool, badge func(ui.Element), rows func()) {
+	if group.Open == nil {
+		group.Open = ui.NewSignal(true)
+	}
+	if state := overviewScopes[c]; state != nil {
+		state.registerGroup(group.Open, func() bool { return true })
+	}
+	drawOverviewSection(c, group, extra, func() string { return group.Title }, func() int { return group.Count }, badge, rows)
+}
+
+func drawOverviewSection(c *ui.Context, group kit.SidebarGroup, extra bool, title func() string, count func() int, badge func(ui.Element), rows func()) {
 	pal := theme.Of(c)
 	box := ui.Column().Key(group.Key).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(9))
 	compact := compactOverview(c)
@@ -38,30 +48,25 @@ func overviewSection(c *ui.Context, group kit.SidebarGroup, extra bool, badge fu
 		box.Style(style.BorderWidth(1, 0, 0, 0), style.BorderColor(pal.Separator()), style.Padding(17, 0, 19, 0), style.When(compact, style.Padding(13, 0, 14, 0)))
 	}
 	open := group.Open
-	if open == nil {
-		open = ui.NewSignal(true)
-	}
-	if state := overviewScopes[c]; state != nil {
-		if state.foldCommand != nil {
-			open.OwnedWrite().Set(*state.foldCommand)
-		}
-		state.groups = append(state.groups, open)
-	}
 	box.Children(func() {
 		ui.Row().Key("heading").Style(style.Width(style.Fill), style.MinHeight(30), style.Align(style.Center)).Children(func() {
-			label := group.Title
-			if group.Count > 0 {
-				label += " " + strconv.Itoa(group.Count)
+			label := func() string {
+				if n := count(); n > 0 {
+					return title() + " " + strconv.Itoa(n)
+				}
+				return title()
 			}
 			button := ui.ButtonBase().Key("title").Role(ui.RoleDisclosure).Label(label).Expanded(open).Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(30), style.Gap(9), style.Justify(style.Start), style.Align(style.Center), style.Cursor(style.CursorPointer))
 			button.Style(style.TextColor(pal.Foreground.Mix(pal.MutedForeground, 0.22)))
 			button.Style(style.Hover(style.TextColor(pal.Foreground)), style.FocusVisible(style.TextColor(pal.Foreground)))
 			button.OnClick(func() { open.Set(!open.Peek()) }).Children(func() {
 				ui.Box().Key("arrow").Style(style.Size(14), style.Shrink(0), style.TextColor(pal.MutedForeground)).Children(func() { kit.InspectorChevron(c, open) })
-				ui.Text(group.Title).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
-				if group.Count > 0 {
-					kit.Tag(c, strconv.Itoa(group.Count)).Style(style.Padding(1, 6), style.Radius(5), style.Background(pal.Muted), style.TextColor(pal.MutedForeground), style.Shrink(0))
-				}
+				ui.Text(title).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+				ui.Dynamic(func() {
+					if n := count(); n > 0 {
+						kit.Tag(c, strconv.Itoa(n)).Style(style.Padding(1, 6), style.Radius(5), style.Background(pal.Muted), style.TextColor(pal.MutedForeground), style.Shrink(0))
+					}
+				})
 				if badge != nil {
 					badge(button)
 				}

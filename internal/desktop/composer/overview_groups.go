@@ -13,6 +13,20 @@ var (
 	unfoldGroups = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6-6 6 6M6 15l6 6 6-6"/></svg>`))
 )
 
+// Standard sections are registered before their content arrives. Only
+// populated groups participate in the tab strip's fold/unfold action.
+type overviewGroup struct {
+	open    *ui.Signal[bool]
+	visible func() bool
+}
+
+func (s *OverviewState) registerGroup(open *ui.Signal[bool], visible func() bool) {
+	if s.foldCommand != nil && ui.Untrack(visible) {
+		open.OwnedWrite().Set(*s.foldCommand)
+	}
+	s.registering = append(s.registering, overviewGroup{open, visible})
+}
+
 // Like kit overlays, scope is local to the current window and only lives
 // during the synchronous build of a panel (including contributed groups).
 var overviewScopes = make(map[*ui.Context]*OverviewState)
@@ -27,19 +41,26 @@ func (s *OverviewState) buildGroups(c *ui.Context, build func()) {
 			overviewScopes[c] = previous
 		}
 	}()
-	s.groups = nil
+	s.registering = nil
 	s.hasGroups, s.anyOpen = false, false
 	build()
 	s.foldCommand = nil
-	groups := s.groups
+	groups := s.registering
+	s.registering = nil
 	detail := s.detailID != ""
 	if s.groupStatus == nil {
 		s.groupStatus = ui.NewSignal(0).OwnedWrite()
 	}
 	update := func() {
-		s.hasGroups, s.anyOpen = detail || len(groups) > 0, detail
-		for _, open := range groups {
-			if open.Get() {
+		s.hasGroups, s.anyOpen = detail, detail
+		s.groups = s.groups[:0]
+		for _, group := range groups {
+			if !group.visible() {
+				continue
+			}
+			s.groups = append(s.groups, group.open)
+			s.hasGroups = true
+			if group.open.Get() {
 				s.anyOpen = true
 			}
 		}
@@ -87,7 +108,7 @@ func (s *OverviewState) GroupButton(c *ui.Context) {
 }
 
 // A folded section previews at most three sources, regardless of inventory size.
-func sourceStack(c *ui.Context, o *Overview) {
+func (s *OverviewState) sourceStack(c *ui.Context, o *Overview) {
 	n := min(3, len(o.Sources))
 	if n == 0 {
 		return
@@ -95,7 +116,7 @@ func sourceStack(c *ui.Context, o *Overview) {
 	ui.Box().Key("source-stack").Style(style.Width(float32(33+25*(n-1))), style.Height(26), style.Shrink(0)).Children(func() {
 		for i, a := range o.Sources[:n] {
 			tile := ui.Box().Key(a.ID).Style(style.Position(style.Absolute), style.Left(float32(25*i)), style.Width(33), style.Height(26), style.Radius(6), style.BorderWidth(2), style.BorderColor(theme.Of(c).Background))
-			overviewThumbnail(c, o, a, tile)
+			s.overviewThumbnail(c, o, a, tile)
 		}
 	})
 }

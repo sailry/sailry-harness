@@ -8,50 +8,46 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 )
 
-// The transcript, clock and context meter publish much more often than the
-// docked inventory. Keep its scroll view and pressed rows until their content
-// changes. Callbacks read the current Overview, not a captured publication.
-func (s *OverviewState) panelBody(o *Overview) func() {
-	type header struct {
-		local                                       uint64
-		custom, hasProject                          bool
-		session, active, loading, failed, more      bool
-		load, child, asset, source, change, thumb   bool
-		title, model, permission, name, icon, color string
-		status                                      conversation.RunStatus
-		added, removed, files                       int
-	}
-	var old header
-	var children []OverviewChild
-	var steps []conversation.Step
-	var changes []OverviewChange
-	var recent []ChangedFile
-	var output, sources []OverviewAsset
-	var citations []conversation.Citation
-	var generation uint64
-	memo := ui.NewMemo(func() uint64 {
+// The header and transcript republish the same mutable Overview. Bind each
+// consumer to the fields it displays and read actions from the current model.
+func overviewValue[T comparable](s *OverviewState, read func() T) func() T {
+	return ui.NewMemo(func() T {
 		s.observeOverview()
-		h := header{local: s.localRevision, custom: o.CustomBody != nil, hasProject: o.project != nil, session: o.Session, active: o.Active, loading: o.Loading, failed: o.Failed, more: o.More,
-			load: o.Load != nil, child: o.OpenChild != nil, asset: o.OpenAsset != nil, source: o.OpenSource != nil, change: o.OpenChange != nil, thumb: o.ResolveThumbnail != nil,
-			title: o.sessionName, model: o.model, permission: o.permission, status: o.Status}
-		if pr := o.project; pr != nil {
-			h.name, h.icon, h.color = pr.Name, pr.Icon, pr.Color
+		return read()
+	}).Get
+}
+
+// Keep an owned snapshot: in-place edits must reach For, but a clock tick
+// or a fresh copy with identical rows need not reconcile any list.
+func overviewList[T comparable](s *OverviewState, read func() []T) func() []T {
+	var snapshot *[]T
+	current := overviewValue(s, func() *[]T {
+		next := read()
+		if snapshot == nil || !slices.Equal(*snapshot, next) {
+			snapshot = new(slices.Clone(next))
 		}
-		var files []ChangedFile
-		if g := o.GitChanges; g != nil {
-			h.added, h.removed, h.files = g.Added, g.Removed, g.Files
-			files = g.Recent
-		}
-		if generation != 0 && o.CustomBody == nil && h == old && slices.Equal(children, o.Children) && slices.Equal(steps, o.Steps) && slices.Equal(changes, o.Changes) && slices.Equal(recent, files) && slices.Equal(sources, o.Sources) && slices.Equal(output, o.Output) && slices.Equal(citations, o.Citations) {
-			return generation
-		}
-		generation++
-		old = h
-		children, steps, changes = slices.Clone(o.Children), slices.Clone(o.Steps), slices.Clone(o.Changes)
-		recent, sources, output, citations = slices.Clone(files), slices.Clone(o.Sources), slices.Clone(o.Output), slices.Clone(o.Citations)
-		return generation
+		return snapshot
 	})
-	return func() { memo.Get() }
+	return func() []T { return *current() }
+}
+
+func (s *OverviewState) identity(c *ui.Context, o *Overview) {
+	type identity struct {
+		title, model, permission, name, icon, color string
+		project                                     bool
+	}
+	value := overviewValue(s, func() identity {
+		v := identity{title: o.sessionName, model: o.model, permission: o.permission}
+		if pr := o.project; pr != nil {
+			v.project, v.name, v.icon, v.color = true, pr.Name, pr.Icon, pr.Color
+		}
+		return v
+	})
+	ui.Dynamic(func() {
+		if value().title != "" {
+			o.sessionInfo(c)
+		}
+	})
 }
 
 // The disclosure uses current occupancy and only the last request's breakdown.

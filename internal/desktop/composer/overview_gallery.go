@@ -76,9 +76,19 @@ func (s *OverviewState) gallery(c *ui.Context, o *Overview, count int) int {
 		shown = min(count, limit)
 	}
 	grid.Children(func() {
-		for _, a := range o.Output[:shown] {
-			s.galleryAsset(c, o, a, list)
-		}
+		output := overviewList(s, func() []OverviewAsset {
+			s.galleryRevision().Get()
+			if s.all["output"] {
+				return o.Output
+			}
+			if list {
+				return o.Output[:min(len(o.Output), overviewRows)]
+			}
+			return o.Output[:min(len(o.Output), galleryColumns(s.galleryWidth))]
+		})
+		ui.For(output, func(a OverviewAsset) string { return a.ID }, func(a OverviewAsset) {
+			ui.Dynamic(func() { s.galleryAsset(c, o, a, list) })
+		})
 	})
 	return shown
 }
@@ -118,7 +128,7 @@ func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset
 			tile.Style(style.Width(style.Fill), style.Radius(p.Radius))
 		}
 		tile.Style(style.When(active, style.BorderColor(p.Ring)))
-		overviewThumbnail(c, o, a, tile)
+		s.overviewThumbnail(c, o, a, tile)
 		label := a.Label
 		if label == "" {
 			label = overviewFileName(a.Name)
@@ -134,17 +144,20 @@ func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset
 
 // overviewThumbnail shares the visible-only loader across the gallery, source
 // stack and preview. The caller owns the tile's geometry and border.
-func overviewThumbnail(c *ui.Context, o *Overview, a OverviewAsset, tile ui.Element) {
-	overviewImage(theme.Of(c), o, a, tile, ui.Cover)
+func (s *OverviewState) overviewThumbnail(c *ui.Context, o *Overview, a OverviewAsset, tile ui.Element) {
+	s.overviewImage(theme.Of(c), o, a, tile, ui.Cover)
 }
 
-func overviewImage(p *theme.Palette, o *Overview, a OverviewAsset, tile ui.Element, fit ui.Fit) {
+func (s *OverviewState) overviewImage(p *theme.Palette, o *Overview, a OverviewAsset, tile ui.Element, fit ui.Fit) {
 	tile.Style(style.Align(style.Center), style.Justify(style.Center), style.Overflow(style.Clip), style.Background(p.Muted)).Children(func() {
 		visible := tile.InView(ui.InViewOptions{})
 		ui.Show(visible.Get, func() {
+			// The row can outlive the host's thumbnail capability. Start or
+			// release a visible reader only when that capability changes.
+			available := overviewValue(s, func() bool { return o.ResolveThumbnail != nil })
 			ui.DynamicOn(func() ui.ImageSource {
 				thumbnail := a.Thumbnail
-				if thumbnail == nil && o.ResolveThumbnail != nil {
+				if thumbnail == nil && available() && o.ResolveThumbnail != nil {
 					thumbnail = o.ResolveThumbnail(a.ID)
 				}
 				if thumbnail != nil {

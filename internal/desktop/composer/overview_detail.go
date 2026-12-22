@@ -154,7 +154,7 @@ func (s *OverviewState) showDetail(c *ui.Context, o *Overview, detail *ui.Memo[o
 					}
 				})
 			}
-			overviewImage(p, o, a, big, ui.Contain)
+			s.overviewImage(p, o, a, big, ui.Contain)
 		})
 		multiple := ui.NewMemo(func() bool { return len(detail.Get().pictures) > 1 })
 		ui.Dynamic(func() {
@@ -177,7 +177,7 @@ func (s *OverviewState) showDetail(c *ui.Context, o *Overview, detail *ui.Memo[o
 					highlight := style.Of(style.BorderWidth(1.5), style.BorderColor(p.Primary))
 					b.Style(style.Hover(highlight), style.FocusVisible(highlight), style.When(selected, highlight))
 					kit.Tooltip(c, b, a.Name)
-					overviewImage(p, o, a, b, ui.Cover)
+					s.overviewImage(p, o, a, b, ui.Cover)
 				})
 			})
 		})

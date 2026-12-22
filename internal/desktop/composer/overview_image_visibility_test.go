@@ -21,6 +21,7 @@ func TestOverviewImageTracksVisibleSource(t *testing.T) {
 	defer bitmap.ReleasePixels()
 	ready := ui.NewSignal(false)
 	scroll := ui.NewScrollState()
+	var s OverviewState
 	var readers, reads int
 	o := &Overview{ResolveThumbnail: func(id string) *conversation.Image {
 		reads++
@@ -36,7 +37,7 @@ func TestOverviewImageTracksVisibleSource(t *testing.T) {
 		ui.ScrollView().Style(style.Size(style.Fill)).TrackScroll(scroll).Children(func() {
 			ui.Dynamic(func() {
 				tile := ui.Box().Style(style.Size(64), style.Shrink(0))
-				overviewThumbnail(c, o, OverviewAsset{ID: "photo"}, tile)
+				s.overviewThumbnail(c, o, OverviewAsset{ID: "photo"}, tile)
 			})
 			ui.Box().Style(style.Height(300), style.Shrink(0))
 		})
