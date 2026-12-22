@@ -254,6 +254,11 @@ func requestParameters(binding Binding, call *fantasy.Call) *callParameters {
 			if _, ok := thinking["display"]; !ok {
 				thinking["display"] = "summarized"
 			}
+			// scopeReplay filters known prefix changes. The service also checks
+			// the final wire prefix, including changes made by the transport.
+			if _, configured := thinking["block_binding"]; !configured && entry.strictPrefix && thinking["type"] == "adaptive" {
+				thinking["block_binding"] = map[string]any{"prefix_mismatch_behavior": "drop_block"}
+			}
 		}
 		params.Remove = append(params.Remove, "budget_tokens")
 	case protocol.ConversationModelApiGemini:

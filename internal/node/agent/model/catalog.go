@@ -27,6 +27,7 @@ var catalog map[string]struct {
 }
 
 type catalogModel struct {
+	strictPrefix     bool // The Messages API rejects mismatched thinking by default.
 	Reasoning        bool `json:"reasoning"`
 	ReasoningOptions []struct {
 		Type   string    `json:"type"`
@@ -64,9 +65,20 @@ func catalogEntry(provider, model string) (catalogModel, bool) {
 				id = "claude-sonnet-5-5"
 			case "claude-opus-5.5":
 				id = "claude-opus-5-5"
+			case "claude-opus-5.6":
+				id = "claude-opus-5-6"
+			case "claude-sonnet-5.6":
+				id = "claude-sonnet-5-6"
 			}
 		}
 		entry, ok := models[id]
+		if provider == "anthropic" && (id == "claude-opus-5-6" || id == "claude-sonnet-5-6") {
+			// The pinned catalog predates 5.6. Only fill in the Messages
+			// capabilities, without borrowing another model's token limits.
+			entry.Reasoning, entry.Rig.Adaptive, entry.Rig.BindsContext = true, true, true
+			entry.strictPrefix = true
+			return entry, true
+		}
 		if ok && provider == "anthropic" && id == "claude-haiku-5-5" {
 			// The pinned catalog lists its efforts but omits adaptive thinking.
 			// Apply the reviewed correction to this copy, keeping the source intact.

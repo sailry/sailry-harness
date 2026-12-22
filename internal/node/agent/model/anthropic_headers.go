@@ -46,8 +46,8 @@ func anthropicBetaHeader(endpoint string, oauth, apiKey bool, raw []byte, config
 			}
 		}
 	}
-	if anthropicCompacts(raw) {
-		addList(anthropicCompactBeta)
+	for _, beta := range anthropicReplayBetas(raw) {
+		addList(beta)
 	}
 	if !oauth && isOfficialAnthropicEndpoint(endpoint) {
 		var payload struct {
@@ -69,20 +69,27 @@ func anthropicBetaHeader(endpoint string, oauth, apiKey bool, raw []byte, config
 	return strings.Join(betas, ",")
 }
 
-// anthropicCompacts reports a request that asks for an on-demand summary or
-// carries the signed block one returned; both need the compaction beta.
-func anthropicCompacts(raw []byte) bool {
+// Both API-key and OAuth requests need the betas for the replay controls
+// and compaction blocks present in the actual outgoing body.
+func anthropicReplayBetas(raw []byte) []string {
 	var payload struct {
+		Thinking struct {
+			BlockBinding *struct{} `json:"block_binding"`
+		} `json:"thinking"`
 		Compaction json.RawMessage `json:"compaction"`
 		Messages   []struct {
 			Content json.RawMessage `json:"content"`
 		} `json:"messages"`
 	}
 	if json.Unmarshal(raw, &payload) != nil {
-		return false
+		return nil
+	}
+	var betas []string
+	if payload.Thinking.BlockBinding != nil {
+		betas = append(betas, "thinking-binding-controls-2026-08-01")
 	}
 	if len(payload.Compaction) > 0 && string(payload.Compaction) != "null" {
-		return true
+		return append(betas, anthropicCompactBeta)
 	}
 	for _, message := range payload.Messages {
 		var blocks []struct {
@@ -93,10 +100,10 @@ func anthropicCompacts(raw []byte) bool {
 		}) bool {
 			return block.Type == "compaction"
 		}) {
-			return true
+			return append(betas, anthropicCompactBeta)
 		}
 	}
-	return false
+	return betas
 }
 
 func isOfficialAnthropicEndpoint(endpoint string) bool {

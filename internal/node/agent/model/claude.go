@@ -123,9 +123,7 @@ func (transport claudeTransport) RoundTrip(request *http.Request) (*http.Respons
 	} else {
 		betas = append(betas, "structured-outputs-2025-12-15")
 	}
-	if anthropicCompacts(encoded) {
-		betas = append(betas, anthropicCompactBeta)
-	}
+	betas = append(betas, anthropicReplayBetas(encoded)...)
 	request.Header.Set("anthropic-beta", strings.Join(betas, ","))
 	return transport.base.RoundTrip(request)
 }
