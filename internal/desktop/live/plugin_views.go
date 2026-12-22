@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -955,6 +956,26 @@ type pluginCatalogKey struct {
 	connected           bool
 }
 
+// Installed metadata is immutable. A new read can replace capabilities or
+// skills even at the same version, so compare all its references. Only the
+// summary comes from a separately copied Node snapshot.
+func samePluginViewInfo(a, b *protocol.PluginInfo) bool {
+	if a.Requirements != b.Requirements || a.UpdateSource != b.UpdateSource || a.ReleaseNotes != b.ReleaseNotes ||
+		a.Origin != b.Origin || a.Icon != b.Icon || a.Skill != b.Skill || a.McpSource != b.McpSource ||
+		a.Extension != b.Extension || a.Settings != b.Settings || !samePluginItems(a.Versions, b.Versions) ||
+		!samePluginItems(a.Skills, b.Skills) || !samePluginItems(a.Mcp, b.Mcp) || !samePluginItems(a.Issues, b.Issues) {
+		return false
+	}
+	if a.Summary.Compatibility.Data == nil && b.Summary.Compatibility.Data == nil && a.Summary == b.Summary {
+		return true
+	}
+	return equalProtocolValue(reflect.ValueOf(&a.Summary).Elem(), reflect.ValueOf(&b.Summary).Elem())
+}
+
+func samePluginItems[T any](a, b []T) bool {
+	return len(a) == len(b) && (a == nil) == (b == nil) && (len(a) == 0 || &a[0] == &b[0])
+}
+
 // pluginViewList builds the catalog once per change: views, menus and
 // composer projections read it several times a frame.
 func (owner *Runtime) pluginViewList() []protocol.PluginInfo {
@@ -968,8 +989,13 @@ func (owner *Runtime) pluginViewList() []protocol.PluginInfo {
 	if owner.pluginCatalogKey == key {
 		return owner.pluginCatalog
 	}
+	// A delivery can concern any session. Still check for missing packages
+	// and pending reads, but only allocate a new catalog at the first change.
+	summaries := owner.snapshot().Plugins
+	previous := owner.pluginCatalog
 	var catalog []protocol.PluginInfo
-	for _, summary := range owner.snapshot().Plugins {
+	matched := 0
+	for _, summary := range summaries {
 		if removed, exists := owner.packages.removed[summary.Name]; exists && summary.Revision <= removed {
 			continue
 		}
@@ -983,7 +1009,23 @@ func (owner *Runtime) pluginViewList() []protocol.PluginInfo {
 			continue
 		}
 		info.Summary = summary
+		if catalog == nil {
+			if matched < len(previous) && samePluginViewInfo(&previous[matched], &info) {
+				matched++
+				continue
+			}
+			catalog = make([]protocol.PluginInfo, matched, len(summaries))
+			copy(catalog, previous[:matched])
+		}
 		catalog = append(catalog, info)
+	}
+	if catalog == nil {
+		if matched == len(previous) {
+			catalog = previous
+		} else if matched != 0 {
+			// Do not keep removed packages alive beyond the new end.
+			catalog = slices.Clone(previous[:matched])
+		}
 	}
 	owner.pluginCatalog, owner.pluginCatalogKey = slices.Clip(catalog), key
 	return owner.pluginCatalog
