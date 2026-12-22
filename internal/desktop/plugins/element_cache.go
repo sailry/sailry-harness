@@ -6,6 +6,8 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"strconv"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // elementCache is what rendering parses from an element's props and styles.
@@ -18,6 +20,7 @@ type elementCache struct {
 	properties map[string]any
 	widgetKey  string
 	click      *CallbackRef
+	text       *ui.Signal[string]
 	native     *nativeParse
 	// chart is the chart source derived from the props, by the chart kind.
 	chart any

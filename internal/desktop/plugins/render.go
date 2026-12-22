@@ -95,7 +95,9 @@ func (mounted *Mounted) Render(context *ui.Context) (ui.Element, error) {
 			// The same snapshot may need a fresh layout after measuring
 			// a scroll region, or a disabled presentation on suspend.
 			frame.Notify()
-		} else if in.size != prev.size || in.palette != prev.palette || !mounted.retainPresentation(current, next) {
+		} else if in.palette != prev.palette || !mounted.retainPresentation(current, next) {
+			// setViewport already reran the script. A passive layout can
+			// reflow in place unless the script changed its structure.
 			frame.Set(next)
 		}
 	})
@@ -314,7 +316,7 @@ func (mounted *Mounted) renderElement(context *ui.Context, element *NativeElemen
 		if component.workspace != nil {
 			mounted.workspace = component.workspace
 			element.retainChild = mounted.retainDeferredWidgets
-			element.retainSlot = mounted.retainPresentation
+			element.retainSlot = mounted.retainSlot
 		}
 		result, err = component.Render(context, *element, children, emit)
 		if err != nil {
@@ -455,7 +457,17 @@ func (mounted *Mounted) renderCore(context *ui.Context, element *NativeElement, 
 	var result ui.Element
 	switch element.Export {
 	case "Text", "Label", "ShimmerText", "Kbd", "TableHead", "TableCell":
-		result = ui.Text(label)
+		// The bridge emits literal strings as gpui-kit/Text leaves. Keep
+		// only those bound: component labels may also name their widget.
+		if element.Module == "gpui-kit" && element.Export == "Text" && len(element.Children) == 0 && properties["label"] == nil {
+			cache := element.cached()
+			if cache.text == nil {
+				cache.text = ui.NewSignal(element.Text)
+			}
+			result = ui.Text(cache.text)
+		} else {
+			result = ui.Text(label)
+		}
 		if mounted.truncating {
 			// MyGo keeps a line to itself on the text, not on its container.
 			result.Style(sty.SingleLine(true), sty.Shrink(1), sty.MinWidth(0))

@@ -12,10 +12,20 @@ import (
 // Use the script data budget for comparisons, not an element count. If
 // exceeded the snapshot still renders normally, without a second encoding.
 func (mounted *Mounted) retainPresentation(previous, next *NativeElement) bool {
+	return mounted.tryRetain(previous, next, true)
+}
+
+func (mounted *Mounted) retainSlot(previous, next *NativeElement) bool {
+	// A slot is published during the native build, outside the script
+	// watch. Never write text signals from inside that build.
+	return mounted.tryRetain(previous, next, false)
+}
+
+func (mounted *Mounted) tryRetain(previous, next *NativeElement, updateText bool) bool {
 	if previous == nil || next == nil || mounted.closed || mounted.suspended {
 		return false
 	}
-	check := presentationCheck{mounted: mounted, remaining: nodeplugins.ScriptMaxDataBytes}
+	check := presentationCheck{mounted: mounted, remaining: nodeplugins.ScriptMaxDataBytes, updateText: updateText}
 	if !check.equal(previous, next) {
 		return false
 	}
@@ -30,22 +40,33 @@ func (mounted *Mounted) retainPresentation(previous, next *NativeElement) bool {
 		*cell = pair[1].Callbacks["on_click"]
 		pair[1].cached().click = cell
 	}
+	for _, pair := range check.texts {
+		if updateText {
+			pair[0].cache.text.Set(pair[1].Text)
+		} else {
+			// Replacing the body publishes a fresh snapshot of the same
+			// sidebar. Future text updates must reach its original binding.
+			pair[1].cached().text = pair[0].cache.text
+		}
+	}
 	return true
 }
 
 type presentationCheck struct {
-	mounted   *Mounted
-	remaining int
-	clicks    [][2]*NativeElement
+	mounted    *Mounted
+	remaining  int
+	clicks     [][2]*NativeElement
+	updateText bool
+	texts      [][2]*NativeElement
 }
 
 func (p *presentationCheck) equal(a, b *NativeElement) bool {
 	if a == nil || b == nil {
 		return false
 	}
-	p.remaining -= len(a.Text) + len(a.Props) + len(a.Module) + len(a.Export)
+	p.remaining -= max(len(a.Text), len(b.Text)) + len(a.Props) + len(a.Module) + len(a.Export)
 	if p.remaining < 0 || a.Module != b.Module || a.Export != b.Export ||
-		a.Text != b.Text || !bytes.Equal(a.Props, b.Props) || len(a.Children) != len(b.Children) ||
+		!bytes.Equal(a.Props, b.Props) || len(a.Children) != len(b.Children) ||
 		len(a.Styles) != len(b.Styles) || len(a.Slots)+len(b.Slots) != 0 || len(a.Callbacks) != len(b.Callbacks) {
 		return false
 	}
@@ -60,6 +81,17 @@ func (p *presentationCheck) equal(a, b *NativeElement) bool {
 			return false
 		}
 	default:
+		return false
+	}
+	if a.cache != nil && a.cache.text != nil {
+		changed := a.cache.text.Peek() != b.Text
+		if changed && !p.updateText {
+			return false
+		}
+		if changed || !p.updateText {
+			p.texts = append(p.texts, [2]*NativeElement{a, b})
+		}
+	} else if a.Text != b.Text {
 		return false
 	}
 	if len(a.Callbacks) != 0 {

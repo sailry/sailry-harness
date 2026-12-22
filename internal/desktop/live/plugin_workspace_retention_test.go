@@ -49,9 +49,11 @@ export default class extends View {
   render() {
     const n = this.hidden || 0, value = this.value || 0;
     const notify = new Button("notify").label("Notify").on_click((_,cx)=>{this.hidden=n+1;cx.notify();});
-    const show = new Button("show").label("Reveal").on_click((_,cx)=>{this.value=n;cx.notify();});
+    const show = new Button("show").label("Reveal").on_click((_,cx)=>{this.value=value===n?0:n;cx.notify();});
+    const structure = new Button("structure").label("Reflow").on_click((_,cx)=>{this.horizontal=!this.horizontal;cx.notify();});
     const side = new Button("side").label("Inspect").on_click((_,cx)=>{this.side=n+value;cx.notify();});
-    const body=div().v_flex().child(notify).child(show).child("Result "+value);
+    const head = this.horizontal ? div().h_flex() : div().v_flex();
+    const body=div().v_flex().child(head.child(notify).child(show).child(structure)).child("Result "+value).child("Viewport "+window.viewport_size().width);
     for(let i=0;i<60;i++) body.child(div().child("Row "+i));
     return Workspace.new("project",{navigation:"resource",has_details:true})
       .child(body).child(div().v_flex().child(side).child("Details "+(this.side||0))).child(div().child("Navigation"));
@@ -74,29 +76,55 @@ export default class extends View {
 		window.Frame()
 		window.Frame()
 	}
+	assertRetained := func(start int) {
+		t.Helper()
+		for _, rec := range window.Remakes()[start:] {
+			if rec.Remade() && (strings.Contains(rec.At, "plugins/render.go") || strings.Contains(rec.At, "plugin_views_navigation.go")) {
+				t.Fatalf("a plugin branch was replaced without a layout change: %+v", rec)
+			}
+		}
+	}
 	start := len(window.Remakes())
+	for i := range 6 {
+		window.Resize(float32(961+i), 620)
+		window.Frame()
+	}
+	if !window.HasText("Viewport 966") {
+		t.Fatalf("the script did not see the resized viewport: %v", window.Texts())
+	}
+	assertRetained(start)
+	start = len(window.Remakes())
 	for range 6 {
 		click("Notify")
 	}
-	for _, rec := range window.Remakes()[start:] {
-		if rec.Remade() && (strings.Contains(rec.At, "plugins/render.go") || strings.Contains(rec.At, "plugin_views_navigation.go")) {
-			t.Fatalf("unchanged plugin presentation remade: %+v", rec)
-		}
-	}
+	assertRetained(start)
 	start = len(window.Remakes())
 	click("Reveal")
 	if !window.HasText("Result 6") {
 		t.Fatal("the retained button dispatched a stale handler")
+	}
+	click("Reveal")
+	if !window.HasText("Result 0") {
+		t.Fatal("a text leaf did not return to its initial value")
+	}
+	click("Reveal")
+	assertRetained(start)
+	start = len(window.Remakes())
+	click("Reflow")
+	if !window.HasText("Result 6") {
+		t.Fatal("the reflow lost the most recent value")
 	}
 	for _, rec := range window.Remakes()[start:] {
 		if rec.Remade() && strings.Contains(rec.At, "plugin_views_navigation.go") {
 			t.Fatalf("body change replaced a sibling column: %+v", rec)
 		}
 	}
+	start = len(window.Remakes())
 	for range 3 {
 		click("Notify")
 	}
 	click("Inspect")
+	assertRetained(start)
 	if !window.HasText("Details 15") {
 		t.Fatalf("stale details handler or missing slot update: %v", window.Texts())
 	}
