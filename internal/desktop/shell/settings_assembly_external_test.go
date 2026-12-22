@@ -158,3 +158,69 @@ func TestKnowledgeModuleAssembly(t *testing.T) {
 		})
 	}
 }
+
+// Exercise the real window and page subscriptions. Include empty dynamic
+// regions: rebuilding one can dispose a dialog mounted in a separate layer.
+func TestSettingsWindowNotificationReplay(t *testing.T) {
+	assembly := desktop.Harness()
+	// Also exercise optional native pages in builds without local inference.
+	knowledge.Settings()(&assembly)
+	if !features.Decision {
+		decision.Register(&assembly)
+	}
+	if !features.OCR {
+		ocr.Register(&assembly)
+	}
+	var sections []settings.Section
+	for _, group := range settings.Groups {
+		for _, item := range group.Items {
+			sections = append(sections, item.Section)
+		}
+	}
+	for _, page := range assembly.SettingsPages {
+		sections = append(sections, page.Section)
+	}
+	for _, mode := range []string{"preview", "live"} {
+		t.Run(mode, func(t *testing.T) {
+			var app *shell.App
+			if mode == "preview" {
+				app = shell.NewWithAssembly(preview.Load(), assembly)
+			} else {
+				app = shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly)
+			}
+			app.Navigate(shell.SettingsPage)
+			tt := nativePageTester(t, app, "en")
+			for _, section := range sections {
+				t.Run(string(section), func(t *testing.T) {
+					app.Settings.Open(section)
+					app.Notify()
+					tt.Frame()
+					tt.Frame()
+					if app.Settings.Section != section {
+						t.Fatalf("opened %q", app.Settings.Section)
+					}
+					for _, event := range []struct {
+						name string
+						run  func()
+					}{
+						{"window", app.Notify},
+						{"model", app.Settings.Refresh},
+						{"reselect", func() { app.Settings.Open(section); app.Notify() }},
+					} {
+						start := len(tt.Remakes())
+						for range 3 {
+							event.run()
+							tt.Frame()
+						}
+						for _, r := range tt.Remakes()[start:] {
+							if r.Remade() {
+								t.Errorf("%s rebuilt unchanged settings: %+v", event.name, r)
+								break
+							}
+						}
+					}
+				})
+			}
+		})
+	}
+}
