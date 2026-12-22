@@ -1572,34 +1572,33 @@ type streamPreview struct {
 	next     time.Time
 }
 
+type blockText struct {
+	text      string
+	streaming bool
+}
+
 func (s *State) streamSource(c *ui.Context, key string, src string, streaming bool) func() string {
 	if s.cache == nil {
 		return func() string { return src }
 	}
-	var live func() string
+	var live func() blockText
 	if v := s.cache.stream; v != nil && !v.bound && v.text.Peek() == src {
 		v.bound = true
-		live = v.text.Get
+		live = func() blockText { return blockText{v.text.Get(), streaming} }
 	}
-	return s.previewSource(c, key, src, streaming, live)
+	return s.previewSource(c, key, blockText{src, streaming}, live)
 }
 
-func (s *State) previewSource(c *ui.Context, key, src string, streaming bool, live func() string) func() string {
+func (s *State) previewSource(c *ui.Context, key string, initial blockText, live func() blockText) func() string {
 	p := s.cache.previews[key]
 	if p == nil {
 		p = &streamPreview{}
 		s.cache.previews[key] = p
 	}
-	if !streaming {
-		p.shown, p.next = "", time.Time{}
-		if live != nil {
-			return live
-		}
-		return func() string { return src }
-	}
 	var output *ui.Signal[string]
-	preview := func(src string) string {
-		if len(src) < 1024 {
+	preview := func(next blockText) string {
+		src := next.text
+		if !next.streaming || len(src) < 1024 {
 			p.shown, p.next = "", time.Time{}
 			return src
 		}
@@ -1618,11 +1617,11 @@ func (s *State) previewSource(c *ui.Context, key, src string, streaming bool, li
 	}
 	if live == nil {
 		// A projected block has no signal to watch. Its row owns any timer.
-		output = ui.NewSignal(preview(src))
+		output = ui.NewSignal(preview(initial))
 	} else {
 		output = ui.NewSignal(p.shown)
 		// Each append cancels the previous apply's timer before scheduling another.
-		ui.Watch(live, func(next, _ string) { output.Set(preview(next)) })
+		ui.Watch(live, func(next, _ blockText) { output.Set(preview(next)) })
 	}
 	return output.Get
 }
@@ -1723,7 +1722,7 @@ func walkBlocks(turn string, blocks []Block, textKeys []string, allowVideo bool,
 	}
 }
 
-func (s *State) drawBlock(c *ui.Context, turn string, item blockItem, continuing, shimmerTools, deliverLinks bool, phase Phase, actions Actions, readText, query func() string) {
+func (s *State) drawBlock(c *ui.Context, turn string, item blockItem, continuing, shimmerTools, deliverLinks bool, phase Phase, actions Actions, readText func() blockText, query func() string) {
 	p, size := theme.Of(c), textSize(c)
 	key, motionKey, b, videos, last := item.key, item.motionKey, item.b, item.videos, item.last
 	row := ui.Column().Key(key)
@@ -1736,14 +1735,15 @@ func (s *State) drawBlock(c *ui.Context, turn string, item blockItem, continuing
 			if b.Label != "" {
 				s.speaker(c, b.Label, b.SpeakerRole, size)
 			}
-			streaming := continuing && last && phase == Generating
+			streaming := func() bool { return continuing && last && phase == Generating }
 			var preview *streamPreview
 			text := func() string { return b.Text }
 			if readText != nil {
-				text = s.previewSource(c, motionKey, b.Text, streaming, readText)
+				streaming = ui.NewMemo(func() bool { return readText().streaming }).Get
+				text = s.previewSource(c, motionKey, blockText{}, readText)
 				preview = s.cache.previews[motionKey]
 			} else if continuing && last {
-				text = s.streamSource(c, motionKey, b.Text, streaming)
+				text = s.streamSource(c, motionKey, b.Text, streaming())
 				if s.cache != nil {
 					preview = s.cache.previews[motionKey]
 				}
@@ -1766,7 +1766,7 @@ func (s *State) drawBlock(c *ui.Context, turn string, item blockItem, continuing
 			if deliverLinks {
 				policy = allEmbeds
 			}
-			s.span(s.replyMarkdownStream(c, row, b.SourceTurn, text, func() bool { return streaming }, func() replyEmbeds { return policy }, preview), 0, 0, 0)
+			s.span(s.replyMarkdownStream(c, row, b.SourceTurn, text, streaming, func() replyEmbeds { return policy }, preview), 0, 0, 0)
 		case ReasoningBlock:
 			if s.CompactDisplay {
 				return

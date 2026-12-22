@@ -310,7 +310,12 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 	var snapshot []Block
 	var previous *Block
 	var previousResource uint64
-	text := ui.NewMemo(func() string { item, _, _, _ := read(); return item.b.Text })
+	// A draft can become committed text while the run is still waiting
+	// for its finish event. Let Markdown finish in place during that gap.
+	text := ui.NewMemo(func() blockText {
+		item, phase, live, _ := read()
+		return blockText{item.b.Text, live && item.last && phase == Generating}
+	})
 	content := ui.NewMemo(func() *Block {
 		item, _, _, resource := read()
 		block := item.b
@@ -334,7 +339,6 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 		x := shape{key: item.key, motion: item.motionKey, kind: item.b.Kind, videos: item.videos}
 		switch item.b.Kind {
 		case TextBlock:
-			x.active = live && item.last && phase == Generating
 			if strings.ContainsAny(item.b.Text, "[<") || strings.Contains(item.b.Text, "://") {
 				x.resource = resource
 			}

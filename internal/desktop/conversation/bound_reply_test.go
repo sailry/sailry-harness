@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +10,49 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
+
+func TestLongAnswerKeepsMarkdownUntilRunFinishes(t *testing.T) {
+	turns := transcriptHistory(1000)
+	r := &turns[len(turns)-1].Reply
+	r.Status, r.Phase = Running, Generating
+	r.Blocks[0].Text = "Table\n\n| Path | State |\n|---|---|\n" + strings.Repeat("| a long file name | Verified |\n", 48)
+	s, session, a := New(), &Session{}, &publishedFeed{}
+	a.generation, a.revision = 1, 1
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		View(c, s, "chat", turns, session, a)
+	}, 1024, 1024, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Verified") {
+		t.Fatal("answer table did not mount")
+	}
+	update := func() { a.generation++; s.UpdateSession("chat", turns, session, a) }
+	before := len(tt.Remakes())
+	for i := range 4 {
+		r.Phase = Generating
+		r.Blocks[0].Text += fmt.Sprintf("| publish-%d | Verified |\n", i)
+		checkRowRefresh(t, tt, false, update)
+		r.Phase = AwaitingResponse
+		checkRowRefresh(t, tt, false, update)
+		if !tt.HasText(fmt.Sprintf("publish-%d", i)) {
+			t.Fatal("leaving the generating phase must flush the latest text")
+		}
+	}
+	for _, rec := range tt.Remakes()[before:] {
+		if rec.Remade() && strings.Contains(rec.At, "bound_reply.go:") && rec.Retired > 100 {
+			t.Fatalf("phase change replaced the existing table: %+v", rec)
+		}
+	}
+	r.Status, r.Phase = Completed, PhaseNone
+	update()
+	tt.Frame()
+	if !tt.HasText("publish-3") {
+		t.Fatal("missing final text")
+	}
+}
 
 func TestPublishedToolPhasesKeepTranscriptAndEarlierBlocks(t *testing.T) {
 	s, session := New(), &Session{}
