@@ -353,7 +353,7 @@ func interactionPanel(c *ui.Context, trigger ui.Element, shown *bool, gap float3
 // opened, or a dialog, would take the first click meant for something else.
 // It runs every frame, also with no request, so the first one to arrive is
 // known as new.
-func (s *State) offer(list []Approval, question *Ask) {
+func (s *State) offer(list []Approval, question *Ask) (changed bool) {
 	first := s.in.offered == nil
 	if first {
 		s.in.offered = map[string]bool{}
@@ -367,6 +367,7 @@ func (s *State) offer(list []Approval, question *Ask) {
 		s.in.offered[a.ID] = true
 		if !first {
 			s.in.approvals, s.in.question, s.in.at = true, false, i
+			changed = true
 		}
 	}
 	// A question's ID is kept apart from the approvals' by its prefix.
@@ -374,8 +375,10 @@ func (s *State) offer(list []Approval, question *Ask) {
 		s.in.offered["question/"+question.ID] = true
 		if !first {
 			s.in.question, s.in.approvals, s.in.receipts = true, false, false
+			changed = true
 		}
 	}
+	return changed
 }
 
 func (s *State) questionReceipts(c *ui.Context, list []QuestionReceipt) {
@@ -631,7 +634,7 @@ func changes(c *ui.Context, list []Change) {
 func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 	p := theme.Of(c)
 	in := &s.in
-	if in.asked != q.ID || in.draft == nil { // a new question: a new draft
+	if in.asked != q.ID || in.draft == nil || len(in.fields) != len(q.Fields) { // a new question: a new draft
 		in.asked, in.text = q.ID, ""
 		in.chosen, in.other, in.draft = ui.NewSignal(-1), ui.NewSignal(false), ui.NewSignal("")
 		in.choices = map[int]*ui.Signal[bool]{}

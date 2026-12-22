@@ -170,32 +170,7 @@ func (s *State) activity(c *ui.Context, ctx *Context, actions Actions) {
 			s.subagents(c, ctx, actions)
 		})
 		ui.Dynamic(func() { s.observe(ActivityPart); s.draftRecovery(c, ctx) })
-		// An unchanged question owns a live text editor. Do not replace it on
-		// every feed notification. Receipts and approvals can carry new callbacks.
-		requests := ui.NewMemoFunc(func() Interactions {
-			s.observe(InteractionPart)
-			return ctx.Interactions
-		}, func(a, b Interactions) bool {
-			return a.Question != nil && b.Question != nil && a.Question.Check == nil && b.Question.Check == nil &&
-				len(a.Approvals)+len(b.Approvals)+len(a.QuestionReceipts)+len(b.QuestionReceipts) == 0 && reflect.DeepEqual(*a.Question, *b.Question)
-		})
-		ui.Dynamic(func() {
-			a := ctx.Activity
-			in := requests.Get()
-			s.offer(in.Approvals, in.Question)
-			if len(in.Approvals) > 0 {
-				s.approvals(c, in.Approvals, actions)
-			} else {
-				s.in.approvals = false
-			}
-			s.questionReceipts(c, in.QuestionReceipts)
-			if in.Question != nil {
-				s.ask(c, in.Question, actions)
-			} else if a.Connected && !a.Unsynced && s.in.asked != "" {
-				s.in.question, s.in.asked, s.in.text = false, "", ""
-				s.in.choices, s.in.fields = nil, nil
-			}
-		})
+		s.interactions(c, ctx, actions)
 	})
 }
 
