@@ -97,28 +97,38 @@ func Command(c *ui.Context, key any, open *ui.Signal[bool], query *ui.Signal[str
 		// place it against the edge or clip the end of a short dialog.
 		ui.Column().Key("rows-inset").Style(s.PaddingY(6), s.Shrink(1), s.MinHeight(0)).Children(func() {
 			ui.ScrollView().Key("rows").Style(s.MaxHeight(344), s.PaddingX(6), s.Shrink(1), s.MinHeight(0)).Children(func() {
-				ui.Dynamic(func() {
+				ui.Show(func() bool { return len(*matches.Get()) == 0 }, func() {
+					ui.Text(props.Empty).Style(s.FontSize(RowFont), s.Padding(12), s.TextColor(muted))
+				})
+				// The caller dispatches by position. Only retain a button when
+				// its item, position and preceding group boundary all agree.
+				type entry struct {
+					item    CommandItem
+					index   int
+					heading bool
+				}
+				ui.For(func() []entry {
 					rows := *matches.Get()
-					if len(rows) == 0 {
-						ui.Text(props.Empty).Style(s.FontSize(RowFont), s.Padding(12), s.TextColor(muted))
-						return
-					}
-					buttons := make([]ui.Element, len(rows))
+					out := make([]entry, len(rows))
 					for i, it := range rows {
-						if i == 0 || it.Group != rows[i-1].Group {
-							if i > 0 {
-								ui.Box().Key(fmt.Sprint("divider-", i)).Style(s.Width(s.Fill), s.Height(1), s.Shrink(0), s.MarginY(4), s.Background(separator))
-							}
-							if it.Group != "" {
-								ui.Text(it.Group).Style(s.FontSize(CaptionFont), s.Height(26), s.PaddingX(8), s.Shrink(0),
-									s.TextColor(func() s.Color { return theme.Of(c).HeadingInk() }))
-							}
-						}
-						buttons[i] = commandRow(c, i, it, sel).OnClick(func() { pick(i) })
+						out[i] = entry{it, i, i == 0 || it.Group != rows[i-1].Group}
 					}
-					ui.Effect(func() {
-						if i := sel.Get(); i >= 0 && i < len(buttons) {
-							buttons[i].ScrollIntoView(ui.ScrollIntoViewOptions{})
+					return out
+				}, func(e entry) int { return e.index }, func(e entry) {
+					i, it := e.index, e.item
+					if e.heading {
+						if i > 0 {
+							ui.Box().Key(fmt.Sprint("divider-", i)).Style(s.Width(s.Fill), s.Height(1), s.Shrink(0), s.MarginY(4), s.Background(separator))
+						}
+						if it.Group != "" {
+							ui.Text(it.Group).Style(s.FontSize(CaptionFont), s.Height(26), s.PaddingX(8), s.Shrink(0),
+								s.TextColor(func() s.Color { return theme.Of(c).HeadingInk() }))
+						}
+					}
+					button := commandRow(c, i, it, sel).OnClick(func() { pick(i) })
+					ui.Watch(func() bool { return sel.Get() == i }, func(selected, _ bool) {
+						if selected {
+							button.ScrollIntoView(ui.ScrollIntoViewOptions{})
 						}
 					})
 				})
