@@ -39,6 +39,13 @@ func TestPluginWorkspaceSlots(t *testing.T) {
 			ui.Text(label + " details").Key("detail")
 			return nil
 		}
+		mounted.detailsHeading = func() func(*ui.Context) error {
+			return func(*ui.Context) error {
+				calls[label+" heading"]++
+				ui.Text(label + " heading")
+				return nil
+			}
+		}
 		mounted.workspaceLayout = func() desktopplugins.WorkspaceLayout {
 			return desktopplugins.WorkspaceLayout{ID: "workspace", MinNavigationWidth: 200, MinDetailsWidth: 260, DefaultDetailsWidth: 400}
 		}
@@ -70,7 +77,11 @@ func TestPluginWorkspaceSlots(t *testing.T) {
 	for range 3 {
 		tester.Frame()
 	}
-	if calls["First navigation"] != 1 || calls["First details"] != 1 {
+	for range 8 {
+		root.App.Notify()
+		tester.Frame()
+	}
+	if calls["First navigation"] != 1 || calls["First details"] != 1 || calls["First heading"] != 1 || !tester.HasText("First heading") {
 		t.Fatalf("workspace slots were not drawn: %v", calls)
 	}
 	button, shown := tester.AccessByRole(ui.RoleButton, "First navigation")
@@ -95,7 +106,7 @@ func TestPluginWorkspaceSlots(t *testing.T) {
 		t.Fatalf("retired mount was drawn: %v", calls)
 	}
 	tester.Frame()
-	if calls["Second navigation"] != 1 || calls["Second details"] != 1 {
+	if calls["Second navigation"] != 1 || calls["Second details"] != 1 || calls["Second heading"] != 1 || !tester.HasText("Second heading") || tester.HasText("First heading") {
 		t.Fatalf("replacement slots were not projected on the next frame: %v", calls)
 	}
 	clear(calls)

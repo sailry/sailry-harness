@@ -649,7 +649,7 @@ func (a *App) hasDetails() bool {
 func (a *App) panelHeader(c *ui.Context) {
 	type heading struct {
 		workspace, label, title string
-		custom, snapshot        bool
+		custom                  bool
 	}
 	identity := ui.NewMemo(func() heading {
 		a.Observe()
@@ -663,16 +663,13 @@ func (a *App) panelHeader(c *ui.Context) {
 			if slots.DetailsHeader == nil {
 				return heading{}
 			}
-			// Native slots bind their own contents. A plugin can publish
-			// a new drawing callback without changing its visible label.
-			return heading{workspace: slots.PreferenceKey, label: slots.DetailsLabel, custom: true, snapshot: a.Page != a.nativeWorkspacePage}
+			// Native slots bind their own contents. The plugin slot also
+			// subscribes to replacements of its drawing callback.
+			return heading{workspace: a.pluginWorkspace, label: slots.DetailsLabel, custom: true}
 		}
 	})
 	ui.Dynamic(func() {
 		h := identity.Get()
-		if h.snapshot {
-			a.Observe()
-		}
 		var draw func(*ui.Context)
 		if h.custom {
 			draw = a.workspaceSlots().DetailsHeader
