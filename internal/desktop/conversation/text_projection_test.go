@@ -446,3 +446,36 @@ func TestPublishedComplexRowsIgnoreIdleDeliveries(t *testing.T) {
 		t.Fatalf("lost update: %q", tt.Texts())
 	}
 }
+
+func TestPublishedSessionStatusLeavesTranscriptMounted(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+	turns := []Turn{reviewTurn(), {ID: "last", User: "Next", Reply: Reply{Status: Completed, Blocks: []Block{{Text: "Done"}}}}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "chat", turns, session, a)
+	}, 1040, 1080)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Frame()
+	refresh := func() {
+		a.generation++
+		s.UpdateSession("chat", turns, session, a)
+	}
+	edit := i18n.In("en", "message_edit")
+	for _, status := range []Connection{Offline, Reconnecting, Connected} {
+		session.Connection, session.ReadOnly = status, status != Connected
+		for i := range turns {
+			turns[i].Controls.ReadOnly = session.ReadOnly
+		}
+		checkRowRefresh(t, tt, false, refresh)
+		if tt.HasText(i18n.In("en", "plugins_view_offline")) != (status == Offline) ||
+			tt.HasText(i18n.In("en", "chat_reconnecting")) != (status == Reconnecting) {
+			t.Fatalf("connection %v: %q", status, tt.Texts())
+		}
+		if _, shown := tt.AccessByRole(ui.RoleButton, edit); shown == session.ReadOnly {
+			t.Fatalf("stale edit action on connection %v", status)
+		}
+	}
+}

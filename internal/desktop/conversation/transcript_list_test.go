@@ -451,9 +451,15 @@ func TestCompletedTextRetainsOnlyUnchangedRows(t *testing.T) {
 		}
 	}
 	sess.Connection = Offline
-	refresh(true)
+	refresh(false)
+	if !tt.HasText(i18n.In("en", "plugins_view_offline")) {
+		t.Fatal("offline banner missing")
+	}
 	sess.Connection = Connected
-	refresh(true)
+	refresh(false)
+	if tt.HasText(i18n.In("en", "plugins_view_offline")) {
+		t.Fatal("offline banner survived reconnect")
+	}
 	a.generation++
 	refresh(true)
 	reading := false

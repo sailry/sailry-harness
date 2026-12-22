@@ -126,8 +126,12 @@ func (m *sessionMount) streamTail() (streamShape, string) {
 			return streamShape{}, ""
 		}
 		shape.hideMenus, shape.hideChanges = s.HideTurnMenus, s.HideTurnChanges
-		shape.older, shape.connection = s.Older, s.Connection
-		shape.loading, shape.loadingOlder, shape.failed, shape.readonly = s.Loading, s.LoadingOlder, s.OlderFailed, s.ReadOnly
+		shape.older = s.Older
+		shape.loading, shape.loadingOlder, shape.failed = s.Loading, s.LoadingOlder, s.OlderFailed
+		// Legacy text-only appends bypass the session revision entirely.
+		if shape.generation == 0 {
+			shape.connection, shape.readonly = s.Connection, s.ReadOnly
+		}
 	}
 	return shape, b.Text
 }

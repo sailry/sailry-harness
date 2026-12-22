@@ -44,9 +44,8 @@ type textPresentation struct {
 	user, anchor                                 string
 	sent, finished                               time.Time
 	elapsed                                      time.Duration
-	reading, compact, last, notice, userExpanded bool
-	readonly, hideMenus, hideChanges             bool
-	connection                                   Connection
+	reading, compact, notice, userExpanded       bool
+	hideMenus, hideChanges                       bool
 }
 
 func (m *sessionMount) completedText(i int, prev *textProjection) *textProjection {
@@ -419,8 +418,7 @@ func (m *sessionMount) presentation(i int) textPresentation {
 	return textPresentation{
 		invalidation: m.invalidation, speakers: s.speakerMode(), user: t.User,
 		sent: t.Sent, finished: r.Finished, elapsed: r.Elapsed, notice: r.Notice,
-		reading: reading, compact: m.state.CompactDisplay, last: s.Connection != Connected && i == len(m.turns)-1,
-		readonly: s.ReadOnly, connection: s.Connection,
+		reading: reading, compact: m.state.CompactDisplay,
 		hideMenus: s.HideTurnMenus, hideChanges: s.HideTurnChanges,
 		anchor: m.state.anchorsMD[m.id], userExpanded: m.state.opened("user-more-" + t.ID),
 	}

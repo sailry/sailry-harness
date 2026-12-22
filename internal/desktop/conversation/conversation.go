@@ -898,9 +898,33 @@ func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess 
 			renderResult(c)
 			if last && sess != nil {
 				s.diagnostic(c, sess.Diagnostic)
+			}
+			// Connection and quote permission belong to the session. A
+			// reconnect must not replace the text under an active selection.
+			readonly := func() bool { return sess != nil && sess.ReadOnly }
+			if cache := s.cache; cache != nil && cache.mount != nil {
+				m := cache.mount
+				readonly = func() bool {
+					m.revision.Get()
+					return m.session != nil && m.session.ReadOnly
+				}
+				ui.DynamicOn(func() Connection {
+					if cache.last() {
+						m.revision.Get()
+						if m.session != nil {
+							return m.session.Connection
+						}
+					}
+					return Connected
+				}, func(status Connection) {
+					if status != Connected {
+						banner(c, m.session)
+					}
+				})
+			} else if last {
 				banner(c, sess)
 			}
-			s.selection(c, session, col, sess != nil && sess.ReadOnly, actions)
+			s.selection(c, session, col, readonly, actions)
 		}()
 		if s.cache != nil && s.cache.mount != nil {
 			s.cache.mount.olderMarker(t.ID)

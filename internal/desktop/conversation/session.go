@@ -187,7 +187,7 @@ const selectionGap = 8
 // bubble's own box, and an end outside every box widens the lines to the
 // nearest box's edge. A selection made with the keyboard takes the boxes
 // themselves.
-func (s *State) selection(c *ui.Context, session string, turn ui.Element, readonly bool, actions Actions) {
+func (s *State) selection(c *ui.Context, session string, turn ui.Element, readonly func() bool, actions Actions) {
 	slot := s.renderSlot
 	if slot == "" {
 		slot = session
