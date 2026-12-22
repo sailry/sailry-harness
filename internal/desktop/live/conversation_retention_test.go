@@ -1,6 +1,7 @@
 package live
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -417,7 +418,16 @@ func TestTranscriptAdmissionKeepsHistoryResources(t *testing.T) {
 			snapshot.Node, snapshot.Sequence = protocol.NodeID{1}, 10
 			snapshot.Page = cacheTestPage(id, 1, "Previous")
 			const url = "https://example.test/history.png"
-			snapshot.Page.Entries[1].Parts[0].Data = "Earlier answer\n\n![Plot](" + url + ")\n\n| Chart | Status |\n|---|---|\n| History | Visible |"
+			answer := &snapshot.Page.Entries[1]
+			text := "Earlier answer\n\n![Plot](" + url + ")\n\n| Chart | Status |\n|---|---|\n| History | Visible |"
+			if queued {
+				// The preceding run stopped during compaction. Its retained
+				// progress must not keep waking the historical table.
+				snapshot.Page.Runs[0].Status = protocol.ConversationStatusInterrupted
+				text += strings.Repeat("\n| History | Visible |", 24)
+				answer.Parts = append(answer.Parts, protocol.ConversationPart{Kind: "resource", Data: json.RawMessage(`{"type":"compacting","started_ms":1000}`)})
+			}
+			answer.Parts[0].Data = text
 			next := cacheTestPage(id, 2, "Next")
 			run := next.Runs[0]
 			file := protocol.Attachment{ID: protocol.AttachmentID{4}, Spec: protocol.AttachmentSpec{Name: "input.txt", MediaType: "text/plain", Size: 8}}
@@ -498,6 +508,17 @@ func TestTranscriptAdmissionKeepsHistoryResources(t *testing.T) {
 			deliver("entry", entry)
 			if len(cv.Turns) != 2 || len(cv.Turns[1].Files) != 1 || cv.Turns[1].Files[0].ID != file.ID.String() {
 				t.Fatal("input was not published exactly once")
+			}
+			before := len(tt.Remakes())
+			for range 9 {
+				tt.Advance(100 * time.Millisecond)
+				r.App.NotifySession(cv.ID)
+				tt.Frame()
+			}
+			for _, rec := range tt.Remakes()[before:] {
+				if rec.Remade() && strings.Contains(rec.At, "transcript_list.go:") {
+					t.Fatalf("waiting for the first token rebuilt a turn: %+v", rec)
+				}
 			}
 		})
 	}

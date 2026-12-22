@@ -512,7 +512,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 			if draft.Author == "assistant" && draft.Turn == owner && t.Reply.Status == conversation.Running && blockCount > segmentFrom(t) {
 				progress.apply(t.Reply.Blocks[blockCount-1].Retry, phase)
 			}
-			if phase != conversation.PhaseNone {
+			if t.Reply.Status.Active() && phase != conversation.PhaseNone {
 				t.Reply.Phase = phase
 				// Reasoning the transcript does not show keeps the returned
 				// call's sweep, so a brief thought does not flash a phase row.
@@ -1704,6 +1704,11 @@ func projectResource(reply *conversation.Reply, data any, compacting *time.Time)
 			reply.Blocks = append(reply.Blocks, conversation.Block{Kind: conversation.RetryBlock, Retry: v})
 		}
 	case "compacting":
+		// A progress event can outlive its run in the page or a late draft.
+		// Only live replies own a phase clock. Summaries are separate parts.
+		if !reply.Status.Active() {
+			return
+		}
 		reply.Phase = conversation.Compacting
 		var started struct {
 			Started int64 `json:"started_ms"`

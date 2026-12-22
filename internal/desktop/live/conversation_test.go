@@ -38,6 +38,45 @@ import (
 	connectordesktop "github.com/sailry/sailry-harness/modules/connectors/desktop"
 )
 
+func TestTranscriptCompactionClocksFollowActiveRuns(t *testing.T) {
+	page := protocol.DefaultConversationPage()
+	page.Session = protocol.SessionID{1}
+	start, finish := int64(1000), int64(5000)
+	interrupted, completed, running := protocol.TurnID{1}, protocol.TurnID{2}, protocol.TurnID{3}
+	page.Runs = []protocol.ConversationRun{
+		{Turn: interrupted, Kind: "task", Status: "interrupted", StartedMs: &start, FinishedMs: &finish},
+		{Turn: completed, Kind: "task", Status: "completed", StartedMs: &start, FinishedMs: &finish},
+		{Turn: running, Kind: "task", Status: "running", StartedMs: &start},
+	}
+	progress := protocol.ConversationPart{Kind: "resource", Data: json.RawMessage(`{"type":"compacting","started_ms":2000}`)}
+	page.Entries = []protocol.ConversationEntry{
+		{ID: "progress", Turn: interrupted, Author: "assistant", Parts: []protocol.ConversationPart{progress}},
+		{ID: "summary", Turn: completed, Author: "system", Parts: []protocol.ConversationPart{{Kind: "compaction", Data: "Saved summary"}}},
+		{ID: "active", Turn: running, Author: "assistant", Parts: []protocol.ConversationPart{progress}},
+	}
+	// A draft may still be present in the snapshot that ends its run.
+	snapshot := protocol.ConversationSnapshot{Page: page, Drafts: []protocol.ConversationDraft{{ID: "late", Turn: completed, Author: "assistant", Parts: []protocol.ConversationPart{progress}}}}
+	turns, _, _, _, clocks := projectTranscript(client.ConversationState{Connected: true, Snapshot: snapshot}, "en")
+	if len(turns) != 3 {
+		t.Fatalf("got %d turns", len(turns))
+	}
+	for _, now := range []int64{6000, 8000} {
+		clocks.advance(turns, time.UnixMilli(now))
+		for i := range 2 {
+			r := turns[i].Reply
+			if _, tracked := clocks[i]; tracked || r.Phase != conversation.PhaseNone || r.PhaseElapsed != 0 || r.Elapsed != 4*time.Second {
+				t.Errorf("historical turn %d has phase %v, phase elapsed %v, elapsed %v, tracked %t", i, r.Phase, r.PhaseElapsed, r.Elapsed, tracked)
+			}
+		}
+		if r := turns[2].Reply; r.Phase != conversation.Compacting || r.PhaseElapsed != time.Duration(now-2000)*time.Millisecond {
+			t.Errorf("active compaction has phase %v, elapsed %v", r.Phase, r.PhaseElapsed)
+		}
+	}
+	if b := turns[1].Reply.Blocks; len(b) != 1 || b[0].Kind != conversation.CompactionBlock || b[0].Text != "Saved summary" {
+		t.Fatal("lost the committed compaction summary")
+	}
+}
+
 func TestConversationProjection(t *testing.T) {
 	t.Run("controller login waits within the active turn", func(t *testing.T) {
 		page := protocol.DefaultConversationPage()
