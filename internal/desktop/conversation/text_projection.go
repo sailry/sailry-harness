@@ -311,6 +311,7 @@ type publishedTranscript interface {
 
 type publishedRow struct {
 	outgoing   bool
+	noticeOnly bool
 	compaction *Compaction
 	extras     inputExtras
 	history    bool
@@ -375,14 +376,23 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	sameInput := func() bool {
 		return prev.extras.matches(m, t.ID, t.ExternalSender, t.Origin, t.Marker) && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t)
 	}
-	// The temporary input is owned by the sender. Its admission label
-	// follows Delivery while its bubble and image handles stay mounted.
-	if t.InputOnly && t.Delivery != NoDelivery {
+	// Both a pending send and a published external notice display just
+	// the input. Only the former has a live delivery label. A segmented
+	// notice can also display reply blocks, so keep it on the full path.
+	outgoing := t.InputOnly && t.Delivery != NoDelivery
+	noticeOnly := t.InputOnly && t.Delivery == NoDelivery && !t.Arriving && len(t.Segments) == 0 &&
+		t.Reply.Notice && t.ExternalSender != nil && key.resources != 0
+	if outgoing || noticeOnly {
 		key.generation, key.catalog = 0, 0
-		if prev != nil && prev.outgoing && prev.key == key && sameInput() {
+		if noticeOnly {
+			// Recheck the sender, references and attachments on an in-place
+			// notification. Their resource owner is part of the key.
+			key.invalidation = 0
+		}
+		if prev != nil && prev.outgoing == outgoing && prev.noticeOnly == noticeOnly && prev.key == key && sameInput() {
 			return prev
 		}
-		next := &publishedRow{outgoing: true, key: key, revision: revision}
+		next := &publishedRow{outgoing: outgoing, noticeOnly: noticeOnly, key: key, revision: revision}
 		if !next.input.capture(t.Images, t.Files) || !next.guidance.capture(m, t) {
 			return nil
 		}
@@ -392,7 +402,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if t.Arriving || t.InputOnly || t.Delivery != NoDelivery {
 		return nil
 	}
-	if prev != nil && prev.outgoing {
+	if prev != nil && (prev.outgoing || prev.noticeOnly) {
 		prev = nil
 	}
 	if t.Reply.Status.Active() {
