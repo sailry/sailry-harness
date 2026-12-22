@@ -48,6 +48,14 @@ func (p *conversationOutgoing) observeDelivery(stage string) {
 }
 
 func (x *conversationActions) stageOutgoing(message composer.Message) *conversationOutgoing {
+	pending := x.prepareOutgoing(message)
+	if pending != nil {
+		x.r.App.NotifySessionOn(x.cv.Node, x.cv.ID)
+	}
+	return pending
+}
+
+func (x *conversationActions) prepareOutgoing(message composer.Message) *conversationOutgoing {
 	if x.r.composerOutgoing == nil {
 		x.r.composerOutgoing = map[string]*conversationOutgoing{}
 	}
@@ -91,7 +99,6 @@ func (x *conversationActions) stageOutgoing(message composer.Message) *conversat
 	if x.mounted == nil || x.transcriptSlot != "" {
 		x.r.App.Messages.FollowOutgoing(x.transcriptSlot, x.cv.ID)
 	}
-	x.r.App.NotifySessionOn(x.cv.Node, x.cv.ID)
 	return pending
 }
 

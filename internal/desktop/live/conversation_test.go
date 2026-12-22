@@ -1312,6 +1312,9 @@ func TestComposerSendRouting(t *testing.T) {
 				config := session.Config
 				config.Mode = "plan"
 				r.saveComposerConfig(session, config, nil)
+				// Make the acknowledgement ready for the very next UI
+				// publication, including the staged input itself.
+				r.workers.Wait()
 				message.Mode = composer.Plan
 			}
 			creations := func() int {

@@ -1097,7 +1097,13 @@ func (x *conversationActions) submit(m composer.Message, guide, queue bool, draf
 	}
 	var pending *conversationOutgoing
 	if !guide && !queue {
-		pending = x.stageOutgoing(m)
+		pending = x.prepareOutgoing(m)
+		if pending != nil {
+			// Publishing the staged input may synchronously drain a queued
+			// configuration acknowledgement. Register the send first so it
+			// cannot resume with the pre-save session revision.
+			defer x.r.App.NotifySessionOn(x.cv.Node, x.cv.ID)
+		}
 	}
 	if exists && session.Profile != nil && session.Profile.Source != x.r.controller.Target() {
 		x.r.discardCapturedOutgoing(x.cv.ID, pending)
