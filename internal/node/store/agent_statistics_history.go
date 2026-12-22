@@ -46,24 +46,33 @@ type agentStatisticsRange struct {
 // history revision when it rebuilds all event membership; a fork has a new ID.
 // Compare the actual turn sets, as delegation membership changes independently
 // of both the session revision and its last visible event.
+//
+// Group identical captured inputs before parsing provider catalogs. The rowid
+// buckets bound each result array even when a whole session has one model.
+// Only the fields affecting statistics contribute to the capture fingerprint.
 const agentStatisticsTurns = `WITH membership AS (
  SELECT turn,1 AS own,0 AS child FROM conversation_turns WHERE session=?1
  UNION ALL
  SELECT d.turn,0,1 FROM conversation_turns h JOIN agent_delegations d ON d.parent_turn=h.turn WHERE h.session=?1),
- selected AS (SELECT turn,max(own) AS own,max(child) AS child FROM membership GROUP BY turn)
- SELECT t.id,t.rowid,t.kind='task',h.own,h.child,
- CASE WHEN h.own THEN coalesce(json_extract(a.body,'$.status') IN ('completed','failed','cancelled','interrupted'),0) ELSE 0 END,
- coalesce((SELECT e.sequence FROM agent_events e WHERE e.turn=t.id ORDER BY e.sequence DESC LIMIT 1),0),
- json_array(a.turn IS NOT NULL,r.session IS NOT NULL,json_valid(coalesce(t.config_override,r.config)),json_valid(a.provider),
- CASE WHEN json_valid(coalesce(t.config_override,r.config)) THEN json_extract(coalesce(t.config_override,r.config),'$.model') ELSE CAST(coalesce(t.config_override,r.config) AS TEXT) END,
- CASE WHEN json_valid(a.provider) THEN json_array(json_extract(a.provider,'$.id'),json_extract(a.provider,'$.api'),
-  json_extract(a.provider,'$.preset.source.kind'),json_extract(a.provider,'$.preset.id'),
-  (SELECT json_extract(model.value,'$.context') FROM json_each(a.provider,'$.models') model
-   WHERE CASE WHEN json_valid(model.value) AND json_valid(coalesce(t.config_override,r.config)) THEN json_extract(model.value,'$.id')=json_extract(coalesce(t.config_override,r.config),'$.model') END LIMIT 1))
- ELSE CAST(a.provider AS TEXT) END,CAST(media.body AS TEXT))
+ selected AS (SELECT turn,max(own) AS own,max(child) AS child FROM membership GROUP BY turn),
+ captures AS MATERIALIZED (
+ SELECT a.turn IS NOT NULL AS has_run,r.session IS NOT NULL AS has_revision,
+ coalesce(t.config_override,r.config) AS settings,a.provider AS provider,media.body AS media_body,
+ json_group_array(json_object('id',t.id,'position',t.rowid,'task',t.kind='task','own',h.own,'child',h.child,
+ 'terminal',CASE WHEN h.own THEN coalesce(json_extract(a.body,'$.status') IN ('completed','failed','cancelled','interrupted'),0) ELSE 0 END,
+ 'sequence',coalesce((SELECT e.sequence FROM agent_events e WHERE e.turn=t.id ORDER BY e.sequence DESC LIMIT 1),0))) AS turns
  FROM selected h JOIN turns t ON t.id=h.turn LEFT JOIN agent_runs a ON a.turn=t.id
  LEFT JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision
- LEFT JOIN session_media media ON media.session=t.session`
+ LEFT JOIN session_media media ON media.session=t.session
+ GROUP BY t.rowid/1024,a.turn IS NOT NULL,r.session IS NOT NULL,coalesce(t.config_override,r.config),a.provider,media.body)
+ SELECT turns,json_array(has_run,has_revision,json_valid(settings),json_valid(provider),
+ CASE WHEN json_valid(settings) THEN json_extract(settings,'$.model') ELSE CAST(settings AS TEXT) END,
+ CASE WHEN json_valid(provider) THEN json_array(json_extract(provider,'$.id'),json_extract(provider,'$.api'),
+  json_extract(provider,'$.preset.source.kind'),json_extract(provider,'$.preset.id'),
+  (SELECT json_extract(model.value,'$.context') FROM json_each(provider,'$.models') model
+   WHERE CASE WHEN json_valid(model.value) AND json_valid(settings) THEN json_extract(model.value,'$.id')=json_extract(settings,'$.model') END LIMIT 1))
+ ELSE CAST(provider AS TEXT) END,CAST(media_body AS TEXT))
+ FROM captures`
 
 func readAgentStatisticsTurns(ctx context.Context, db *sql.Conn, session protocol.SessionID) (map[string]agentStatisticsTurn, uint64, error) {
 	rows, err := db.QueryContext(ctx, agentStatisticsTurns, session.String())
@@ -72,18 +81,31 @@ func readAgentStatisticsTurns(ctx context.Context, db *sql.Conn, session protoco
 	}
 	turns := map[string]agentStatisticsTurn{}
 	var rounds uint64
+	var body, capture sql.RawBytes
+	var batch []struct {
+		ID                         string
+		Position, Sequence         uint64
+		Task, Own, Child, Terminal int
+	}
 	for rows.Next() {
-		var id string
-		var capture []byte
-		var turn agentStatisticsTurn
-		if err := rows.Scan(&id, &turn.position, &turn.task, &turn.own, &turn.child, &turn.terminal, &turn.sequence, &capture); err != nil {
+		if err := rows.Scan(&body, &capture); err != nil {
 			rows.Close()
 			return nil, 0, err
 		}
-		turn.capture = sha256.Sum256(capture)
-		turns[id] = turn
-		if turn.own && turn.task && turn.sequence != 0 {
-			rounds++
+		if err := json.Unmarshal(body, &batch); err != nil {
+			rows.Close()
+			return nil, 0, err
+		}
+		digest := sha256.Sum256(capture)
+		for _, row := range batch {
+			turn := agentStatisticsTurn{
+				position: row.Position, sequence: row.Sequence, task: row.Task != 0, own: row.Own != 0,
+				child: row.Child != 0, terminal: row.Terminal != 0, capture: digest,
+			}
+			turns[row.ID] = turn
+			if turn.own && turn.task && turn.sequence != 0 {
+				rounds++
+			}
 		}
 	}
 	return turns, rounds, errors.Join(rows.Err(), rows.Close())

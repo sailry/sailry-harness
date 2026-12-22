@@ -441,3 +441,60 @@ func BenchmarkReadAgentStatisticsHistory(b *testing.B) {
 		})
 	}
 }
+
+func TestAgentStatisticsSharedCapturesKeepTurnFacts(t *testing.T) {
+	t.Parallel()
+	storage, node, session, first, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		message := canonical.NewMessage(canonical.Assistant, canonical.Text(0, "Answer"))
+		record := canonical.NewRecord(first, "message", &message, now)
+		record.Provenance.Author = "assistant"
+		if _, _, err := AppendCanonical(ctx, db, session.ID, record); err != nil {
+			return err
+		}
+		if _, _, err := FinishTurn(ctx, db, first, protocol.ConversationStatusCompleted, nil, now); err != nil {
+			return err
+		}
+		second, err := delegationFixtureParent(ctx, db, node, session, now)
+		if err != nil {
+			return err
+		}
+		before, rounds, err := readAgentStatisticsTurns(ctx, db, session.ID)
+		if err != nil {
+			return err
+		}
+		a, b := before[first.String()], before[second.String()]
+		if len(before) != 2 || rounds != 1 || a.sequence == 0 || b.sequence != 0 || a.position >= b.position || !a.terminal || b.terminal || a.capture != b.capture {
+			return fmt.Errorf("different turn facts did not survive shared settings: %+v", before)
+		}
+		for _, tc := range []struct {
+			statement string
+			changed   bool
+		}{
+			{`UPDATE agent_runs SET provider=json_set(provider,'$.name','Renamed') WHERE turn=?1`, false},
+			{`UPDATE agent_runs SET provider=json_set(provider,'$.models[0].context',64000) WHERE turn=?1`, true},
+			{`UPDATE agent_runs SET provider=json_set(provider,'$.models[0].context',32000) WHERE turn=?1`, false},
+			{`UPDATE turns SET config_override='{"model":"different"}' WHERE id=?1`, true},
+		} {
+			if _, err := db.ExecContext(ctx, tc.statement, second.String()); err != nil {
+				return err
+			}
+			got, n, err := readAgentStatisticsTurns(ctx, db, session.ID)
+			if err != nil {
+				return err
+			}
+			next := got[second.String()]
+			if (next.capture != b.capture) != tc.changed {
+				return fmt.Errorf("wrong capture invalidation after %s", tc.statement)
+			}
+			next.capture = b.capture
+			if n != rounds || got[first.String()] != a || next != b {
+				return fmt.Errorf("turn facts changed after %s", tc.statement)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
