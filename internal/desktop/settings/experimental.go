@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -17,13 +19,26 @@ func experimental(c *ui.Context, m *Model) {
 			})
 		})
 	}
+	var snapshot *[]kit.TreemapGroup
+	memory := ObserveValue(m, func() *[]kit.TreemapGroup {
+		if snapshot == nil || !slices.EqualFunc(*snapshot, m.Memory, func(a, b kit.TreemapGroup) bool {
+			return a.ID == b.ID && a.Label == b.Label && a.Detail == b.Detail && slices.Equal(a.Items, b.Items)
+		}) {
+			groups := slices.Clone(m.Memory)
+			for i := range groups {
+				groups[i].Items = slices.Clone(groups[i].Items)
+			}
+			snapshot = &groups
+		}
+		return snapshot
+	})
+	visible := ui.NewMemo(func() bool { return len(*memory()) != 0 })
 	ui.Dynamic(func() {
-		m.observe()
-		if len(m.Memory) == 0 {
+		if !visible.Get() {
 			return
 		}
 		kit.Group(c, "memory", i18n.T(c, "settings_ram"), "", nil, func() {
-			kit.Treemap(c, "memory-map", m.Memory, kit.TreemapOptions{})
+			kit.Treemap(c, "memory-map", func() []kit.TreemapGroup { return *memory() }, kit.TreemapOptions{})
 		})
 	})
 }

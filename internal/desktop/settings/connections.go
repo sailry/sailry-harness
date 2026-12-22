@@ -77,12 +77,32 @@ type ConnectionForm struct {
 
 // HostRename keeps a local draft keyed by node, independent of list ordering.
 type HostRename struct {
-	open     bool
-	id, name string
+	generation uint64
+	open       bool
+	id, name   string
 }
 
 func (d *HostRename) Open(id, name string) {
-	*d = HostRename{open: true, id: id, name: name}
+	*d = HostRename{generation: d.generation + 1, open: true, id: id, name: name}
+}
+
+// HostRenameDialog follows dialog ownership while allowing an active
+// text field to keep its draft across device and latency updates.
+func (m *Model) HostRenameDialog(c *ui.Context) {
+	d := &m.pairing.Rename
+	type owner struct {
+		open       bool
+		generation uint64
+	}
+	active := ObserveValue(m, func() owner { return owner{d.open, d.generation} })
+	ui.Dynamic(func() {
+		if active().open {
+			d.Dialog(c, &ConnectionActions{RenameHost: func(id, name string) bool {
+				a := m.ConnectionActions
+				return a != nil && a.RenameHost != nil && a.RenameHost(id, name)
+			}})
+		}
+	})
 }
 
 func (d *HostRename) Dialog(c *ui.Context, actions *ConnectionActions) {

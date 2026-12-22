@@ -87,3 +87,46 @@ func textInput(field *string) *ui.TextInputElement {
 	value := ui.NewSignal(*field)
 	return ui.TextInput(value).OnChange(func() { *field = value.Peek() })
 }
+
+// ObserveValue tracks a setting without making the surrounding controls
+// depend on every host notification.
+func ObserveValue[T comparable](m *Model, read func() T) func() T {
+	return ui.NewMemo(func() T {
+		m.observe()
+		return read()
+	}).Get
+}
+
+// ObserveRows owns the last displayed values. Host adapters may replace a
+// slice with an equal copy or edit it in place. Copy only on a real change.
+func ObserveRows[T comparable](m *Model, read func() []T) func() []T {
+	return ObserveRowsBy(m, read, func(t T) T { return t })
+}
+
+// ObserveRowsBy compares only what the row displays. The projection should
+// return values independent of any mutable storage in the underlying slice.
+func ObserveRowsBy[T any, R comparable](m *Model, read func() []T, project func(T) R) func() []R {
+	var snapshot *[]R
+	value := ObserveValue(m, func() *[]R {
+		rows := read()
+		if snapshot != nil && len(*snapshot) == len(rows) {
+			same := true
+			for i, row := range rows {
+				if project(row) != (*snapshot)[i] {
+					same = false
+					break
+				}
+			}
+			if same {
+				return snapshot
+			}
+		}
+		next := make([]R, len(rows))
+		for i, row := range rows {
+			next[i] = project(row)
+		}
+		snapshot = &next
+		return snapshot
+	})
+	return func() []R { return *value() }
+}

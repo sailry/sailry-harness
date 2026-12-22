@@ -8,6 +8,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 var testCatalog = i18n.New(Locales)
@@ -32,7 +33,7 @@ func TestHooksUseDesktopWithoutProject(t *testing.T) {
 		return local, true
 	}
 	saves := 0
-	state.SaveHooks = func(settings.HookSettings) bool { saves++; return true }
+	state.SaveHooks = func(settings.HookSettings) bool { t.Fatal("stale hook action"); return false }
 	tester := ui.NewTester(func() {
 		c := ui.Current()
 		i18n.Bind(c, testCatalog)
@@ -40,19 +41,39 @@ func TestHooksUseDesktopWithoutProject(t *testing.T) {
 		settings.Page(c, state, nil, settings.Look{})
 	}, 940, 700)
 	t.Cleanup(tester.Close)
+	defer uitest.CheckSignals(t, tester)
 	tester.SetLocale("zh-CN")
 	tester.Frame()
 	label := testCatalog.In("zh-CN", "project_host")
 	if _, found := tester.AccessByRole(ui.RoleMenuButton, label); found || state.ManagedNode != "" || !tester.HasText(testCatalog.In("zh-CN", "hooks_empty")) {
 		t.Fatalf("desktop hooks exposed an executor picker or lost their empty state: %q", tester.Texts())
 	}
-	if err := tester.Click(testCatalog.In("zh-CN", "hooks_add")); err != nil {
-		t.Fatal(err)
+	add, found := tester.AccessByRole(ui.RoleButton, testCatalog.In("zh-CN", "hooks_add"))
+	if !found {
+		t.Fatal("missing button")
 	}
+	tester.Press(add.Bounds.Center(), 0)
+	tester.Frame()
+	state.SaveHooks = func(settings.HookSettings) bool { saves++; return true }
+	start := len(tester.Remakes())
+	for range 4 {
+		state.Refresh()
+		tester.Frame()
+	}
+	for _, change := range tester.Remakes()[start:] {
+		if change.Retired > 0 {
+			t.Fatalf("unchanged page replaced controls: %+v", change)
+		}
+	}
+	tester.Release(add.Bounds.Center())
 	tester.Frame()
 	if !p.hook.open || p.hook.binding.target != local {
 		t.Fatal("the empty host did not open its own hook editor")
 	}
+	if !p.hook.binding.save(settings.HookSettings{}) || saves != 1 {
+		t.Fatal("new editor did not capture latest action")
+	}
+	saves = 0
 	command := testCatalog.In("zh-CN", "hooks_command")
 	field, found := tester.AccessByRole(ui.RoleTextField, command)
 	if !found || field.Disabled {

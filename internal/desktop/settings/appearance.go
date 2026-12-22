@@ -86,27 +86,33 @@ func appearance(c *ui.Context, look Look, m *Model) {
 		ui.DynamicOn(func() backgroundKey { m.observe(); return backgroundKey{bg.File, bg.AutoDim} }, func(backgroundKey) { customBackground(c, look, m) })
 	}
 	transparency(c, look.Surfaces, changed)
-	ui.Dynamic(func() {
-		m.observe()
-		look.Actions = m.AppearanceActions
-		kit.Group(c, "packages", i18n.T(c, "appearance_packages"), "", func() {
-			// Checking for updates asks the network; importing reads a file.
-			kit.SecondaryBusy(c, i18n.T(c, "plugins_check_updates"), m.Busy[BusyThemes]).Key("updates").OnClick(func() {
-				if look.Actions != nil && look.Actions.CheckUpdates != nil {
-					look.Actions.CheckUpdates()
+	themePackages(c, look, m)
+}
+
+func themePackages(c *ui.Context, look Look, m *Model) {
+	d := &m.view.theme
+	d.refresh = m.Refresh
+	kit.Group(c, "packages", i18n.T(c, "appearance_packages"), "", func() {
+		busy := ObserveValue(m, func() bool { return m.Busy[BusyThemes] })
+		ui.Dynamic(func() {
+			kit.SecondaryBusy(c, i18n.T(c, "plugins_check_updates"), busy()).Key("updates").OnClick(func() {
+				if a := m.AppearanceActions; a != nil && a.CheckUpdates != nil {
+					a.CheckUpdates()
 					return
 				}
 				appearanceNotice(c, look.Live)
 			})
-			label := i18n.T(c, "appearance_import")
-			kit.Primary(c, label, false).Key("import").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) }).OnClick(func() {
-				if look.Actions != nil && look.Actions.Import != nil {
-					look.Actions.Import()
-					return
-				}
-				appearanceNotice(c, look.Live)
-			})
-		}, func() {
+		})
+		label := i18n.T(c, "appearance_import")
+		kit.Primary(c, label, false).Key("import").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) }).OnClick(func() {
+			if a := m.AppearanceActions; a != nil && a.Import != nil {
+				a.Import()
+				return
+			}
+			appearanceNotice(c, look.Live)
+		})
+	}, func() {
+		columns := func() style.TrackList {
 			cols := 3
 			if w := c.Size().Get().Width; w > 0 {
 				if w < 640 {
@@ -115,56 +121,74 @@ func appearance(c *ui.Context, look Look, m *Model) {
 					cols = 2
 				}
 			}
-			gallery := ui.Box().Key("gallery").Style(style.Columns(style.Repeat(cols, style.Fr(1))), style.Gap(12), style.Width(style.Fill))
-			d := &m.view.theme
-			d.refresh = m.Refresh
-			d.live = look.Live
-			d.actions = look.Actions
-			gallery.Children(func() {
-				for _, pkg := range theme.Packages() {
-					themeCard(c, pkg, look, d)
+			return style.Repeat(cols, style.Fr(1))
+		}
+		packages := ObserveRows(m, theme.Packages)
+		selected := ObserveValue(m, func() *theme.Package { return theme.Find(*look.Theme) })
+		ui.Box().Key("gallery").Style(style.Columns(columns), style.Gap(12), style.Width(style.Fill)).Children(func() {
+			ui.For(packages, func(pkg *theme.Package) string { return pkg.ID }, func(pkg *theme.Package) {
+				active := ui.NewMemo(func() bool { return selected() == pkg })
+				ui.Dynamic(func() { themeCard(c, pkg, look, m, active.Get()) })
+			})
+		})
+	})
+	type dialogState struct {
+		open          bool
+		pkg, removing *theme.Package
+	}
+	dialog := ObserveValue(m, func() dialogState { return dialogState{d.open, d.pkg, d.removing} })
+	ui.Dynamic(func() {
+		state := dialog()
+		details(c, d, look)
+		if pkg := state.removing; pkg != nil {
+			Confirm(c, "remove-theme", new(true), i18n.T(c, "appearance_uninstall"), i18n.T(c, "appearance_remove", "name", pkg.Name), i18n.T(c, "appearance_uninstall"), func(yes bool) {
+				d.removing = nil
+				defer m.Refresh()
+				if a := m.AppearanceActions; yes && a != nil && a.Uninstall != nil {
+					a.Uninstall(pkg, func(ok bool) {
+						if ok && *look.Theme == pkg.ID {
+							apply(theme.Builtin, look)
+						}
+					})
 				}
 			})
-			details(c, d, look)
-			if pkg := d.removing; pkg != nil {
-				open := true
-				Confirm(c, "remove-theme", &open, i18n.T(c, "appearance_uninstall"), i18n.T(c, "appearance_remove", "name", pkg.Name), i18n.T(c, "appearance_uninstall"), func(yes bool) {
-					d.removing = nil
-					if !yes {
-						return
-					}
-					if d.actions != nil && d.actions.Uninstall != nil {
-						d.actions.Uninstall(pkg, func(ok bool) {
-							if ok && *look.Theme == pkg.ID {
-								apply(theme.Builtin, look)
-							}
-						})
-					}
-				})
+		}
+	})
+	type importState struct {
+		preview       *ThemeImport
+		pkg           *theme.Package
+		open, pending bool
+	}
+	importing := ObserveValue(m, func() importState {
+		if a := m.AppearanceActions; a != nil && a.Preview != nil {
+			p := a.Preview
+			return importState{p, p.Package, p.Open && (p.details == nil || p.details.open), p.Pending}
+		}
+		return importState{}
+	})
+	ui.Dynamic(func() {
+		state := importing()
+		imported := state.preview
+		if imported == nil {
+			return
+		}
+		if !state.open {
+			imported.Open = false
+			m.AppearanceActions.Preview = nil
+			return
+		}
+		if imported.Package != nil {
+			if imported.details == nil || imported.details.pkg != imported.Package {
+				imported.details = &themeDetails{pkg: imported.Package, open: true, importing: imported, refresh: m.Refresh}
 			}
-			if look.Actions != nil && look.Actions.Preview != nil {
-				imported := look.Actions.Preview
-				if imported.Open && imported.Package != nil {
-					if imported.details == nil {
-						imported.details = &themeDetails{pkg: imported.Package, open: true, importing: imported}
-					}
-					imported.details.refresh = m.Refresh
-					details(c, imported.details, look)
-					imported.Open = imported.details.open
-				}
-				if !imported.Open {
-					look.Actions.Preview = nil
-				}
-			}
-		})
+			details(c, imported.details, look)
+		}
 	})
 }
 
 // themeDetails is the theme whose details dialog shows, if any.
 type themeDetails struct {
 	refresh   func()
-	live      bool
-	actions   *AppearanceActions
 	removing  *theme.Package
 	pkg       *theme.Package
 	open      bool
@@ -213,9 +237,9 @@ func name(c *ui.Context, pkg *theme.Package) string {
 // it applies the theme; its right-click menu is the system's: Apply, Details,
 // Homepage, Export and Uninstall, the last two for installed packages (the
 // built-in theme is not one).
-func themeCard(c *ui.Context, pkg *theme.Package, look Look, d *themeDetails) {
+func themeCard(c *ui.Context, pkg *theme.Package, look Look, model *Model, selected bool) {
 	p := theme.Of(c)
-	selected := theme.Find(*look.Theme) == pkg
+	d := &model.view.theme
 	title := name(c, pkg)
 	b := ui.ButtonBase().Key(pkg.ID).Label(title).Style(style.MinWidth(0), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border), style.Overflow(style.Clip), style.Cursor(style.CursorPointer)).AccessSelected(selected)
 	if selected {
@@ -245,11 +269,12 @@ func themeCard(c *ui.Context, pkg *theme.Package, look Look, d *themeDetails) {
 			})
 		})
 	}).OnClick(func() { apply(pkg, look); d.refresh() })
-	installed := pkg != theme.Builtin
-	if d.live {
-		installed = d.actions != nil && d.actions.Installed != nil && d.actions.Installed(pkg.ID)
-	}
 	b.ContextMenu(func(m *ui.Menu) {
+		installed := pkg != theme.Builtin
+		if look.Live {
+			a := model.AppearanceActions
+			installed = a != nil && a.Installed != nil && a.Installed(pkg.ID)
+		}
 		m.Item(i18n.T(c, "appearance_select")).Checked(selected).OnClick(func() {
 			defer d.refresh()
 			apply(pkg, look)
@@ -265,18 +290,18 @@ func themeCard(c *ui.Context, pkg *theme.Package, look Look, d *themeDetails) {
 		// Exporting writes a file and uninstalling removes the package.
 		m.Item(i18n.T(c, "appearance_export")).Disabled(!installed).OnClick(func() {
 			defer d.refresh()
-			if d.actions != nil && d.actions.Export != nil {
-				d.actions.Export(pkg)
+			if a := model.AppearanceActions; a != nil && a.Export != nil {
+				a.Export(pkg)
 			} else {
-				appearanceNotice(c, d.live)
+				appearanceNotice(c, look.Live)
 			}
 		})
 		m.Item(i18n.T(c, "appearance_uninstall")).Disabled(!installed).OnClick(func() {
 			defer d.refresh()
-			if d.actions != nil && d.actions.Uninstall != nil {
+			if a := model.AppearanceActions; a != nil && a.Uninstall != nil {
 				d.removing = pkg
 			} else {
-				appearanceNotice(c, d.live)
+				appearanceNotice(c, look.Live)
 			}
 		})
 	})
@@ -329,79 +354,81 @@ func details(c *ui.Context, d *themeDetails, look Look) {
 	w := func() float32 { return DialogWidth(c, 640) }
 	kit.Dialog(c, bind(&d.open, d.refresh), func(panel ui.Element) {
 		panel.Key("theme-details").Style(style.Width(w)).Label(title)
-		kit.DialogHeader(c, title)
-		kit.DialogBody(c).Key("body").Style(style.Shrink(1), style.MinHeight(0), style.Gap(16)).Children(func() {
-			columns := func() style.TrackList {
-				if w() < 520 {
-					return style.Repeat(1, style.Fr(1))
+		ui.Dynamic(func() {
+			kit.DialogHeader(c, title)
+			kit.DialogBody(c).Key("body").Style(style.Shrink(1), style.MinHeight(0), style.Gap(16)).Children(func() {
+				columns := func() style.TrackList {
+					if w() < 520 {
+						return style.Repeat(1, style.Fr(1))
+					}
+					return style.Repeat(2, style.Fr(1))
 				}
-				return style.Repeat(2, style.Fr(1))
-			}
-			ui.Box().Key("previews").Style(style.Columns(columns), style.Gap(12), style.Width(style.Fill)).Children(func() {
-				for _, dark := range []bool{false, true} {
-					label := i18n.T(c, map[bool]string{false: "appearance_light", true: "appearance_dark"}[dark])
-					ui.Column().Key(dark).Style(style.MinWidth(0), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border), style.Overflow(style.Clip)).Children(func() {
-						ThemeMiniature(c, pkg, dark)
-						ui.Text(label).Style(style.FontSize(kit.RowFont), style.Padding(8, 12), style.TextColor(p.MutedForeground))
-					})
-				}
-			})
-			if pkg.Description != "" {
-				ui.Text(pkg.Description).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
-			}
-			kit.Group(c, "information", i18n.T(c, "appearance_information"), "", nil, func() {
-				kit.Card(c, func() {
-					info := func(key, label, value string) {
-						kit.Row(c, key, label, "", func() {
-							ui.Text(value).Style(style.FontSize(kit.RowFont)).Selectable().Style(style.TextAlign(style.End), style.MaxWidth(func() float32 { return max(0, w()-88) * 0.55 }), style.TextColor(p.MutedForeground))
+				ui.Box().Key("previews").Style(style.Columns(columns), style.Gap(12), style.Width(style.Fill)).Children(func() {
+					for _, dark := range []bool{false, true} {
+						label := i18n.T(c, map[bool]string{false: "appearance_light", true: "appearance_dark"}[dark])
+						ui.Column().Key(dark).Style(style.MinWidth(0), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border), style.Overflow(style.Clip)).Children(func() {
+							ThemeMiniature(c, pkg, dark)
+							ui.Text(label).Style(style.FontSize(kit.RowFont), style.Padding(8, 12), style.TextColor(p.MutedForeground))
 						})
 					}
-					info("author", i18n.T(c, "appearance_author"), pkg.License.Author)
-					if pkg.Release != "" {
-						info("version", i18n.T(c, "settings_version"), pkg.Release)
-					} else {
-						info("version", i18n.T(c, "appearance_format_version"), fmt.Sprint(pkg.Version))
-					}
-					info("id", i18n.T(c, "appearance_identifier"), pkg.ID)
 				})
-			})
-			kit.Card(c, func() {
-				expanded := bind(&d.license)
-				parts := ui.CollapsibleBase(expanded)
-				parts.Trigger.Style(style.Width(style.Fill), style.MinHeight(48), style.Gap(12), style.Cursor(style.CursorPointer)).Children(func() {
-					ui.Text(i18n.T(c, "settings_license")).Style(style.FontSize(kit.RowFont), style.TextColor(p.SurfaceForeground))
-					ui.Spacer()
-					if pkg.License.Name != "" {
-						ui.Text(pkg.License.Name).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
-					}
-					ui.Icon(icons.ChevronDown).Style(style.FontSize(14), style.TextColor(p.MutedForeground), style.Rotate(func() float32 {
-						if expanded.Get() {
-							return 0
+				if pkg.Description != "" {
+					ui.Text(pkg.Description).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+				}
+				kit.Group(c, "information", i18n.T(c, "appearance_information"), "", nil, func() {
+					kit.Card(c, func() {
+						info := func(key, label, value string) {
+							kit.Row(c, key, label, "", func() {
+								ui.Text(value).Style(style.FontSize(kit.RowFont)).Selectable().Style(style.TextAlign(style.End), style.MaxWidth(func() float32 { return max(0, w()-88) * 0.55 }), style.TextColor(p.MutedForeground))
+							})
 						}
-						return -90
-					}))
-				})
-				parts.Panel(func(ui.Element) {
-					ui.Text(pkg.License.Text).Style(style.FontSize(kit.CaptionFont)).Selectable().Style(style.Padding(0, 0, 16, 0), style.TextColor(p.MutedForeground))
-				})
-			})
-		})
-		kit.DialogFooter(c, func() {
-			kit.Secondary(c, i18n.T(c, "close")).Key("close").OnClick(func() { d.open = false; d.refresh() })
-			if d.importing != nil {
-				kit.PrimaryBusy(c, i18n.T(c, "plugins_install"), false, d.importing.Pending).Key("install").OnClick(func() {
-					d.importing.Pending = true
-					d.importing.Install(func(ok bool) {
-						d.importing.Pending = false
-						if ok {
-							d.importing.Open = false
+						info("author", i18n.T(c, "appearance_author"), pkg.License.Author)
+						if pkg.Release != "" {
+							info("version", i18n.T(c, "settings_version"), pkg.Release)
+						} else {
+							info("version", i18n.T(c, "appearance_format_version"), fmt.Sprint(pkg.Version))
 						}
+						info("id", i18n.T(c, "appearance_identifier"), pkg.ID)
 					})
 				})
-			} else {
-				label := i18n.T(c, "appearance_select")
-				kit.Primary(c, label, false).Key("apply").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true)) }).OnClick(func() { apply(pkg, look); d.refresh() })
-			}
+				kit.Card(c, func() {
+					expanded := bind(&d.license)
+					parts := ui.CollapsibleBase(expanded)
+					parts.Trigger.Style(style.Width(style.Fill), style.MinHeight(48), style.Gap(12), style.Cursor(style.CursorPointer)).Children(func() {
+						ui.Text(i18n.T(c, "settings_license")).Style(style.FontSize(kit.RowFont), style.TextColor(p.SurfaceForeground))
+						ui.Spacer()
+						if pkg.License.Name != "" {
+							ui.Text(pkg.License.Name).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+						}
+						ui.Icon(icons.ChevronDown).Style(style.FontSize(14), style.TextColor(p.MutedForeground), style.Rotate(func() float32 {
+							if expanded.Get() {
+								return 0
+							}
+							return -90
+						}))
+					})
+					parts.Panel(func(ui.Element) {
+						ui.Text(pkg.License.Text).Style(style.FontSize(kit.CaptionFont)).Selectable().Style(style.Padding(0, 0, 16, 0), style.TextColor(p.MutedForeground))
+					})
+				})
+			})
+			kit.DialogFooter(c, func() {
+				kit.Secondary(c, i18n.T(c, "close")).Key("close").OnClick(func() { d.open = false; d.refresh() })
+				if d.importing != nil {
+					kit.PrimaryBusy(c, i18n.T(c, "plugins_install"), false, d.importing.Pending).Key("install").OnClick(func() {
+						d.importing.Pending = true
+						d.importing.Install(func(ok bool) {
+							d.importing.Pending = false
+							if ok {
+								d.importing.Open = false
+							}
+						})
+					})
+				} else {
+					label := i18n.T(c, "appearance_select")
+					kit.Primary(c, label, false).Key("apply").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true)) }).OnClick(func() { apply(pkg, look); d.refresh() })
+				}
+			})
 		})
 	})
 }
@@ -547,8 +574,8 @@ func backgroundControls(c *ui.Context, look Look, m *Model, p *theme.Palette) {
 	bg := look.CustomBackground
 	hasImage := bg.File != ""
 	choose := func() {
-		if look.Actions != nil && look.Actions.ChooseBackground != nil {
-			look.Actions.ChooseBackground()
+		if a := m.AppearanceActions; a != nil && a.ChooseBackground != nil {
+			a.ChooseBackground()
 			m.Refresh()
 			return
 		}
@@ -561,8 +588,8 @@ func backgroundControls(c *ui.Context, look Look, m *Model, p *theme.Palette) {
 	kit.Group(c, "custom-background", i18n.T(c, "appearance_background"), "", func() {
 		if hasImage {
 			kit.Secondary(c, i18n.T(c, "appearance_background_clear")).Key("clear-bg").OnClick(func() {
-				if look.Actions != nil && look.Actions.ClearBackground != nil {
-					look.Actions.ClearBackground()
+				if a := m.AppearanceActions; a != nil && a.ClearBackground != nil {
+					a.ClearBackground()
 					m.Refresh()
 					return
 				}

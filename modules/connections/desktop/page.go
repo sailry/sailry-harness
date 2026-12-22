@@ -1,6 +1,10 @@
 package desktop
 
 import (
+	"maps"
+	"slices"
+	"strconv"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -23,27 +27,35 @@ func Page() settings.NativePage {
 
 func render(c *ui.Context, s *settings.State) {
 	m := s.Model
+	all := settings.ObserveRows(m, func() []viewmodel.Device { return m.Devices })
 	ui.Dynamic(func() {
-		settings.Title(c, s)
 		kit.Group(c, "executors", i18n.T(c, "connections_hosts"), "", func() {
 			m.CheckHostsButton(c)
 			kit.Secondary(c, i18n.T(c, "connections_share_executor")).Key("join").OnClick(func() { s.JoinExecutor(); s.Refresh() })
 			label := i18n.T(c, "connections_add_executor")
 			kit.Primary(c, label, false).Key("add").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) }).OnClick(func() { s.AddHost(); s.Refresh() })
-		}, func() { devices(c, m, true) })
+		}, func() { devices(c, m, all, true) })
 		kit.Group(c, "phones", i18n.T(c, "connections_mobile"), "", func() {
 			kit.Secondary(c, i18n.T(c, "connections_connect_phone")).Key("connect-phone").OnClick(func() { s.ConnectPhone(); s.Refresh() })
-		}, func() { devices(c, m, false) })
+		}, func() { devices(c, m, all, false) })
 	})
+	pr := m.ConnectionForm()
+	type pairing struct {
+		generation       uint64
+		add, join, phone bool
+	}
+	active := settings.ObserveValue(m, func() pairing { return pairing{m.ConnectionGeneration(), pr.AddOpen, pr.JoinOpen, pr.PhoneOpen} })
 	ui.Dynamic(func() {
-		settings.Title(c, s)
+		active()
 		addHost(c, m)
 		joinExecutor(c, m)
 		connectPhone(c, m)
-		connectionDialogs(c, m)
-		pr := m.ConnectionForm()
-		pr.Rename.Dialog(c, m.ConnectionActions)
-		if d := pr.Revoking; d != nil {
+	})
+	connectionDialogs(c, m)
+	m.HostRenameDialog(c)
+	revoking := settings.ObserveValue(m, func() *viewmodel.Device { return pr.Revoking })
+	ui.Dynamic(func() {
+		if d := revoking(); d != nil {
 			settings.Confirm(c, "revoke", new(true), i18n.T(c, "live_revoke")+" "+deviceName(c, *d), i18n.T(c, "connections_revoke_confirm"), i18n.T(c, "live_revoke"), func(ok bool) {
 				if pr.Revoking != d {
 					return
@@ -65,104 +77,132 @@ func render(c *ui.Context, s *settings.State) {
 // devices lists the hosts (execution) or the mobile controllers: each a media
 // row of its platform, name and short ID, then its latency, its status dot
 // and label, and revoking its pairing.
-func devices(c *ui.Context, m *settings.Model, execution bool) {
-	form := m.ConnectionForm()
-	p := theme.Of(c)
-	var list []viewmodel.Device
-	counts := viewmodel.HostNameCounts{}
-	for _, d := range m.Devices {
-		if !d.Local && !d.Controller && d.Execution == execution {
-			list = append(list, d)
-			if execution {
-				counts[d.Name]++
+func devices(c *ui.Context, m *settings.Model, all func() []viewmodel.Device, execution bool) {
+	list := ui.NewMemoFunc(func() []viewmodel.Device {
+		var rows []viewmodel.Device
+		for _, d := range all() {
+			if !d.Local && !d.Controller && d.Execution == execution {
+				rows = append(rows, d)
 			}
 		}
-	}
-	if len(list) == 0 {
-		kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: i18n.T(c, "settings_empty"), Card: true})
-		return
+		return rows
+	}, slices.Equal[[]viewmodel.Device])
+	ui.Show(func() bool { return len(list.Get()) > 0 }, func() {
+		counts := ui.NewMemoFunc(func() viewmodel.HostNameCounts {
+			names := viewmodel.HostNameCounts{}
+			if execution {
+				for _, d := range list.Get() {
+					names[d.Name]++
+				}
+			}
+			return names
+		}, maps.Equal[viewmodel.HostNameCounts])
+		kit.Card(c, func() {
+			ui.ForStore(list, func(d viewmodel.Device) string { return d.ID }, func(item *ui.Store[viewmodel.Device]) {
+				ui.Dynamic(func() { deviceRow(c, m, item, counts) })
+			})
+		})
+	}, func() {
+		ui.Dynamic(func() {
+			kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: i18n.T(c, "settings_empty"), Card: true})
+		})
+	})
+}
+
+func deviceRow(c *ui.Context, m *settings.Model, item *ui.Store[viewmodel.Device], counts *ui.Memo[viewmodel.HostNameCounts]) {
+	form := m.ConnectionForm()
+	id, execution := item.Peek().ID, item.Peek().Execution
+	canRename := func() bool {
+		return execution && m.ConnectionActions != nil && m.ConnectionActions.RenameHost != nil && !form.Status.Revoking[id]
 	}
 	inspect, rename := i18n.T(c, "workspace_host"), i18n.T(c, "workspace_rename")
 	copyID, revoke := i18n.T(c, "connections_copy_id"), i18n.T(c, "live_revoke")
-	kit.Card(c, func() {
-		for _, d := range list {
-			canRename := execution && m.ConnectionActions != nil && m.ConnectionActions.RenameHost != nil && !form.Status.Revoking[d.ID]
-			row := ui.Row().Key(d.ID).Style(style.Padding(12, 0), style.Gap(12))
-			row.ContextMenu(func(menu *ui.Menu) {
-				if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil {
-					menu.Item(inspect).OnClick(func() { m.ConnectionActions.Inspect(d) })
+	row := ui.Row().Key(id).Style(style.Padding(12, 0), style.Gap(12))
+	row.ContextMenu(func(menu *ui.Menu) {
+		if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil {
+			menu.Item(inspect).OnClick(func() {
+				if a := m.ConnectionActions; a != nil && a.Inspect != nil {
+					a.Inspect(item.Peek())
 				}
-				if canRename {
-					menu.Item(rename).OnClick(func() { form.Rename.Open(d.ID, d.Name); m.Refresh() })
-				}
-				menu.Item(copyID).OnClick(func() { c.Clipboard().SetText(d.ID) })
-			})
-			row.Children(func() {
-				system, release := deviceFacts(d, i18n.T(c, "app"))
-				if execution {
-					release = m.HostUpdateVersion(c, d)
-				}
-				var badge func()
-				if release != "" {
-					badge = func() { kit.Tags(c, release) }
-				}
-				if execution {
-					system = syncSummary(c, d)
-				}
-				kit.MediaRow(c, counts.Label(deviceName(c, d), d.ID), system, func() {
-					ui.Icon(platformIcon(d)).Style(style.FontSize(20), style.TextColor(p.Foreground))
-				}, badge)
-				ui.Row().Style(style.Shrink(0), style.Gap(12)).Children(func() {
-					if d.Online && !d.Local && d.RTT > 0 {
-						// The size of the status beside it.
-						ui.Textf("%d ms", d.RTT).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
-					}
-					// CrychicUI's status look, its dot in the success color for
-					// a device that is reachable and muted for one that is
-					// not, with the label at the rows' 14 (CrychicUI's own
-					// text is fixed at 0.85rem).
-					text := i18n.T(c, deviceStatus(d))
-					tint := func() style.Color {
-						if d.Online {
-							return theme.Of(c).Success
-						}
-						return theme.Of(c).MutedForeground
-					}
-					dot := func() float32 { return c.Theme().Space(2) }
-					ui.Row().Key("status").Style(style.Shrink(0), style.AlignSelf(style.Center), style.Align(style.Center), style.Gap(dot)).Role(ui.RoleStatus).Label(text).Style(style.TextColor(p.MutedForeground)).Children(func() {
-						ui.Box().Style(style.Size(dot), style.Radius(999), style.Background(tint))
-						ui.Text(text).Style(style.FontSize(kit.RowFont))
-					})
-					if execution {
-						m.HostUpdateButton(c, d)
-					}
-					ui.Row().Style(style.Width(28), style.Justify(style.End)).Children(func() {
-						// A pairing being removed cannot be removed again.
-						if form.Status.Revoking[d.ID] {
-							ui.Row().Key("revoking").Style(style.Size(28, 28), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-								kit.Busy(c).Label(revoke)
-							})
-							return
-						}
-						kit.MenuButton(c, "device-menu-"+d.ID, func(b ui.Element) {
-							kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
-						}, func(menu *kit.Menu) {
-							if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil && menu.Item(inspect).Chosen() {
-								m.ConnectionActions.Inspect(d)
-							}
-							if canRename && menu.Item(rename).Chosen() {
-								form.Rename.Open(d.ID, d.Name)
-								m.Refresh()
-							}
-							if menu.Item(revoke).Danger().Chosen() {
-								form.Revoking = &d
-								m.Refresh()
-							}
-						}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
-					})
-				})
 			})
 		}
+		if canRename() {
+			menu.Item(rename).OnClick(func() { form.Rename.Open(id, item.Peek().Name); m.Refresh() })
+		}
+		menu.Item(copyID).OnClick(func() { c.Clipboard().SetText(id) })
+	})
+	row.Children(func() {
+		type summary struct{ title, system, release, platform string }
+		meta := settings.ObserveValue(m, func() summary {
+			d := item.Get()
+			system, release := deviceFacts(d, i18n.T(c, "app"))
+			if execution {
+				release = m.HostUpdateVersion(c, d)
+				system = syncSummary(c, d)
+			}
+			return summary{counts.Get().Label(deviceName(c, d), id), system, release, d.Platform}
+		})
+		ui.Dynamic(func() {
+			v := meta()
+			var badge func()
+			if v.release != "" {
+				badge = func() { kit.Tags(c, v.release) }
+			}
+			kit.MediaRow(c, v.title, v.system, func() {
+				ui.Icon(platformIcon(item.Peek())).Style(style.FontSize(20), style.TextColor(theme.Of(c).Foreground))
+			}, badge)
+		})
+		ui.Row().Style(style.Shrink(0), style.Gap(12)).Children(func() {
+			latency := ui.NewMemo(func() int {
+				if d := item.Get(); d.Online {
+					return d.RTT
+				}
+				return 0
+			})
+			ui.Show(func() bool { return latency.Get() > 0 }, func() {
+				ui.Text(func() string { return strconv.Itoa(latency.Get()) + " ms" }).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
+			})
+			text := func() string { return i18n.T(c, deviceStatus(item.Get())) }
+			tint := func() style.Color {
+				if item.Get().Online {
+					return theme.Of(c).Success
+				}
+				return theme.Of(c).MutedForeground
+			}
+			dot := func() float32 { return c.Theme().Space(2) }
+			ui.Row().Key("status").Style(style.Shrink(0), style.AlignSelf(style.Center), style.Align(style.Center), style.Gap(dot)).Role(ui.RoleStatus).Label(text).Style(style.TextColor(func() style.Color { return theme.Of(c).MutedForeground })).Children(func() {
+				ui.Box().Style(style.Size(dot), style.Radius(999), style.Background(tint))
+				ui.Text(text).Style(style.FontSize(kit.RowFont))
+			})
+			if execution {
+				m.HostUpdateButton(c, item.Peek())
+			}
+			ui.Row().Style(style.Width(28), style.Justify(style.End)).Children(func() {
+				revoking := settings.ObserveValue(m, func() bool { return form.Status.Revoking[id] })
+				ui.Dynamic(func() {
+					if revoking() {
+						ui.Row().Key("revoking").Style(style.Size(28, 28), style.Align(style.Center), style.Justify(style.Center)).Children(func() { kit.Busy(c).Label(revoke) })
+						return
+					}
+					kit.MenuButton(c, "device-menu-"+id, func(b ui.Element) {
+						kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
+					}, func(menu *kit.Menu) {
+						d := item.Peek()
+						if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil && menu.Item(inspect).Chosen() {
+							m.ConnectionActions.Inspect(d)
+						}
+						if canRename() && menu.Item(rename).Chosen() {
+							form.Rename.Open(id, d.Name)
+							m.Refresh()
+						}
+						if menu.Item(revoke).Danger().Chosen() {
+							form.Revoking = &d
+							m.Refresh()
+						}
+					}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
+				})
+			})
+		})
 	})
 }
 

@@ -23,26 +23,46 @@ func Page() settings.NativePage {
 		Order:   500,
 		Render: func(c *ui.Context, s *settings.State) {
 			m := pageFor(s.Model)
-			// Title follows the settings revision. Key the editor separately so
-			// unrelated host updates leave its native text controls mounted.
-			ui.Dynamic(func() { settings.Title(c, s); m.render(c) })
+			type listState struct {
+				target                               settings.HookTarget
+				available, enabled, pending, consent bool
+				status, removing, scope              string
+			}
+			state := settings.ObserveValue(s.Model, func() listState {
+				target, available := m.target()
+				v := listState{target, available, m.Hooks.Draft.Enabled, m.Hooks.Pending, m.consent.open, m.HooksStatus, m.hook.removing, ""}
+				if v.consent {
+					v.scope = hookScope(m.Model)
+				}
+				return v
+			})
+			type scriptRow struct {
+				id, title, command string
+				phase              preview.HookPhase
+				enabled            bool
+			}
+			scripts := settings.ObserveRowsBy(s.Model, func() []preview.Hook { return m.Hooks.Draft.Scripts }, func(x preview.Hook) scriptRow {
+				v := scriptRow{id: x.ID, title: x.Name, phase: x.Phase, enabled: x.Enabled}
+				if x.Name == "" {
+					v.command = x.Command
+				}
+				return v
+			})
+			ui.Dynamic(func() {
+				state()
+				scripts()
+				m.render(c)
+			})
 			type editorKey struct {
 				open, canSave bool
 				node          string
 			}
-			ui.DynamicOn(func() editorKey {
-				settings.Title(c, s)
-				target := settings.HookTarget{}
-				available := true
-				if m.Live {
-					available = false
-					if m.HooksContext != nil {
-						target, available = m.HooksContext()
-					}
-				}
+			editor := settings.ObserveValue(m.Model, func() editorKey {
+				target, available := m.target()
 				return editorKey{m.hook.open && m.hook.binding.target.Node == target.Node, !m.Live || available && m.HooksStatus == "" && m.SaveHooks != nil && !m.Hooks.Pending, target.Node}
-			}, func(k editorKey) {
-				if k.open {
+			})
+			ui.Dynamic(func() {
+				if k := editor(); k.open {
 					hookDialog(c, m, k.canSave)
 				}
 			})
@@ -127,16 +147,19 @@ func (e *hookEditor) Check() string {
 	return ""
 }
 
+func (m *page) target() (settings.HookTarget, bool) {
+	if m.Live && m.HooksContext != nil {
+		return m.HooksContext()
+	}
+	return settings.HookTarget{}, !m.Live
+}
+
 // render shows hooks on or off, and the scripts, each with its switch, its editor
 // and its removal. Turning scripts on asks for consent.
 func (m *page) render(c *ui.Context) {
 	h := &m.Hooks
-	var target settings.HookTarget
+	target, available := m.target()
 	if m.Live {
-		var available bool
-		if m.HooksContext != nil {
-			target, available = m.HooksContext()
-		}
 		if (m.hook.open || m.hook.removing != "") && m.hook.binding.target.Node != target.Node {
 			m.hook = hookEditor{}
 		}
@@ -153,13 +176,15 @@ func (m *page) render(c *ui.Context) {
 			return
 		}
 	}
-	binding := hookBinding{target: target, revision: h.Revision, save: m.SaveHooks}
+	// Capture the owner when the user acts. An open editor or prompt
+	// keeps that exact revision, while an idle button follows replacements.
+	binding := func() hookBinding { return hookBinding{target: target, revision: h.Revision, save: m.SaveHooks} }
 	enable := func(s settings.HookSettings) {
 		if s.Enabled && slices.ContainsFunc(s.Scripts, func(x preview.Hook) bool { return x.Enabled }) {
-			m.consent = consent{open: true, settings: s, binding: binding}
+			m.consent = consent{open: true, settings: s, binding: binding()}
 			return
 		}
-		binding.submit(c, m.Model, s)
+		binding().submit(c, m.Model, s)
 	}
 	kit.Group(c, "settings", i18n.T(c, "hooks_settings"), "", nil, func() {
 		kit.Card(c, func() {
@@ -173,6 +198,7 @@ func (m *page) render(c *ui.Context) {
 					s := clone(h.Draft)
 					s.Enabled = on
 					enable(s)
+					value.Set(h.Draft.Enabled)
 				})
 			})
 		})
@@ -183,7 +209,7 @@ func (m *page) render(c *ui.Context) {
 			return
 		}
 		kit.Action(c, icons.Plus, i18n.T(c, "hooks_add"), h.Pending).Key("add").OnClick(func() {
-			m.hook = hookEditor{open: true, index: -1, script: preview.Hook{Phase: preview.BeforeTool}, timeout: "30000", binding: binding}
+			m.hook = hookEditor{open: true, index: -1, script: preview.Hook{Phase: preview.BeforeTool}, timeout: "30000", binding: binding()}
 			m.Refresh()
 		})
 	}, func() {
@@ -209,20 +235,29 @@ func (m *page) render(c *ui.Context) {
 							kit.Toast(c, kit.Conflict, i18n.T(c, "hooks_conflict"))
 							return
 						}
+						defer func() {
+							if i < len(h.Draft.Scripts) && h.Draft.Scripts[i].ID == x.ID {
+								value.Set(h.Draft.Scripts[i].Enabled)
+							}
+						}()
 						s.Scripts[i].Enabled = on
 						if on {
 							enable(s)
 						} else {
-							binding.submit(c, m.Model, s)
+							binding().submit(c, m.Model, s)
 						}
 					})
 				}, func() {
 					kit.Action(c, icons.Settings2, i18n.T(c, "hooks_configure"), h.Pending).Key("edit").OnClick(func() {
-						m.hook = hookEditor{open: true, index: i, script: x, timeout: strconv.Itoa(x.TimeoutMS), binding: binding}
+						if i >= len(h.Draft.Scripts) || h.Draft.Scripts[i].ID != x.ID {
+							return
+						}
+						current := h.Draft.Scripts[i]
+						m.hook = hookEditor{open: true, index: i, script: current, timeout: strconv.Itoa(current.TimeoutMS), binding: binding()}
 						m.Refresh()
 					})
 					kit.Action(c, icons.CircleX, i18n.T(c, "hooks_remove"), h.Pending).Key("remove").OnClick(func() {
-						m.hook.removing, m.hook.binding = x.ID, binding
+						m.hook.removing, m.hook.binding = x.ID, binding()
 						m.Refresh()
 					})
 				})
@@ -290,49 +325,51 @@ func hookDialog(c *ui.Context, m *page, canSave bool) {
 	})
 	kit.Dialog(c, open, func(panel ui.Element) {
 		panel.Key("hook").Style(style.Width(func() float32 { return settings.DialogWidth(c, 600) })).Label(title)
-		kit.DialogHeader(c, title)
-		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
-			label := i18n.T(c, "hooks_name")
-			kit.Field(c, "name", label, "", func() {
-				ui.TextInput(draftSignal(&e.script.Name)).Key("input").Label(label).Placeholder(i18n.T(c, "form_name_hint")).Style(style.Width(style.Fill))
+		ui.Dynamic(func() {
+			kit.DialogHeader(c, title)
+			kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
+				label := i18n.T(c, "hooks_name")
+				kit.Field(c, "name", label, "", func() {
+					ui.TextInput(draftSignal(&e.script.Name)).Key("input").Label(label).Placeholder(i18n.T(c, "form_name_hint")).Style(style.Width(style.Fill))
+				})
+				label = i18n.T(c, "hooks_phase")
+				kit.Field(c, "phase", label, "", func() {
+					phase := int(e.script.Phase)
+					settings.Pick(c, "select", label, &phase, settings.Labels(c, phases), e.script.ID == "before_tool" || e.script.ID == "after_tool" || e.script.ID == "turn_end").Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(func() { e.script.Phase = preview.HookPhase(phase) })
+				})
+				label = i18n.T(c, "hooks_command")
+				kit.Field(c, "command", label, "", func() {
+					ui.TextInput(draftSignal(&e.script.Command)).Key("input").Label(label).Style(style.Width(style.Fill), style.Font("monospace"))
+				})
+				label = i18n.T(c, "hooks_timeout")
+				kit.Field(c, "timeout", label, "", func() {
+					ui.TextInput(draftSignal(&e.timeout)).Key("input").Label(label).Style(style.Width(style.Fill))
+				})
 			})
-			label = i18n.T(c, "hooks_phase")
-			kit.Field(c, "phase", label, "", func() {
-				phase := int(e.script.Phase)
-				settings.Pick(c, "select", label, &phase, settings.Labels(c, phases), e.script.ID == "before_tool" || e.script.ID == "after_tool" || e.script.ID == "turn_end").Style(style.Width(style.Fill), style.Height(style.Fill)).OnChange(func() { e.script.Phase = preview.HookPhase(phase) })
-			})
-			label = i18n.T(c, "hooks_command")
-			kit.Field(c, "command", label, "", func() {
-				ui.TextInput(draftSignal(&e.script.Command)).Key("input").Label(label).Style(style.Width(style.Fill), style.Font("monospace"))
-			})
-			label = i18n.T(c, "hooks_timeout")
-			kit.Field(c, "timeout", label, "", func() {
-				ui.TextInput(draftSignal(&e.timeout)).Key("input").Label(label).Style(style.Width(style.Fill))
-			})
-		})
-		kit.DialogFooter(c, func() {
-			if !canSave {
-				kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").OnClick(func() { open.Set(false) })
-				return
-			}
-			kit.Secondary(c, i18n.T(c, "close")).Key("close").OnClick(func() {
-				if problem := e.Check(); problem != "" {
-					kit.Toast(c, kit.Failed, i18n.T(c, problem))
+			kit.DialogFooter(c, func() {
+				if !canSave {
+					kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").OnClick(func() { open.Set(false) })
 					return
 				}
-				s := clone(m.Hooks.Draft)
-				if e.index < 0 {
-					e.script.ID = protocol.NewRequestID().String()
-					s.Scripts = append(s.Scripts, e.script)
-				} else if index := slices.IndexFunc(s.Scripts, func(x preview.Hook) bool { return x.ID == e.script.ID }); index >= 0 {
-					s.Scripts[index] = e.script
-				} else {
-					kit.Toast(c, kit.Conflict, i18n.T(c, "hooks_conflict"))
-					return
-				}
-				if e.binding.submit(c, m.Model, s) {
-					open.Set(false)
-				}
+				kit.Secondary(c, i18n.T(c, "close")).Key("close").OnClick(func() {
+					if problem := e.Check(); problem != "" {
+						kit.Toast(c, kit.Failed, i18n.T(c, problem))
+						return
+					}
+					s := clone(m.Hooks.Draft)
+					if e.index < 0 {
+						e.script.ID = protocol.NewRequestID().String()
+						s.Scripts = append(s.Scripts, e.script)
+					} else if index := slices.IndexFunc(s.Scripts, func(x preview.Hook) bool { return x.ID == e.script.ID }); index >= 0 {
+						s.Scripts[index] = e.script
+					} else {
+						kit.Toast(c, kit.Conflict, i18n.T(c, "hooks_conflict"))
+						return
+					}
+					if e.binding.submit(c, m.Model, s) {
+						open.Set(false)
+					}
+				})
 			})
 		})
 	})

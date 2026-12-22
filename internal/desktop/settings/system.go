@@ -20,68 +20,104 @@ import (
 // the application to a list while one of them is missing. Asking the system and opening its settings are the system's,
 // which the preview does not do.
 func permissions(c *ui.Context, m *Model) {
-	ui.Dynamic(func() {
-		m.observe()
-
-		// The live page checks, asks and opens the system's settings; a row is
-		// named by its resource.
-		act := func(live func(*PermissionActions)) func() {
-			return func() {
-				if m.PermissionActions == nil {
-					notice(c)
-					return
-				}
-				live(m.PermissionActions)
+	act := func(live func(*PermissionActions)) func() {
+		return func() {
+			if m.PermissionActions == nil {
+				notice(c)
+				return
 			}
+			live(m.PermissionActions)
 		}
-		kit.Group(c, "permissions", i18n.T(c, "permission_title"), "", func() {
-			if m.Busy[BusyPermissions] {
-				// Checking: the spinner in the icon's place, and no press.
+	}
+	local := ObserveRows(m, func() []preview.Permission { return m.Permissions })
+	busy := ObserveValue(m, func() bool { return m.Busy[BusyPermissions] })
+	kit.Group(c, "permissions", i18n.T(c, "permission_title"), "", func() {
+		ui.Dynamic(func() {
+			if busy() {
 				kit.BusyAction(c, i18n.T(c, "permission_check")).Key("check")
 				return
 			}
 			kit.Action(c, icons.Reload, i18n.T(c, "permission_check"), false).Key("check").OnClick(act(func(a *PermissionActions) { a.Check() }))
-		}, func() {
-			permissionSettingsRows(c, m.Permissions,
+		})
+	}, func() {
+		ui.Dynamic(func() {
+			permissionSettingsRows(c, local(),
 				func(resource string) { act(func(a *PermissionActions) { a.Request(resource) })() },
 				func(resource string) { act(func(a *PermissionActions) { a.Settings(resource) })() })
 		})
-		rows := m.Permissions
-		if a := m.PermissionActions; m.Live && a != nil {
-			kit.Group(c, "host-permissions", i18n.T(c, "permission_host_title"), "", nil, func() {
-				switch {
-				case a.HostUnavailable:
-					settingsTargetStatus(c, "connections_offline")
-				case len(a.HostPermissions) == 0:
-					kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: i18n.T(c, "settings_empty"), Card: true})
-				case a.HostReadOnly:
-					permissionSettingsRows(c, a.HostPermissions, nil, nil)
-				default:
-					permissionSettingsRows(c, a.HostPermissions, a.HostRequest, a.HostSettings)
-				}
-			})
-			if !a.HostReadOnly {
-				rows = slices.Concat(rows, a.HostPermissions)
-			}
-		}
-		// Full disk access, accessibility and screen recording are granted by
-		// adding the application to a list in the system's settings: the help
-		// and Show app stay while any of them is missing here.
-		if slices.ContainsFunc(rows, func(x preview.Permission) bool {
-			switch x.Resource {
-			case "permission_full_disk", "permission_accessibility", "permission_screen":
-			default:
-				return false
-			}
-			return x.Status != "permission_granted" && x.Status != "permission_not_needed" && x.Status != "permission_remote" && x.Status != "permission_unavailable"
-		}) {
-			kit.Alert(c, "disk-help", kit.Info, i18n.T(c, "permission_disk_help"), func() {
-				label := i18n.T(c, "permission_show_app")
-				ghostIcon(c, icons.FolderOpen, label).OnClick(act(func(a *PermissionActions) { a.ShowApp() }))
-			})
-		}
-		standingApprovalsSection(c, m)
 	})
+
+	type hostState struct {
+		shown, offline, readOnly, request, settings bool
+		node                                        string
+	}
+	host := ObserveValue(m, func() hostState {
+		a := m.PermissionActions
+		if !m.Live || a == nil {
+			return hostState{}
+		}
+		return hostState{true, a.HostUnavailable, a.HostReadOnly, a.HostRequest != nil, a.HostSettings != nil, m.ManagedNode}
+	})
+	remote := ObserveRows(m, func() []preview.Permission {
+		if a := m.PermissionActions; m.Live && a != nil {
+			return a.HostPermissions
+		}
+		return nil
+	})
+	ui.Dynamic(func() {
+		state := host()
+		if !state.shown {
+			return
+		}
+		kit.Group(c, "host-permissions", i18n.T(c, "permission_host_title"), "", nil, func() {
+			if state.offline {
+				settingsTargetStatus(c, "connections_offline")
+				return
+			}
+			rows := remote()
+			if len(rows) == 0 {
+				kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: i18n.T(c, "settings_empty"), Card: true})
+				return
+			}
+			var request, open func(string)
+			if !state.readOnly && state.request {
+				request = func(resource string) {
+					if a := m.PermissionActions; a != nil && a.HostRequest != nil {
+						a.HostRequest(resource)
+					}
+				}
+			}
+			if !state.readOnly && state.settings {
+				open = func(resource string) {
+					if a := m.PermissionActions; a != nil && a.HostSettings != nil {
+						a.HostSettings(resource)
+					}
+				}
+			}
+			permissionSettingsRows(c, rows, request, open)
+		})
+	})
+	missing := func(x preview.Permission) bool {
+		switch x.Resource {
+		case "permission_full_disk", "permission_accessibility", "permission_screen":
+		default:
+			return false
+		}
+		return x.Status != "permission_granted" && x.Status != "permission_not_needed" && x.Status != "permission_remote" && x.Status != "permission_unavailable"
+	}
+	showHelp := ui.NewMemo(func() bool {
+		return slices.ContainsFunc(local(), missing) || !host().readOnly && slices.ContainsFunc(remote(), missing)
+	})
+	ui.Dynamic(func() {
+		if !showHelp.Get() {
+			return
+		}
+		kit.Alert(c, "disk-help", kit.Info, i18n.T(c, "permission_disk_help"), func() {
+			label := i18n.T(c, "permission_show_app")
+			ghostIcon(c, icons.FolderOpen, label).OnClick(act(func(a *PermissionActions) { a.ShowApp() }))
+		})
+	})
+	standingApprovalsSection(c, m)
 }
 
 func permissionSettingsRows(c *ui.Context, rows []preview.Permission, request, openSettings func(string)) {

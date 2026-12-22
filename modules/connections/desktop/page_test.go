@@ -34,7 +34,7 @@ func TestConnectionRelayLabelsOnlyShowMeasuredLatency(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(24)).Children(func() {
-			ui.Dynamic(func() { connectionRelayFields(c, &relay, &address, nil, choices, false, true) })
+			connectionRelayFields(c, &settings.Model{}, &relay, &address, &choices, false, true)
 		})
 	}, 420, 320, 1, "en", ui.TesterOptions{})
 	t.Cleanup(tt.Close)
@@ -324,7 +324,28 @@ func TestAddHostFromSettings(t *testing.T) {
 	}
 	shot := func(name string) { snapshot(t, name, tt) }
 	alpha, beta := settings.ProjectChoice{ID: "a", Name: "Alpha"}, settings.ProjectChoice{ID: "b", Name: "Beta"}
-	state.AddHost()
+	add, found := tt.AccessByRole(ui.RoleButton, en("connections_add_executor"))
+	if !found {
+		t.Fatal("missing button")
+	}
+	tt.Press(add.Bounds.Center(), 0)
+	tt.Frame()
+	m.Devices = slices.Clone(m.Devices)
+	start := len(tt.Remakes())
+	for range 4 {
+		m.Refresh()
+		tt.Frame()
+	}
+	for _, change := range tt.Remakes()[start:] {
+		if change.Retired > 0 {
+			t.Fatalf("unchanged page replaced controls: %+v", change)
+		}
+	}
+	tt.Release(add.Bounds.Center())
+	tt.Frame()
+	if !m.Adding() {
+		t.Fatal("refresh dropped Add host press")
+	}
 	m.SetConnectionStatus(settings.ConnectionStatus{Projects: []settings.ProjectChoice{alpha, beta}})
 	m.Refresh()
 	tt.Frame()
@@ -576,7 +597,7 @@ func TestRelayChoicesNeverUseRawAddressesAsLabels(t *testing.T) {
 		choices := []settings.RelayChoice{{Label: "U.S. West"}, {Label: addr}, {Custom: true}}
 		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
-			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { ui.Dynamic(func() { connectionRelayFields(c, &index, &address, nil, choices, false, true) }) })
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { connectionRelayFields(c, &settings.Model{}, &index, &address, &choices, false, true) })
 		}, 420, 320, 1, "en", ui.TesterOptions{})
 		t.Cleanup(tt.Close)
 		tt.Frame()
@@ -683,6 +704,7 @@ func TestInvitationRetainsCopyOnResize(t *testing.T) {
 				tt.SetClipboard("")
 				tt.Press(copyAt(), 0)
 				tt.Resize(width, 690)
+				s.Refresh()
 				tt.Frame()
 				tt.Release(copyAt())
 				if tt.Clipboard() != s.Share.Code {
@@ -722,6 +744,7 @@ func TestHostDialogsRetainCancelOnResize(t *testing.T) {
 			}
 			tt.Press(cancelAt(), 0)
 			tt.Resize(890, 740)
+			s.Refresh()
 			tt.Frame()
 			tt.Release(cancelAt())
 			tt.Frame()
@@ -729,5 +752,44 @@ func TestHostDialogsRetainCancelOnResize(t *testing.T) {
 				t.Fatal("resize interrupted cancel")
 			}
 		})
+	}
+}
+
+func TestRelayMeasurementKeepsAddressFocused(t *testing.T) {
+	m := settings.NewLive().Model
+	var relay = 1
+	var address string
+	millis := uint64(30)
+	choices := []settings.RelayChoice{{Label: "West", Millis: &millis}, {Custom: true}}
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		ui.Column().Style(style.Width(style.Fill), style.Padding(16)).Children(func() {
+			connectionRelayFields(c, m, &relay, &address, &choices, false, false)
+		})
+	}, 480, 350, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	label := testCatalog.In("en", "pairing_relay_address")
+	field, ok := tt.AccessByRole(ui.RoleTextField, label)
+	if !ok {
+		t.Fatalf("missing custom relay field: %q", tt.Texts())
+	}
+	tt.ClickAt(field.Bounds.Center())
+	tt.Type("local")
+	tt.Frame()
+	millis = 54
+	m.Refresh()
+	tt.Frame()
+	tt.Type("host")
+	tt.Frame()
+	field, ok = tt.AccessByRole(ui.RoleTextField, label)
+	if !ok || !field.Focused || address != "localhost" {
+		t.Fatalf("measurement interrupted typing: %+v %q", field, address)
+	}
+	relay = 0
+	m.Refresh()
+	tt.Frame()
+	if _, ok = tt.AccessByRole(ui.RoleTextField, label); ok {
+		t.Fatal("preset selection left the custom address visible")
 	}
 }

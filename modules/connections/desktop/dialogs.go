@@ -64,20 +64,6 @@ func relayName(c *ui.Context, label string) string {
 	return label
 }
 
-// relayFields are relay::controls: the server, and its address when
-// custom.
-func relayFields(c *ui.Context, relay *int, address *string, relays []string, bare bool) {
-	options := relayOptions(c, relays)
-	label := i18n.T(c, "pairing_relay_server")
-	selected := ui.NewSignal(*relay)
-	relayField(c, "relay", label, bare, func() {
-		settings.Pick(c, "relay", label, relay, options, false).Style(style.Width(style.Fill)).OnChange(func() { selected.Set(*relay) })
-	})
-	ui.Show(func() bool { return selected.Get() == len(options)-1 }, func() {
-		relayAddress(c, address, false, bare)
-	})
-}
-
 // addHost offers a desktop-issued invitation or the product's installer.
 func addHost(c *ui.Context, m *settings.Model) {
 	pr := m.ConnectionForm()
@@ -86,10 +72,38 @@ func addHost(c *ui.Context, m *settings.Model) {
 		return
 	}
 	title := i18n.T(c, "host_add")
-	locked := m.ConnectionPending || pr.Status.Recovery
+	type addState struct {
+		method, saved                                                      settings.Method
+		pending, recovery, sshUnavailable, wslUnavailable, loading, loaded bool
+	}
+	state := settings.ObserveValue(m, func() addState {
+		status := pr.Status
+		return addState{pr.Method, status.Saved, m.ConnectionPending, status.Recovery, status.SSHUnavailable, status.WSLUnavailable, status.DistributionsLoading, status.DistributionsLoaded}
+	})
+	distributions := settings.ObserveRows(m, func() []string { return pr.Status.Distributions })
+	type report struct {
+		stage   string
+		failure settings.ConnectionFailure
+		failed  bool
+	}
+	progress := settings.ObserveValue(m, func() report {
+		if m.ConnectionPending && pr.Method != settings.ByPairing {
+			return report{stage: m.ConnectionStage}
+		}
+		if m.ConnectionFailure != nil {
+			return report{failed: true, failure: *m.ConnectionFailure}
+		}
+		return report{}
+	})
 	var tabs float32
 	code := draft(&pr.Code)
+	ui.Watch(settings.ObserveValue(m, func() string { return pr.Code }), func(next, _ string) { code.Set(next) })
 	draw := func() {
+		current := state()
+		locked := current.pending || current.recovery
+		if current.method == settings.ByWSL {
+			distributions()
+		}
 		tabs = 0
 		if pr.Status.WSLUnavailable && pr.Method == settings.ByWSL || pr.Status.SSHUnavailable && pr.Method.SSH() {
 			pr.Method = settings.ByPairing
@@ -135,10 +149,10 @@ func addHost(c *ui.Context, m *settings.Model) {
 			case method == settings.ByPairing:
 				kit.InputOTP(c, "input", code, kit.InputOTPProps{Length: 6, Size: kit.SizeLarge, Fill: true}).Disabled(m.ConnectionPending).Label(i18n.T(c, "host_pairing_mode"))
 			case method == settings.ByWSL:
-				connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, locked, false)
+				connectionRelayFields(c, m, &pr.Relay, &pr.Address, &m.ConnectionRelays, locked, false)
 				wslFields(c, pr, locked)
 			default:
-				connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, locked, false)
+				connectionRelayFields(c, m, &pr.Relay, &pr.Address, &m.ConnectionRelays, locked, false)
 				offered := sshMethods()
 				names := make([]string, len(offered))
 				for index, method := range offered {
@@ -154,16 +168,19 @@ func addHost(c *ui.Context, m *settings.Model) {
 				pr.Method = pr.Authentication
 				sshFields(c, pr, m, locked)
 			}
-			switch failure := m.ConnectionFailure; {
-			case m.ConnectionPending && pr.Method != settings.ByPairing:
-				installProgress(c, m.ConnectionStage, !pr.Status.Recovery)
-			case failure != nil:
-				text := i18n.T(c, failure.Title)
-				if failure.Detail != "" {
-					text += "\n" + failure.Detail
+			ui.Dynamic(func() {
+				progress()
+				switch failure := m.ConnectionFailure; {
+				case m.ConnectionPending && pr.Method != settings.ByPairing:
+					installProgress(c, m.ConnectionStage, !pr.Status.Recovery)
+				case failure != nil:
+					text := i18n.T(c, failure.Title)
+					if failure.Detail != "" {
+						text += "\n" + failure.Detail
+					}
+					kit.Alert(c, "failure", failure.Tone, text, nil)
 				}
-				kit.Alert(c, "failure", failure.Tone, text, nil)
-			}
+			})
 		})
 		action := i18n.T(c, "host_install")
 		if pr.Method == settings.ByPairing {
@@ -305,7 +322,9 @@ func sshFields(c *ui.Context, pr *settings.ConnectionForm, m *settings.Model, lo
 		label := i18n.T(c, "ssh_key_path")
 		kit.Field(c, "path", label, keep, func() {
 			ui.Row().Style(style.Gap(6)).Children(func() {
-				ui.TextInput(draft(&pr.Key)).Key("input").Disabled(locked).Label(label).Placeholder("~/.ssh/id_ed25519").Style(style.Grow(1))
+				key := draft(&pr.Key)
+				ui.Watch(settings.ObserveValue(m, func() string { return pr.Key }), func(next, _ string) { key.Set(next) })
+				ui.TextInput(key).Key("input").Disabled(locked).Label(label).Placeholder("~/.ssh/id_ed25519").Style(style.Grow(1))
 				// Choosing the file reads the disk.
 				kit.IconButton(c, icons.FolderOpen, i18n.T(c, "ssh_key_file"), 32, false).Key("browse").Disabled(locked).Style(style.BorderWidth(1), style.BorderColor(p.Input)).OnClick(func() {
 					if m.ConnectionActions != nil && m.ConnectionActions.BrowseKey != nil {
@@ -364,8 +383,9 @@ func invitationDialog(c *ui.Context, m *settings.Model, open *bool, key, title s
 		ui.Dynamic(func() {
 			kit.DialogHeader(c, title)
 			kit.DialogBody(c).Key("body").Style(style.Gap(16)).Children(func() {
-				connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, false, true)
-				invitation(c, m, phone)
+				connectionRelayFields(c, m, &pr.Relay, &pr.Address, &m.ConnectionRelays, false, true)
+				share := settings.ObserveValue(m, func() settings.ShareState { return m.Share })
+				ui.Dynamic(func() { share(); invitation(c, m, phone) })
 			})
 		})
 	})
@@ -447,55 +467,87 @@ func relayField(c *ui.Context, key, label string, bare bool, control func()) {
 	kit.Field(c, key, label, "", control)
 }
 
-func connectionRelayFields(c *ui.Context, relay *int, address *string, relays []string, choices []settings.RelayChoice, disabled, bare bool) {
-	if len(choices) == 0 {
-		relayFields(c, relay, address, relays, bare)
-		return
+// Relay measurements arrive independently from pairing and SSH input.
+// Compare the reported duration, not the address of the latest sample.
+func connectionRelayFields(c *ui.Context, m *settings.Model, relay *int, address *string, choices *[]settings.RelayChoice, disabled, bare bool) {
+	type choice struct {
+		label, key                string
+		custom, pending, measured bool
+		millis                    uint64
 	}
-	options := make([]string, len(choices))
-	for index, choice := range choices {
-		label := choice.Label
-		if choice.LabelKey != "" {
-			label = i18n.T(c, choice.LabelKey)
-		} else {
-			label = relayName(c, label)
+	options := settings.ObserveRowsBy(m, func() []settings.RelayChoice { return *choices }, func(r settings.RelayChoice) choice {
+		v := choice{label: r.Label, key: r.LabelKey, custom: r.Custom, pending: r.Pending}
+		if !r.Pending && r.Millis != nil {
+			v.measured, v.millis = true, *r.Millis
 		}
-		if !choice.Pending && choice.Millis != nil {
-			label += "  " + i18n.T(c, "usage_duration_ms", "value", *choice.Millis)
-		}
-		options[index] = label
-	}
-	label := i18n.T(c, "pairing_relay_server")
+		return v
+	})
+	fallback := settings.ObserveRows(m, func() []string { return m.Relays })
 	selected := ui.NewSignal(*relay)
-	relayField(c, "relay", label, bare, func() {
-		settings.Pick(c, "relay", label, relay, options, disabled).Style(style.Width(style.Fill)).OnChange(func() { selected.Set(*relay) })
+	ui.Watch(settings.ObserveValue(m, func() int { return *relay }), func(next, _ int) { selected.Set(next) })
+	ui.Dynamic(func() {
+		// A host may switch presets after loading the relay catalog.
+		selected.Get()
+		rows := options()
+		var labels []string
+		if len(rows) == 0 {
+			labels = relayOptions(c, fallback())
+		} else {
+			labels = make([]string, len(rows))
+			for i, row := range rows {
+				label := relayName(c, row.label)
+				if row.key != "" {
+					label = i18n.T(c, row.key)
+				}
+				if row.measured {
+					label += "  " + i18n.T(c, "usage_duration_ms", "value", row.millis)
+				}
+				labels[i] = label
+			}
+		}
+		title := i18n.T(c, "pairing_relay_server")
+		relayField(c, "relay", title, bare, func() {
+			settings.Pick(c, "relay", title, relay, labels, disabled).Style(style.Width(style.Fill)).OnChange(func() { selected.Set(*relay) })
+		})
 	})
 	ui.Show(func() bool {
-		return selected.Get() >= 0 && selected.Get() < len(choices) && choices[selected.Get()].Custom
+		index, rows := selected.Get(), options()
+		if len(rows) == 0 {
+			return index == len(fallback())+1
+		}
+		return index >= 0 && index < len(rows) && rows[index].custom
 	}, func() {
-		relayAddress(c, address, disabled, bare)
-	})
-}
-
-func relayAddress(c *ui.Context, address *string, disabled, bare bool) {
-	ui.Dynamic(func() {
-		title := i18n.T(c, "pairing_relay_address")
-		relayField(c, "address", title, bare, func() {
-			ui.TextInput(draft(address)).Key("input").Disabled(disabled).Label(title).Placeholder(i18n.T(c, "pairing_relay_address_hint")).Style(style.Width(style.Fill))
+		value := draft(address)
+		ui.Watch(settings.ObserveValue(m, func() string { return *address }), func(next, _ string) { value.Set(next) })
+		ui.Dynamic(func() {
+			title := i18n.T(c, "pairing_relay_address")
+			relayField(c, "address", title, bare, func() {
+				ui.TextInput(value).Key("input").Disabled(disabled).Label(title).Placeholder(i18n.T(c, "pairing_relay_address_hint")).Style(style.Width(style.Fill))
+			})
 		})
 	})
 }
 
 func connectionDialogs(c *ui.Context, m *settings.Model) {
-	if editor := m.NetworkEditor; editor != nil {
+	network := settings.ObserveValue(m, func() *settings.NetworkEditor { return m.NetworkEditor })
+	ui.Dynamic(func() {
+		editor := network()
+		if editor == nil {
+			return
+		}
+		type networkState struct{ loading, pending, locked, unavailable, retry bool }
+		state := settings.ObserveValue(m, func() networkState {
+			return networkState{editor.Loading, editor.Pending, editor.Locked, editor.Unavailable, editor.Retry}
+		})
 		open := ui.NewSignal(true)
 		title := i18n.T(c, "host_network_edit")
 		draw := func() {
+			state()
 			kit.DialogHeader(c, title)
 			if editor.Loading {
 				kit.Shimmer(c, i18n.T(c, "host_runtime_loading"), 14, theme.Of(c).MutedForeground)
 			} else {
-				connectionRelayFields(c, &editor.Relay, &editor.Address, m.Relays, editor.Relays, editor.Pending || editor.Locked || editor.Unavailable, false)
+				connectionRelayFields(c, m, &editor.Relay, &editor.Address, &editor.Relays, editor.Pending || editor.Locked || editor.Unavailable, false)
 			}
 			kit.DialogFooter(c, func() {
 				kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").Disabled(editor.Pending).OnClick(func() { m.NetworkEditor = nil; m.Refresh() })
@@ -527,8 +579,13 @@ func connectionDialogs(c *ui.Context, m *settings.Model) {
 			m.NetworkEditor = nil
 			m.Refresh()
 		})
-	}
-	if trust := m.HostTrust; trust != nil {
+	})
+	prompt := settings.ObserveValue(m, func() *settings.HostTrust { return m.HostTrust })
+	ui.Dynamic(func() {
+		trust := prompt()
+		if trust == nil {
+			return
+		}
 		open := true
 		title := i18n.T(c, "ssh_trust_title")
 		if trust.Changed {
@@ -549,5 +606,5 @@ func connectionDialogs(c *ui.Context, m *settings.Model) {
 				m.ConnectionPending = false
 			}
 		})
-	}
+	})
 }

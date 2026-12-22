@@ -13,6 +13,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestBrowserSettingsPageInChinese(t *testing.T) {
@@ -36,6 +37,7 @@ func TestBrowserSettingsPageInChinese(t *testing.T) {
 		settings.Page(c, s, nil, settings.Look{})
 	}, 900, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(view.Close)
+	defer uitest.CheckSignals(t, view)
 	view.SetLocale(locale)
 	view.Frame()
 	if !view.HasText("从 Chrome 导入") {
@@ -81,7 +83,25 @@ func TestBrowserSettingsPageInChinese(t *testing.T) {
 	if !ok || edge.Disabled || edge.Bounds.X >= button.Bounds.X || edge.Bounds.Y != button.Bounds.Y {
 		t.Fatalf("expected Edge before folder: found=%v, edge=%v, folder=%v", ok, edge.Bounds, button.Bounds)
 	}
-	view.ClickAt(ui.Point{X: edge.Bounds.X + edge.Bounds.W/2, Y: edge.Bounds.Y + edge.Bounds.H/2})
+
+	view.Press(edge.Bounds.Center(), 0)
+	view.Frame()
+	next := *s.BrowserActions
+	s.BrowserActions.OpenEdgeStore = func() { t.Fatal("stale Edge action") }
+	s.BrowserActions = &next
+	start := len(view.Remakes())
+	for range 4 {
+		s.Refresh()
+		view.Frame()
+	}
+	for _, change := range view.Remakes()[start:] {
+		if change.Retired > 0 {
+			t.Fatalf("unchanged page replaced controls: %+v", change)
+		}
+	}
+	view.Release(edge.Bounds.Center())
+	view.Frame()
+
 	view.Frame()
 	if stores != 1 || preparations != 0 {
 		t.Fatal("Edge should only run store setup")

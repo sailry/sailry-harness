@@ -9,6 +9,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestComputerSettingsKeepsSystemPermissionActionsLocal(t *testing.T) {
@@ -38,6 +39,7 @@ func TestComputerSettingsKeepsSystemPermissionActionsLocal(t *testing.T) {
 		settings.Page(c, s, nil, settings.Look{})
 	}, 920, 640, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(view.Close)
+	defer uitest.CheckSignals(t, view)
 	view.SetLocale("en")
 	view.Frame()
 	if _, ok := view.AccessByRole(ui.RoleButton, en("permission_request")); ok || !view.HasText(en("computer_permissions_remote")) {
@@ -52,7 +54,29 @@ func TestComputerSettingsKeepsSystemPermissionActionsLocal(t *testing.T) {
 		view.ClickAt(ui.Point{X: x.Bounds.X + x.Bounds.W/2, Y: x.Bounds.Y + x.Bounds.H/2})
 		view.Frame()
 	}
-	click(ui.RoleButton, en("computer_permissions_refresh"))
+	check, found := view.AccessByRole(ui.RoleButton, en("computer_permissions_refresh"))
+	if !found {
+		t.Fatal("missing button")
+	}
+	view.Press(check.Bounds.Center(), 0)
+	view.Frame()
+	next := *s.ComputerActions
+	s.ComputerActions.CheckPermissions = func() { t.Fatal("stale permission action") }
+	s.ComputerActions = &next
+	s.Computer.Permissions = slices.Clone(s.Computer.Permissions)
+	start := len(view.Remakes())
+	for range 4 {
+		s.Refresh()
+		view.Frame()
+	}
+	for _, change := range view.Remakes()[start:] {
+		if change.Retired > 0 {
+			t.Fatalf("unchanged page replaced controls: %+v", change)
+		}
+	}
+	view.Release(check.Bounds.Center())
+	view.Frame()
+
 	click(ui.RoleSwitch, en("computer_enabled"))
 	if checks != 1 || len(requests) != 0 || !slices.Equal(saves, []bool{false}) || s.Computer.Enabled.Revision != 7 {
 		t.Fatalf("unavailable helper must still allow disabling a saved setting: checks %d, requests %v, saves %v", checks, requests, saves)
