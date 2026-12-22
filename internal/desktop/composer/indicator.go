@@ -44,9 +44,13 @@ const ringInset = 4
 func (s *State) indicators(c *ui.Context, ctx *Context, start bool) {
 	// Host closures are rebound with each context. Compare the ring itself
 	// and let an open panel consume the latest callback independently.
+	type key struct {
+		id       string
+		fallback int
+	}
 	type ring struct {
-		index                int
-		id, hint             string
+		key
+		hint                 string
 		percent              float64
 		tone                 kit.Tone
 		loading, panel, open bool
@@ -61,26 +65,33 @@ func (s *State) indicators(c *ui.Context, ctx *Context, start bool) {
 		if !ctx.HideDevelopment {
 			for i, in := range ctx.Indicators {
 				if in.Start == start {
-					rings = append(rings, ring{i, in.ID, in.Hint, in.Percent, in.Tone, in.Loading && !ctx.Activity.Unsynced, in.Panel != nil, in.Open, in.Disabled})
+					k := key{id: in.ID}
+					if k.id == "" {
+						k.fallback = i
+					}
+					rings = append(rings, ring{k, in.Hint, in.Percent, in.Tone, in.Loading && !ctx.Activity.Unsynced, in.Panel != nil, in.Open, in.Disabled})
 				}
 			}
 		}
 		return rings
 	}, slices.Equal[[]ring])
-	ui.Dynamic(func() {
-		for _, r := range visible.Get() {
-			current := func() *Indicator {
-				if r.index >= len(ctx.Indicators) || ctx.Indicators[r.index].ID != r.id {
-					return nil
+	ui.For(visible.Get, func(r ring) key { return r.key }, func(r ring) {
+		current := func() *Indicator {
+			for i := range ctx.Indicators {
+				in := &ctx.Indicators[i]
+				if in.Start == start && in.ID == r.id && (r.id != "" || r.fallback == i) {
+					return in
 				}
-				return &ctx.Indicators[r.index]
 			}
+			return nil
+		}
+		ui.Dynamic(func() {
 			if in := current(); in != nil {
 				shown := *in
 				shown.Loading = r.loading
 				s.indicator(c, &shown, current)
 			}
-		}
+		})
 	})
 }
 

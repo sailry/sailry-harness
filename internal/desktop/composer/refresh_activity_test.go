@@ -71,3 +71,34 @@ func TestActivityRefreshKeepsRunningTriggers(t *testing.T) {
 		})
 	}
 }
+
+func TestIndicatorPressSurvivesAdjacentMeterChange(t *testing.T) {
+	uitest.Parallel(t)
+	state := composer.New("")
+	var toggled string
+	ctx := &composer.Context{Activity: composer.Activity{Connected: true}, Indicators: []composer.Indicator{
+		{ID: "context", Hint: "Context", Loading: true,
+			Panel:  func(c *ui.Context) { ui.Text("Context panel") },
+			Toggle: func(bool) { toggled = "stale" }},
+		{ID: "budget", Hint: "Budget", Percent: 4},
+	}}
+	tt := trayOf(state, &owner{}, "en", func() *composer.Context { return ctx })
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	settle(tt)
+	trigger, ok := tt.AccessByRole(ui.RoleButton, "Context")
+	if !ok {
+		t.Fatal("missing context ring")
+	}
+	at := trigger.Bounds.Center()
+	tt.Press(at, 0)
+	ctx.Indicators[0].Toggle = func(bool) { toggled = "latest" }
+	ctx.Indicators[1].Percent++
+	state.Refresh(composer.ToolbarPart)
+	tt.Frame()
+	tt.Release(at)
+	settle(tt)
+	if toggled != "latest" || !tt.HasText("Context panel") {
+		t.Fatalf("lost context press while budget updated: toggle=%q, %q", toggled, tt.Texts())
+	}
+}
