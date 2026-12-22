@@ -215,7 +215,7 @@ func TestSectionActionAndStatusSnapshots(t *testing.T) {
 	s := New(&viewmodel.Data{}, "")
 	live := ui.NewSignal("A")
 	version, status := 0, "idle"
-	var draws [3]int
+	var draws [4]int
 	s.Sections = func(*ui.Context) []Section {
 		v, state := version, status
 		return []Section{
@@ -224,6 +224,10 @@ func TestSectionActionAndStatusSnapshots(t *testing.T) {
 				ui.Text("top-" + live.Get())
 			}},
 			{Key: "custom", Top: true, HeaderActions: func(*ui.Context, st.Color) { ui.Text(fmt.Sprintf("custom-%d", v)) }},
+			{Key: "empty", Title: "Empty", EmptyKey: state, Empty: func(*ui.Context) {
+				draws[3]++
+				ui.Text("empty-" + state + "-" + live.Get())
+			}},
 			{Key: "contacts", Title: "Contacts", HeaderActionsKey: state, HeaderActions: func(*ui.Context, st.Color) {
 				draws[1]++
 				ui.Text("action-" + state)
@@ -245,12 +249,12 @@ func TestSectionActionAndStatusSnapshots(t *testing.T) {
 	status = "busy"
 	s.Refresh()
 	tt.Frame()
-	if draws[0] != before[0] || !tt.HasText("action-busy") || !tt.HasText("busy-A") {
+	if draws[0] != before[0] || !tt.HasText("action-busy") || !tt.HasText("busy-A") || !tt.HasText("empty-busy-A") {
 		t.Fatalf("changed status did not stay local: %v -> %v, %v", before, draws, tt.Texts())
 	}
 	live.Set("B")
 	tt.Frame()
-	if !tt.HasText("top-B") || !tt.HasText("busy-B") {
+	if !tt.HasText("top-B") || !tt.HasText("busy-B") || !tt.HasText("empty-busy-B") {
 		t.Fatalf("retained controls lost their own dependency: %v", tt.Texts())
 	}
 	uitest.CheckSignals(t, tt)

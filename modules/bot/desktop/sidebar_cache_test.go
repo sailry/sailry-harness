@@ -104,8 +104,9 @@ func TestContactStatusKeys(t *testing.T) {
 		return section.Rows[0].TrailingKey
 	}
 	pin, sort := section.Rows[0].TrailingKey, section.HeaderActionsKey
-	if pin == "" || sort == "" || refresh() != pin || section.HeaderActionsKey != sort {
-		t.Fatal("pin and sort controls need stable keys")
+	empty := section.EmptyKey
+	if pin == "" || sort == "" || empty == "" || refresh() != pin || section.HeaderActionsKey != sort || section.EmptyKey != empty {
+		t.Fatal("pin, sort and empty state need stable keys")
 	}
 	badge.WaitingCount = 1
 	waiting := refresh()

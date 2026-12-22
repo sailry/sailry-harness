@@ -32,6 +32,8 @@ type Section struct {
 	HeaderActionsKey string
 	// Empty renders the section body when it has no rows.
 	Empty func(*ui.Context)
+	// EmptyKey identifies Empty's captured inputs. Omit for unkeyed callbacks.
+	EmptyKey string
 	// Limit caps visible rows before a Show more / Show less toggle; 0 shows all.
 	Limit int
 	Rows  []SectionRow
@@ -91,10 +93,9 @@ func (s *State) sections(c *ui.Context, sections func() []Section, top bool) {
 				sec := current()
 				return len(sec.Rows) == 0 && sec.Empty != nil
 			}, func() {
-				ui.Dynamic(func() {
-					if empty := current().Empty; empty != nil {
-						empty(c)
-					}
+				drawSectionSlot(c, func() sectionSlot {
+					sec := current()
+					return sectionSlot{sec.EmptyKey, sec.Empty}
 				})
 			}, func() {
 				ui.Column().Key(key).Style(st.Gap(kit.SidebarRowGap)).Children(func() {

@@ -274,6 +274,7 @@ func (p *controller) sidebarSections(c *ui.Context) []shell.SidebarSection {
 				}
 			}, kit.MenuOptions{Fill: true}).Key("bot-sort")
 		},
+		EmptyKey: "bot_sidebar_empty",
 		Empty: func(c *ui.Context) {
 			kit.EmptyBox(c, "empty", i18n.T(c, "bot_sidebar_empty"))
 		},
