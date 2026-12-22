@@ -2,6 +2,7 @@ package scheduledtasksdesktop
 
 import (
 	"fmt"
+	"reflect"
 	"slices"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -18,19 +20,21 @@ const editorDialogWidth = 560
 
 func (ctrl *controller) render(c *ui.Context, changes *ui.Signal[uint64]) {
 	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
-	ui.Dynamic(func() { changes.Get(); ctrl.renderList(c) })
+	ui.Watch(changes.Get, func(_, _ uint64) { ctrl.flushToasts(c) })
+	ui.Dynamic(func() { ctrl.renderList(c, changes) })
 	// List refreshes and history notifications must not replace a focused editor.
 	type editorKey struct {
 		editor        *editorState
 		busy, pending bool
 	}
-	ui.DynamicOn(func() editorKey {
+	editor := ui.NewMemo(func() editorKey {
 		changes.Get()
 		ctrl.mu.Lock()
 		defer ctrl.mu.Unlock()
 		return editorKey{ctrl.editor, ctrl.busy, ctrl.pending != nil}
-	}, func(key editorKey) {
-		if key.editor == nil {
+	})
+	ui.Dynamic(func() {
+		if editor.Get().editor == nil {
 			return
 		}
 		ctrl.renderEditorDialog(c, t, changes)
@@ -47,51 +51,97 @@ func (ctrl *controller) render(c *ui.Context, changes *ui.Signal[uint64]) {
 	})
 }
 
-func (ctrl *controller) renderList(c *ui.Context) {
-	ctrl.flushToasts(c)
-	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
+func sameProjection[T any](a, b T) bool { return reflect.DeepEqual(a, b) }
 
+type taskRow struct {
+	item           TaskItem
+	tab, project   string
+	host, schedule string
+	multiHost      bool
+}
+
+type projectFilter struct {
+	selected string
+	options  []kit.SelectOption
+}
+
+type recoveryBanner struct {
+	visible, busy bool
+	message       string
+}
+
+type taskList struct {
+	ids               []string
+	rows              map[string]taskRow
+	loading, disabled bool
+	filter            projectFilter
+	recovery          recoveryBanner
+}
+
+// Read a consistent controller snapshot. The toolbar, membership and
+// individual cards below each follow just the values they display.
+func (ctrl *controller) listState(t Translate, nowMs int64) taskList {
 	ctrl.mu.Lock()
-	loaded := ctrl.loaded
-	loading := ctrl.loading
-	busy := ctrl.busy
-	pending := ctrl.pending
-	projFilter := ctrl.projFilter
-	items := slices.Clone(ctrl.items)
-	nodes := slices.Clone(ctrl.nodes)
-	projects := slices.Clone(ctrl.projects)
-	var panelTaskID, panelTab string
-	if ctrl.panel != nil {
-		panelTaskID, panelTab = ctrl.panel.taskID, ctrl.panel.tab
-	}
-	hasEditor := ctrl.editor != nil
-	hasDelete := ctrl.deleting != nil
-	ctrl.mu.Unlock()
-
-	nowMs := ctrl.now().UnixMilli()
-	multiHost := len(nodes) > 1
-	disabled := busy || pending != nil
-
-	filtered := make([]TaskItem, 0, len(items))
-	for _, it := range items {
-		if !ctrl.projectsEnabled {
-			filtered = append(filtered, it)
-			continue
-		}
-		switch projFilter {
-		case "all":
-			filtered = append(filtered, it)
-		case "none":
-			if it.Task.Project == nil {
-				filtered = append(filtered, it)
-			}
-		default:
-			if it.Task.Project != nil && it.Task.Project.String() == projFilter {
-				filtered = append(filtered, it)
-			}
-		}
+	defer ctrl.mu.Unlock()
+	state := taskList{
+		loading:  !ctrl.loaded && ctrl.loading,
+		disabled: ctrl.busy || ctrl.pending != nil,
+		rows:     make(map[string]taskRow, len(ctrl.items)),
 	}
 
+	if ctrl.projectsEnabled {
+		state.filter = projectFilter{ctrl.projFilter, ctrl.projectFilterOptions(ctrl.projects, ctrl.items, t)}
+	}
+	if ctrl.editor == nil && ctrl.deleting == nil && ctrl.pending != nil {
+		state.recovery = recoveryBanner{true, ctrl.busy, ctrl.pending.errorKey}
+	}
+	for _, item := range ctrl.items {
+		project := item.Task.Project
+		if ctrl.projectsEnabled && ctrl.projFilter != "all" {
+			if project == nil && ctrl.projFilter != "none" || project != nil && project.String() != ctrl.projFilter {
+				continue
+			}
+		}
+		id := item.Task.ID
+		row := taskRow{item: item, project: ctrl.projectNameLocked(project, t)}
+		if ctrl.panel != nil && ctrl.panel.taskID == id {
+			row.tab = ctrl.panel.tab
+		}
+
+		row.multiHost = len(ctrl.nodes) > 1
+		if row.multiHost {
+			row.host = ctrl.nodeLabelLocked(ctrl.executionNodeOf(item.Task))
+		}
+		row.schedule = FormatScheduleSummary(item.Task.Timing, nowMs, ctrl.loc, t)
+		state.ids = append(state.ids, id)
+
+		state.rows[id] = row
+	}
+	return state
+}
+
+func (ctrl *controller) renderList(c *ui.Context, changes *ui.Signal[uint64]) {
+	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
+	state := ui.NewMemoFunc(func() taskList {
+		changes.Get()
+		return ctrl.listState(t, ctrl.now().UnixMilli())
+	}, nil)
+	disabled := ui.NewMemo(func() bool { return state.Get().disabled })
+	recovery := ui.NewMemo(func() recoveryBanner { return state.Get().recovery })
+	filter := ui.NewMemoFunc(func() projectFilter { return state.Get().filter }, sameProjection[projectFilter])
+	ids := ui.NewMemoFunc(func() []string { return state.Get().ids }, slices.Equal[[]string])
+	rows := func(order func() []string) {
+		ui.For(order, func(id string) string { return id }, func(id string) {
+			data := ui.NewMemoFunc(func() taskRow { return state.Get().rows[id] }, sameProjection[taskRow])
+			ui.Dynamic(func() {
+				if row := data.Get(); row.item.Task.ID == id {
+					ctrl.renderTaskCard(c, row, disabled.Get, changes, t)
+				}
+			})
+		})
+	}
+	type section struct{ loading, empty bool }
+	display := ui.NewMemo(func() section { return section{state.Get().loading, len(ids.Get()) == 0} })
 	kit.Page(c, "scheduled-tasks-page", t("scheduled_tasks_title"), t("scheduled_tasks_description"), func() {
 		// Toolbar: optional Project filter + New task button.
 		toolbarJustify := style.End
@@ -100,22 +150,23 @@ func (ctrl *controller) renderList(c *ui.Context) {
 		}
 		ui.Row().Key("toolbar").Style(style.Width(style.Fill), style.Wrap(true), style.Align(style.Center), style.Justify(toolbarJustify), style.Gap(12)).Children(func() {
 			if ctrl.projectsEnabled {
-				filterOpts := ctrl.projectFilterOptions(projects, items, t)
-				selectedFilter := projFilter
-				el := kit.SelectField(c, "tasks-project-filter", draftSignal(&selectedFilter, func() {
-					ctrl.mu.Lock()
-					ctrl.projFilter = selectedFilter
-					ctrl.mu.Unlock()
-					ctrl.wake()
-				}), kit.SelectProps{
-					Label:       t("scheduled_tasks_project"),
-					Placeholder: t("scheduled_tasks_all_projects"),
-					Options:     filterOpts,
-				}).Key("project-filter")
-				el.Style(style.Width(200), style.MaxWidth(style.Percent(100)))
-
+				ui.Dynamic(func() {
+					f := filter.Get()
+					selectedFilter := f.selected
+					el := kit.SelectField(c, "tasks-project-filter", draftSignal(&selectedFilter, func() {
+						ctrl.mu.Lock()
+						ctrl.projFilter = selectedFilter
+						ctrl.mu.Unlock()
+						ctrl.wake()
+					}), kit.SelectProps{
+						Label:       t("scheduled_tasks_project"),
+						Placeholder: t("scheduled_tasks_all_projects"),
+						Options:     f.options,
+					}).Key("project-filter")
+					el.Style(style.Width(200), style.MaxWidth(style.Percent(100)))
+				})
 			}
-			kit.Primary(c, t("scheduled_tasks_create"), disabled).Key("create").Children(func() {
+			kit.Primary(c, t("scheduled_tasks_create"), false).Disabled(disabled.Get).Key("create").Children(func() {
 				ui.Text(t("scheduled_tasks_create")).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 			}).OnClick(func() {
 				ctrl.openEditor(nil)
@@ -123,8 +174,13 @@ func (ctrl *controller) renderList(c *ui.Context) {
 		})
 
 		// Uncertain durable mutation recovery banner.
-		if !hasEditor && !hasDelete && pending != nil {
-			msgKey := pending.errorKey
+		ui.Dynamic(func() {
+			state := recovery.Get()
+			if !state.visible {
+				return
+			}
+			busy := state.busy
+			msgKey := state.message
 			if msgKey == "" {
 				msgKey = "scheduled_tasks_unknown"
 			}
@@ -134,32 +190,30 @@ func (ctrl *controller) renderList(c *ui.Context) {
 					kit.Secondary(c, t("scheduled_tasks_cancel")).Key("cancel").Disabled(busy).OnClick(ctrl.dismissPending)
 				})
 			})
-		}
+		})
 
-		// Task cards list.
-		if !loaded && loading {
-			kit.Card(c, func() {
-				ui.Row().Style(style.Width(style.Fill), style.Height(96), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-					kit.Loader(c, 24)
+		ui.Dynamic(func() {
+			if display.Get().loading {
+				kit.Card(c, func() {
+					ui.Row().Style(style.Width(style.Fill), style.Height(96), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
+						kit.Loader(c, 24)
+					})
 				})
-			})
-			return
-		}
-		if len(filtered) == 0 {
-			kit.Result(c, kit.ResultProps{
-				Icon:  icons.Calendar,
-				Title: t("scheduled_tasks_empty"),
-				Card:  true,
-			})
-			return
-		}
-		ui.Column().Key("task-list").Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-			for _, item := range filtered {
-				ctrl.renderTaskCard(c, item, nowMs, disabled, multiHost, panelTaskID, panelTab, t)
+				return
 			}
+			if display.Get().empty {
+				kit.Result(c, kit.ResultProps{
+					Icon:  icons.Calendar,
+					Title: t("scheduled_tasks_empty"),
+					Card:  true,
+				})
+				return
+			}
+			ui.Column().Key("task-list").Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+				rows(ids.Get)
+			})
 		})
 	})
-
 }
 
 func (ctrl *controller) projectFilterOptions(projects []projectOption, items []TaskItem, t Translate) []kit.SelectOption {
@@ -190,22 +244,15 @@ func (ctrl *controller) projectFilterOptions(projects []projectOption, items []T
 	return opts
 }
 
-func (ctrl *controller) renderTaskCard(c *ui.Context, item TaskItem, nowMs int64, globalDisabled, multiHost bool, panelTaskID, panelTab string, t Translate) {
+func (ctrl *controller) renderTaskCard(c *ui.Context, row taskRow, disabled func() bool, changes *ui.Signal[uint64], t Translate) {
 	p := theme.Of(c)
-	cardDisabled := globalDisabled || item.Unavailable
-	openTab := ""
-	if panelTaskID == item.Task.ID {
-		openTab = panelTab
-	}
-
-	ctrl.mu.Lock()
-	projName := ctrl.projectNameLocked(item.Task.Project, t)
-	hostLabel := ctrl.nodeLabelLocked(ctrl.executionNodeOf(item.Task))
-	ctrl.mu.Unlock()
-
-	timeLine := taskCardTimeText(item, nowMs, ctrl.loc, t)
-	schedSummary := FormatScheduleSummary(item.Task.Timing, nowMs, ctrl.loc, t)
-
+	item, openTab, projName := row.item, row.tab, row.project
+	blocked := func() bool { return item.Unavailable || disabled() }
+	hostLabel, multiHost, schedSummary := row.host, row.multiHost, row.schedule
+	timeLine := ui.NewMemo(func() string {
+		changes.Get()
+		return taskCardTimeText(item, ctrl.now().UnixMilli(), ctrl.loc, t)
+	})
 	card := kit.CardSurface(c,
 		ui.Row().Key("task-card-"+item.Task.ID).Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(12), style.Padding(12, 16), style.Radius(p.RadiusLg), style.BorderWidth(1), style.BorderColor(p.Border), style.Align(style.Center)))
 	if openTab != "" {
@@ -234,21 +281,24 @@ func (ctrl *controller) renderTaskCard(c *ui.Context, item TaskItem, nowMs int64
 
 		// Status & next/running time.
 		ui.Row().Key("status").Style(style.Shrink(0), style.Align(style.Center), style.Gap(8)).Children(func() {
-			if timeLine != "" {
-				ui.Text(timeLine).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
-			}
+			ui.Show(func() bool { return timeLine.Get() != "" }, func() {
+				ui.Text(timeLine.Get).Style(style.FontSize(kit.CaptionFont), style.SingleLine(true), style.TextColor(p.MutedForeground))
+			})
 			renderTaskStatusBadge(c, item, t)
 		})
 
 		// Enabled switch.
 		enabled := item.Task.Enabled
-		ui.Switch(draftSignal(&enabled, func() {
+		value := draftSignal(&enabled, func() {
 			ctrl.toggleEnabled(item, enabled)
-		}), "").Key("enabled").Label(t("scheduled_tasks_enabled") + ": " + item.Task.Name).Disabled(cardDisabled)
+		})
+		// A failed mutation can publish the original value without replacing the row.
+		ui.Watch(changes.Get, func(_, _ uint64) { enabled = item.Task.Enabled; value.Set(enabled) })
+		ui.Switch(value, "").Key("enabled").Label(t("scheduled_tasks_enabled") + ": " + item.Task.Name).Disabled(blocked)
 
 		// 5 actions: Run now, Details, Records, Edit, Delete.
 		ui.Row().Key("actions").Style(style.Shrink(0), style.Gap(4), style.Align(style.Center)).Children(func() {
-			kit.Action(c, icons.PlayNav, t("scheduled_tasks_run"), cardDisabled).Key("run").OnClick(func() {
+			kit.Action(c, icons.PlayNav, t("scheduled_tasks_run"), false).Disabled(blocked).Style(style.Disabled(style.Opacity(0.5))).Key("run").OnClick(func() {
 				ctrl.runNow(item)
 			})
 			kit.IconButton(c, icons.Info, t("scheduled_tasks_details"), 28, openTab == "details").Key("details").OnClick(func() {
@@ -257,11 +307,11 @@ func (ctrl *controller) renderTaskCard(c *ui.Context, item TaskItem, nowMs int64
 			kit.IconButton(c, icons.ClockNav, t("scheduled_tasks_records"), 28, openTab == "records").Key("records").OnClick(func() {
 				ctrl.inspect(item, "records")
 			})
-			kit.Action(c, icons.EditNav, t("scheduled_tasks_edit"), cardDisabled).Key("edit").OnClick(func() {
+			kit.Action(c, icons.EditNav, t("scheduled_tasks_edit"), false).Disabled(blocked).Style(style.Disabled(style.Opacity(0.5))).Key("edit").OnClick(func() {
 				itemCopy := item
 				ctrl.openEditor(&itemCopy)
 			})
-			kit.Action(c, icons.TrashNav, t("scheduled_tasks_remove"), cardDisabled).Key("delete").OnClick(func() {
+			kit.Action(c, icons.TrashNav, t("scheduled_tasks_remove"), false).Disabled(blocked).Style(style.Disabled(style.Opacity(0.5))).Key("delete").OnClick(func() {
 				ctrl.requestDelete(item)
 			})
 		})
@@ -316,8 +366,7 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 			}
 		}
 	})
-	kit.Dialog(c, shown, func(panel ui.Element) {
-		panel.Style(style.Width(func() float32 { return min(editorDialogWidth, max(size.Get().Width-48, 280)) })).Label(title)
+	contents := func() {
 		kit.DialogHeader(c, title)
 
 		ui.ScrollView().Key("editor-scroll").Style(style.Width(style.Fill), style.MaxHeight(func() float32 { return max(size.Get().Height*.65, 280) })).Children(func() {
@@ -337,11 +386,14 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 				// Controller reloads replace only directory-dependent options, never text inputs.
 				options := ui.NewSignal(uint64(0))
 				refresh := func() { options.Set(options.Peek() + 1) }
-				ui.Dynamic(func() {
+				hosts := ui.NewMemoFunc(func() []viewapi.NodeInfo {
 					changes.Get()
 					ctrl.mu.Lock()
-					nodes := slices.Clone(ctrl.nodes)
-					ctrl.mu.Unlock()
+					defer ctrl.mu.Unlock()
+					return slices.Clone(ctrl.nodes)
+				}, sameProjection[[]viewapi.NodeInfo])
+				ui.Dynamic(func() {
+					nodes := hosts.Get()
 					// 3. Execution host (locked on edit)
 					kit.Field(c, "field-host", t("scheduled_tasks_execution_host"), "", func() {
 						hostOpts := make([]kit.SelectOption, 0, len(nodes)+1)
@@ -476,21 +528,24 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 						}
 					}
 				})
-				ui.Dynamic(func() {
+				type directory struct {
+					projects  []projectOption
+					worktrees []worktreeOption
+					teams     []protocol.TeamProfile
+					models    []kit.ModelOption
+					lead      *protocol.RoleModel
+				}
+				choices := ui.NewMemoFunc(func() directory {
 					changes.Get()
 					options.Get()
 					ctrl.mu.Lock()
-					projects := slices.Clone(ctrl.projects)
-					worktrees := slices.Clone(ctrl.worktrees)
-					var teams []protocol.TeamProfile
-					var modelOpts []kit.ModelOption
-					var fixedLead *protocol.RoleModel
-					if ed != nil {
-						teams = slices.Clone(ctrl.teamsBy[ed.executionNode])
-						modelOpts = ctrl.modelOptionsLocked(ed.executionNode)
-						fixedLead = ctrl.fixedLeadModelLocked(ed)
-					}
-					ctrl.mu.Unlock()
+					defer ctrl.mu.Unlock()
+					return directory{slices.Clone(ctrl.projects), slices.Clone(ctrl.worktrees), slices.Clone(ctrl.teamsBy[ed.executionNode]), ctrl.modelOptionsLocked(ed.executionNode), ctrl.fixedLeadModelLocked(ed)}
+				}, sameProjection[directory])
+				ui.Dynamic(func() {
+					options.Get()
+					d := choices.Get()
+					projects, worktrees, teams, modelOpts, fixedLead := d.projects, d.worktrees, d.teams, d.models, d.lead
 					// 5. Project
 					if ctrl.projectsEnabled || ed.project != nil {
 						kit.Field(c, "field-project", t("scheduled_tasks_project"), "", func() {
@@ -657,6 +712,9 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 									ctrl.pushToastLocked(kit.Failed, "scheduled_tasks_model_failed")
 								}
 								ctrl.mu.Unlock()
+								if !ok {
+									ctrl.wake()
+								}
 							},
 						}).Key("model-select").Style(style.Width(style.Fill))
 					})
@@ -673,6 +731,10 @@ func (ctrl *controller) renderEditorDialog(c *ui.Context, t Translate, changes *
 			}
 			kit.PrimaryBusy(c, saveLabel, false, busy).Key("save").OnClick(ctrl.saveEditor)
 		})
+	}
+	kit.Dialog(c, shown, func(panel ui.Element) {
+		panel.Style(style.Width(func() float32 { return min(editorDialogWidth, max(size.Get().Width-48, 280)) })).Label(title)
+		ui.Dynamic(contents)
 	})
 }
 
