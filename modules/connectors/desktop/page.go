@@ -20,9 +20,9 @@ func Page() settings.NativePage {
 		Icon:  icons.Plug,
 		Order: 150,
 		HeadingActions: func(c *ui.Context, s *settings.State) {
+			count := ui.NewMemo(func() int { settings.Title(c, s); return len(s.Services) })
 			ui.Dynamic(func() {
-				settings.Title(c, s)
-				settings.HeadingCount(c, i18n.T(c, "connector_services"), len(s.Services))
+				settings.HeadingCount(c, i18n.T(c, "connector_services"), count.Get())
 			})
 		},
 		Render: render,
@@ -92,7 +92,7 @@ func (m *page) observe() {
 
 func render(c *ui.Context, s *settings.State) {
 	m := pageFor(s.Model)
-	ui.Dynamic(func() { settings.Title(c, s); m.cards(c) })
+	ui.Dynamic(func() { m.cards(c, func() { settings.Title(c, s) }) })
 	mcpDialog(c, m)
 	connectorDialog(c, m)
 	ui.Dynamic(func() { settings.Title(c, s); m.prompts(c) })
@@ -107,7 +107,7 @@ func render(c *ui.Context, s *settings.State) {
 // is a service without an account: its servers connect as they are.
 var connectorMethods = []string{"", "connector_no_auth", "connector_oauth", "connector_application", "connector_token", "connector_cli"}
 
-func (m *page) cards(c *ui.Context) {
+func (m *page) cards(c *ui.Context, observe func()) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	body := ui.Column().Key("connectors").Style(style.Width(style.Fill), style.Gap(18))
 
@@ -122,33 +122,45 @@ func (m *page) cards(c *ui.Context) {
 			kit.Secondary(c, t("mcp_add")).Key("add-mcp").OnClick(func() { m.mcp = mcpEditor{open: true}; m.update() })
 			settings.IconButton(c, "add", icons.Plus, t("settings_add"), true, false).OnClick(func() { m.connector = connectorEditor{open: true, fields: map[string]string{}}; m.update() })
 		})
-		var shown []int
-		for i := range m.Services {
-			s := &m.Services[i]
-			switch f := connectorMethods[m.method]; {
-			case f == "":
-			case f == "connector_no_auth":
-				if s.Account {
+		type services struct {
+			keys []string
+			rows map[string]*preview.Service
+		}
+		items := ui.NewMemoFunc(func() services {
+			observe()
+			list := services{rows: make(map[string]*preview.Service, len(m.Services))}
+			for i := range m.Services {
+				s := &m.Services[i]
+				switch f := connectorMethods[m.method]; {
+				case f == "":
+				case f == "connector_no_auth":
+					if s.Account {
+						continue
+					}
+				case s.Method != f:
 					continue
 				}
-			case s.Method != f:
-				continue
+				list.keys = append(list.keys, s.ID)
+				list.rows[s.ID] = s
 			}
-			shown = append(shown, i)
-		}
-		if len(shown) == 0 {
-			kit.Result(c, kit.ResultProps{Icon: icons.Network, Title: t("connector_empty"), Card: true})
-			return
-		}
+			return list
+		}, nil)
+		order := ui.NewMemoFunc(func() []string { return items.Get().keys }, slices.Equal[[]string])
+		empty := ui.NewMemo(func() bool { return len(order.Get()) == 0 })
 		ui.Dynamic(func() {
-			kit.CatalogGrid(c, kit.CatalogWidth(c, body), func() {
-				for _, i := range shown {
-					serviceCard(c, m, &m.Services[i])
-				}
+			if empty.Get() {
+				kit.Result(c, kit.ResultProps{Icon: icons.Network, Title: t("connector_empty"), Card: true})
+				return
+			}
+			kit.ResponsiveCatalogGrid(c, body, func() {
+				ui.For(order.Get, func(id string) string { return id }, func(id string) {
+					serviceCard(c, m, id, func() *preview.Service { return items.Get().rows[id] })
+				})
 			})
 		})
 	})
 }
+
 func (m *page) prompts(c *ui.Context) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	// A package's settings form is where its servers are configured; the
@@ -227,85 +239,164 @@ func statusView(c *ui.Context, st settings.ConnStatus, updated string, busy bool
 	})
 }
 
-func serviceCard(c *ui.Context, m *page, s *preview.Service) {
+func serviceCard(c *ui.Context, m *page, id string, current func() *preview.Service) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	desc := s.Description
-	if s.Identity != "" {
-		desc = s.Identity
-	}
-	st := settings.StatusOf(s)
-	// A command of the service under way holds its controls: none of them
-	// is asked for twice.
-	busy := m.Live && m.ConnectorActions != nil && m.ConnectorActions.Busy != nil && m.ConnectorActions.Busy(s.ID)
-	items := m.serviceItems(s)
-	method := t("connector_no_auth")
-	if s.Manual {
-		method = "MCP"
-	} else if s.Method != "" {
-		method = t(s.Method)
-	}
-	panel := kit.SettingsCard(c, ui.Column().Key(s.ID).Style(style.Gap(14), style.Padding(16)))
+	busy := ui.NewMemo(func() bool {
+		return current() != nil && m.Live && m.ConnectorActions != nil && m.ConnectorActions.Busy != nil && m.ConnectorActions.Busy(id)
+	})
+	items := ui.NewMemoFunc(func() []string {
+		if s := current(); s != nil && !busy.Get() {
+			return m.serviceItems(s)
+		}
+		return nil
+	}, slices.Equal[[]string])
+	panel := kit.SettingsCard(c, ui.Column().Key(id).Style(style.Gap(14), style.Padding(16)))
 	panel.Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			kit.MediaRow(c, s.Name, desc, func() { serviceTile(c, s.Name, s.Icon) }, nil).Style(style.MinWidth(0), style.Shrink(1))
-			switch {
-			case s.Account:
-				ui.Switch(draft(&s.AccountOn, func() {
-					defer m.update()
-					if m.Live && m.ConnectorActions != nil && m.ConnectorActions.Enable != nil {
-						m.ConnectorActions.Enable(s.ID, s.AccountOn)
+			type media struct{ name, desc, icon string }
+			title := ui.NewMemo(func() media {
+				if s := current(); s != nil {
+					desc := s.Description
+					if s.Identity != "" {
+						desc = s.Identity
 					}
-				}), "").Key("account").Label(t("connector_account_enabled") + " " + s.Name).Disabled(busy || s.State == preview.Connecting)
-			case len(s.Servers) == 1:
-				ui.Switch(draft(&s.Servers[0].Allowed, func() {
-					defer m.update()
-					if m.Live && m.ConnectorActions != nil && m.ConnectorActions.AllowMCP != nil {
-						m.ConnectorActions.AllowMCP(s.ID, s.Servers[0].Name, s.Servers[0].Allowed)
-					} else {
-						kit.Toast(c, kit.Done, t("connector_saved"))
-					}
-				}), "").Key("allowed").Label(t("connector_server_allowed") + " " + s.Name).Disabled(busy)
-			}
-			if len(items) == 0 || busy {
-				kit.Action(c, icons.EllipsisVertical, t("more"), true).Key("menu")
-				return
-			}
-			kit.MenuButton(c, "connector-menu-"+s.ID, func(b ui.Element) {
-				kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
-			}, func(menu *kit.Menu) {
-				for _, k := range items {
-					it := menu.Item(t(k))
-					if k == "connector_remove" {
-						it.Danger()
-					}
-					if it.Chosen() {
-						m.serviceAction(c, s, k)
-					}
+					return media{s.Name, desc, s.Icon}
 				}
-			}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
+				return media{}
+			})
+			ui.Dynamic(func() {
+				d := title.Get()
+				kit.MediaRow(c, d.name, d.desc, func() { serviceTile(c, d.name, d.icon) }, nil).Style(style.MinWidth(0), style.Shrink(1))
+			})
+			serviceSwitch(c, m, id, current, busy.Get)
+			ui.Dynamic(func() {
+				keys := items.Get()
+				if len(keys) == 0 {
+					kit.Action(c, icons.EllipsisVertical, t("more"), true).Key("menu")
+					return
+				}
+				kit.MenuButton(c, "connector-menu-"+id, func(b ui.Element) {
+					kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
+				}, func(menu *kit.Menu) {
+					for _, k := range keys {
+						it := menu.Item(t(k))
+						if k == "connector_remove" {
+							it.Danger()
+						}
+						if it.Chosen() {
+							if s := m.service(id); s != nil {
+								m.serviceAction(c, s, k)
+							}
+						}
+					}
+				}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})
+			})
 		})
 		ui.Spacer()
-		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(theme.Of(c).Separator()))
+		ui.Box().Style(style.Height(1), style.Width(style.Fill), style.Background(func() style.Color { return theme.Of(c).Separator() }))
 		ui.Row().Style(style.Wrap(true), style.Gap(8), style.Align(style.Center), style.Justify(style.SpaceBetween)).Children(func() {
-			kit.Tag(c, method)
-			if s.Account && s.AccountOn && s.State == preview.Connected && st.Tools < 0 && !st.Connecting && !st.Failed && st.Problem == "" {
+			method := ui.NewMemo(func() string {
+				if s := current(); s != nil {
+					if s.Manual {
+						return "MCP"
+					}
+					if s.Method != "" {
+						return t(s.Method)
+					}
+				}
+				return t("connector_no_auth")
+			})
+			ui.Dynamic(func() { kit.Tag(c, method.Get()) })
+			type status struct {
+				state     settings.ConnStatus
+				updated   string
+				connected bool
+			}
+			info := ui.NewMemo(func() status {
+				s := current()
+				if s == nil {
+					return status{}
+				}
+				st := settings.StatusOf(s)
+				return status{st, serviceUpdated(s), s.Account && s.AccountOn && s.State == preview.Connected && st.Tools < 0 && !st.Connecting && !st.Failed && st.Problem == ""}
+			})
+			ui.Dynamic(func() {
+				v := info.Get()
+				if !v.connected {
+					statusView(c, v.state, v.updated, busy.Get())
+					return
+				}
 				ui.Row().Style(style.Gap(6), style.Align(style.Center)).Children(func() {
-					if busy {
+					if busy.Get() {
 						kit.Busy(c)
 					} else {
 						kit.StatusDot(c, kit.Positive, t("connector_connected")).Style(style.Size(6, 6))
 					}
 					ui.Text(t("connector_connected")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).Success))
 				})
-			} else {
-				statusView(c, st, serviceUpdated(s), busy)
-			}
+			})
 		})
 	}).ContextMenu(func(menu *ui.Menu) {
-		// The card's own menu, as the system draws it.
-		for _, k := range items {
-			menu.Item(t(k)).Disabled(busy).OnClick(func() { m.serviceAction(c, s, k) })
+		if s := m.service(id); s != nil {
+			for _, k := range m.serviceItems(s) {
+				menu.Item(t(k)).Disabled(busy.Get()).OnClick(func() {
+					if live := m.service(id); live != nil {
+						m.serviceAction(c, live, k)
+					}
+				})
+			}
 		}
+	})
+}
+
+// Resolve edits against the latest snapshot. A service may keep its switch
+// while the host replaces the backing accounts and server list.
+func serviceSwitch(c *ui.Context, m *page, id string, current func() *preview.Service, busy func() bool) {
+	type toggle struct {
+		key, label, server string
+		on                 bool
+	}
+	control := ui.NewMemo(func() toggle {
+		if s := current(); s != nil {
+			if s.Account {
+				return toggle{key: "account", label: i18n.T(c, "connector_account_enabled") + " " + s.Name, on: s.AccountOn}
+			}
+			if len(s.Servers) == 1 {
+				return toggle{"allowed", i18n.T(c, "connector_server_allowed") + " " + s.Name, s.Servers[0].Name, s.Servers[0].Allowed}
+			}
+		}
+		return toggle{}
+	})
+	ui.Dynamic(func() {
+		v := control.Get()
+		if v.key == "" {
+			return
+		}
+		on := ui.NewSignal(v.on)
+		ui.Watch(on.Get, func(next, _ bool) {
+			s := m.service(id)
+			if s == nil || next == v.on {
+				return
+			}
+			if v.key == "account" {
+				s.AccountOn = next
+				if m.Live && m.ConnectorActions != nil && m.ConnectorActions.Enable != nil {
+					m.ConnectorActions.Enable(id, next)
+				}
+			} else if len(s.Servers) == 1 && s.Servers[0].Name == v.server {
+				s.Servers[0].Allowed = next
+				if m.Live && m.ConnectorActions != nil && m.ConnectorActions.AllowMCP != nil {
+					m.ConnectorActions.AllowMCP(id, v.server, next)
+				} else {
+					kit.Toast(c, kit.Done, i18n.T(c, "connector_saved"))
+				}
+			}
+			m.update()
+		})
+		ui.Switch(on, "").Key(v.key).Label(v.label).Disabled(func() bool {
+			s := current()
+			return s == nil || busy() || s.Account && s.State == preview.Connecting
+		})
 	})
 }
 

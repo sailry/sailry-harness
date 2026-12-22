@@ -629,6 +629,7 @@ func TestConnectors(t *testing.T) {
 		}
 		m.Services = []preview.Service{{ID: "hub/hub", Type: "hub/hub", Name: "Hub", Method: "connector_oauth", Account: true, AccountOn: true, State: preview.Connected, Revision: 7, Fields: map[string]string{"host": "hub.test"}}}
 		tt, settle := testPage(m)
+		defer uitest.CheckSignals(t, tt)
 		m.editService(&m.Services[0])
 		settle()
 		m.connector.fields["host"] = ""
@@ -914,5 +915,91 @@ func TestConnectorEditEchoesSecretWithRevealToggle(t *testing.T) {
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "mcp_show_secret")); !ok {
 		t.Fatalf("missing secret reveal toggle button in connector edit dialog: %q", tt.Texts())
+	}
+}
+
+func TestServiceCardPressSurvivesRefresh(t *testing.T) {
+	for _, change := range []string{"same", "status", "other", "width"} {
+		t.Run(change, func(t *testing.T) {
+			s := settings.New()
+			m := pageFor(s.Model)
+			m.Live = true
+			m.Services = []preview.Service{
+				{ID: "server", Name: "Sample", Servers: []preview.Server{{Name: "original", Allowed: true, State: preview.ServerUp, Tools: 2}}},
+				{ID: "other", Name: "Other"},
+			}
+			var toggled string
+			m.ConnectorActions = &settings.ConnectorActions{AllowMCP: func(id, name string, allowed bool) {
+				if id == "server" && !allowed {
+					toggled = name
+				}
+			}}
+			tt := uitest.New(func(c *ui.Context) { i18n.Bind(c, testCatalog); Page().Render(c, s) }, 1000, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			tt.Frame()
+			sw, ok := tt.Find(testCatalog.In("en", "connector_server_allowed") + " Sample")
+			if !ok {
+				t.Fatalf("missing switch %v", tt.Texts())
+			}
+			tt.Press(sw.Center(), 0)
+			tt.Frame()
+			m.Services = slices.Clone(m.Services)
+			m.Services[0].Servers = slices.Clone(m.Services[0].Servers)
+			srv := &m.Services[0].Servers[0]
+			switch change {
+			case "status":
+				srv.Tools = 9
+			case "other":
+				m.Services[1].Name = "Changed"
+			case "width":
+				tt.Resize(1002, 700)
+			}
+			if change != "width" {
+				m.Refresh()
+			}
+			tt.Frame()
+			tt.Frame()
+			if change == "other" && !tt.HasText("Changed") || change == "status" && !tt.HasText(testCatalog.In("en", "connector_mcp_tools", "n", 9)) {
+				t.Fatalf("stale data %v", tt.Texts())
+			}
+			tt.Release(sw.Center())
+			tt.Frame()
+			if toggled != "original" || srv.Allowed {
+				t.Fatalf("lost toggle %q or stale server, allowed %t", toggled, srv.Allowed)
+			}
+		})
+	}
+}
+
+func TestLateCLIInspectionCannotUpdateReopenedEditor(t *testing.T) {
+	s := settings.New()
+	m := pageFor(s.Model)
+	m.Live = true
+	var done []func([]string)
+	m.ConnectorActions = &settings.ConnectorActions{InspectCLI: func(_ string, finish func([]string)) { done = append(done, finish) }}
+	kind := &preview.ConnectorType{ID: "test/test", Package: "test", Name: "CLI", Methods: []string{"connector_cli"}, Enabled: true}
+	open := func() {
+		m.connector = connectorEditor{open: true, kind: kind, direct: true, fields: map[string]string{}}
+		m.update()
+	}
+	open()
+	tt := uitest.New(func(c *ui.Context) { i18n.Bind(c, testCatalog); Page().Render(c, s) }, 1000, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	tt.Advance(time.Second)
+	open()
+	tt.Frame()
+	tt.Advance(time.Second)
+	if len(done) != 2 {
+		t.Fatalf("inspections %d", len(done))
+	}
+	done[1]([]string{"current"})
+	done[0]([]string{"stale"})
+	tt.Frame()
+	if !tt.HasText("current") || tt.HasText("stale") {
+		t.Fatalf("stale accounts %v", m.ConnAccounts)
 	}
 }

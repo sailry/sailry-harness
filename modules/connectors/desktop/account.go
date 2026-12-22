@@ -38,7 +38,7 @@ type connectorEditor struct {
 	// accounts is the host's look at its local CLI accounts: the account
 	// row's skeleton shows while it runs.
 	accounts   preview.Fetch
-	cliStarted bool
+	cliRequest *int
 }
 
 // addCredentials opens the editor on the service's connector for a new
@@ -327,7 +327,7 @@ func accountEditor(c *ui.Context, m *page) {
 					again = "connector_bind"
 				}
 				kit.TextAction(c, t(again), e.pending || !k.Enabled).Key("reacquire").Style(style.AlignSelf(style.Start)).OnClick(func() {
-					e.reacquire, e.cliStarted, e.accounts = true, false, preview.Fetch{}
+					e.reacquire, e.cliRequest, e.accounts = true, nil, preview.Fetch{}
 					m.update()
 				})
 			}
@@ -408,19 +408,27 @@ func cliAccounts(c *ui.Context, m *page, e *connectorEditor, k *preview.Connecto
 		identity = existing.Identity
 	}
 	if m.Live {
-		if !e.cliStarted && m.ConnectorActions != nil && m.ConnectorActions.InspectCLI != nil {
-			e.cliStarted = true
+		if e.cliRequest == nil && m.ConnectorActions != nil && m.ConnectorActions.InspectCLI != nil {
 			e.accounts.Loading = true
 			m.ConnAccounts = nil
-			typeID := k.ID
-			m.ConnectorActions.InspectCLI(typeID, func(accounts []string) {
-				if e.open && e.kind != nil && e.kind.ID == typeID {
-					m.ConnAccounts = accounts
-					e.accounts.Loading, e.accounts.Loaded = false, true
-					e.account = max(0, slices.Index(accounts, identity))
-					m.update()
+			typeID, inspect := k.ID, m.ConnectorActions.InspectCLI
+			// A host may finish synchronously. Start only after this build,
+			// and discard a late result even if the same editor was reopened.
+			ui.OnCleanup(c.After(0, func() {
+				if !e.open || e.kind == nil || e.kind.ID != typeID || e.cliRequest != nil {
+					return
 				}
-			})
+				request := new(int)
+				e.cliRequest = request
+				inspect(typeID, func(accounts []string) {
+					if e.open && e.kind != nil && e.kind.ID == typeID && e.cliRequest == request {
+						m.ConnAccounts = accounts
+						e.accounts.Loading, e.accounts.Loaded = false, true
+						e.account = max(0, slices.Index(accounts, identity))
+						m.update()
+					}
+				})
+			}))
 		}
 		if e.accounts.Loading {
 			accountSkeleton(c)
@@ -477,8 +485,8 @@ func (e *connectorEditor) saving(changed ...func()) func(bool) {
 		e.request, e.pending = nil, false
 		if ok {
 			e.open = false
-		} else if e.cliStarted {
-			e.cliStarted, e.accounts = false, preview.Fetch{}
+		} else if e.cliRequest != nil {
+			e.cliRequest, e.accounts = nil, preview.Fetch{}
 		}
 	}
 }
