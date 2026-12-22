@@ -26,6 +26,12 @@ func codexLargePrompt() string {
 
 func TestCodexLargeRequestCompression(t *testing.T) {
 	t.Parallel()
+	t.Run("same account", func(t *testing.T) { checkCodexCompression(t, false) })
+	t.Run("renewed credential", func(t *testing.T) { checkCodexCompression(t, true) })
+}
+
+func checkCodexCompression(t *testing.T, renew bool) {
+	t.Helper()
 	binding := persistentBinding(t, protocol.AuthenticationChatGptOAuth)
 	config, err := transportBinding(binding)
 	if err != nil {
@@ -97,14 +103,34 @@ func TestCodexLargeRequestCompression(t *testing.T) {
 	transport := client.Transport.(responseTransport)
 	transport.base, transport.http1 = wire, wire
 	client.Transport = transport
+	ctx := t.Context()
+	rebuilds := 0
+	if renew {
+		ctx = WithAccountRefresh(ctx, binding, func(context.Context) (Binding, error) {
+			fresh := binding
+			secret := protocol.NewSecret(strings.Replace(binding.Secret.Expose(), "fixture", "renewed", 1))
+			fresh.Secret = &secret
+			return fresh, nil
+		}, func(ctx context.Context, b Binding) (fantasy.LanguageModel, error) {
+			c, err := transportBinding(b)
+			if err != nil {
+				return nil, err
+			}
+			rebuilds++
+			return &sdkModel{config: c, client: client}, nil
+		})
+	}
 	timer := &policyClock{}
-	err = Run(t.Context(), language, call, Main, timer, func(a Attempt) error {
+	err = Run(ctx, language, call, Main, timer, func(a Attempt) error {
 		attempts = append(attempts, a)
 		if a.RequestBytes == nil || *a.RequestBytes != uint64(len(raw)) || a.DispatchUs == nil {
 			t.Fatal("request observations must describe the original JSON")
 		}
 		return nil
 	}, nil, nil)
+	if renew && rebuilds != 1 {
+		t.Fatalf("credential renewals = %d, want 1", rebuilds)
+	}
 	if err != nil || hits != 2 || len(attempts) != 2 || len(timer.delays) != 1 {
 		t.Fatalf("requests=%d, attempts=%d, waits=%v: %v", hits, len(attempts), timer.delays, err)
 	}

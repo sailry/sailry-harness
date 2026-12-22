@@ -177,8 +177,15 @@ func RunWithRecovery(ctx context.Context, languageModel fantasy.LanguageModel, c
 			if err != nil {
 				return err
 			}
+			previous := sdk
 			languageModel = updated
 			sdk, _ = updated.(*sdkModel)
+			// A credential renewal cannot undo an encoding rejection.
+			// The same account's next attempt is still the 415 fallback.
+			if previous != nil && previous.config.codex != nil && previous.config.codex.rejected.Load() &&
+				sdk != nil && sdk.config.codex != nil {
+				sdk.config.codex.rejected.Store(true)
+			}
 			origin = sdk.origin()
 			return nil
 		}
