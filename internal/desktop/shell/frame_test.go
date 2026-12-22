@@ -1545,3 +1545,27 @@ func testIconButtons(t *testing.T) {
 		t.Error("the details toggle did not open the panel")
 	}
 }
+
+func TestConversationHeaderRetainsSearchPress(t *testing.T) {
+	a, tt := newFastTester(t)
+	a.Sidebar.Selected = themeChat
+	a.Notify()
+	settle(tt)
+	label := i18n.In("en", "chat_search")
+	button, ok := mainHeaderButton(tt, label)
+	if !ok {
+		t.Fatalf("missing header action %q", label)
+	}
+	point := button.Bounds.Center()
+	tt.Press(point, 0)
+	tt.Frame()
+	for range 4 {
+		a.Notify()
+		tt.Frame()
+	}
+	tt.Release(point)
+	tt.Frame()
+	if !a.Messages.SearchOpenIn(themeChat) {
+		t.Fatal("background publication interrupted header search")
+	}
+}

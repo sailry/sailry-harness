@@ -416,10 +416,39 @@ const mainHeaderHeight = kit.PanelHeaderHeight
 // mainHeader keeps conversation controls in the card. Each split
 // pane has a separate header and owns the commands for its own session.
 func (a *App) mainHeader(c *ui.Context) {
-	ui.Dynamic(func() { a.Observe(); a.mainHeaderContent(c) })
+	// A session publication can change its title or overview without
+	// replacing the active pointer target in the header.
+	type actions struct {
+		standard, hidden, available, searching bool
+		node, id, shortcut                     string
+		host                                   PanelHost
+	}
+	key := ui.NewMemo(func() actions {
+		a.Observe()
+		slots := a.workspaceSlots()
+		if !a.standsAlone() || slots.Title != nil || slots.Header != nil || slots.Close != nil {
+			return actions{}
+		}
+		cv := a.SelectedConversation()
+		if cv == nil {
+			return actions{}
+		}
+		return actions{
+			standard: true, hidden: slots.HideHeader || showsWelcome(cv) && cv.Title == "",
+			available: hasActions(cv), searching: a.Messages.SearchOpenIn(cv.ID),
+			node: cv.Node, id: cv.ID, shortcut: a.hint("conversation.find"), host: a.CapturePanelHost(cv.ID),
+		}
+	})
+	ui.Dynamic(func() {
+		standard := key.Get().standard
+		if !standard {
+			a.Observe()
+		}
+		a.mainHeaderContent(c, standard)
+	})
 }
 
-func (a *App) mainHeaderContent(c *ui.Context) {
+func (a *App) mainHeaderContent(c *ui.Context, standard bool) {
 	slots := a.workspaceSlots()
 	if slots.HideHeader || (a.Page != ConversationPage && !slots.ConversationHeader) {
 		return
@@ -434,7 +463,26 @@ func (a *App) mainHeaderContent(c *ui.Context) {
 		a.headerShortcut(c, row, &a.workspaceHeaderPane, func(c *ui.Context) { a.closePageTab(c) })
 	}
 	row.Children(func() {
-		ui.Row().Key("title").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(mainHeaderHeight), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() { a.trail(c) })
+		ui.Row().Key("title").Style(style.Grow(1), style.Shrink(1), style.MinWidth(0), style.Height(mainHeaderHeight), style.Align(style.Center), style.Overflow(style.Clip)).Children(func() {
+			if !standard {
+				a.trail(c)
+				return
+			}
+			type heading struct{ title, project, name string }
+			label := ui.NewMemo(func() heading {
+				a.Observe()
+				cv := a.SelectedConversation()
+				if cv == nil {
+					return heading{}
+				}
+				h := heading{title: sidebar.Title(c, cv)}
+				if p := a.Data.ProjectHolding(cv); p != nil {
+					h.project, h.name = p.ID, p.Name
+				}
+				return h
+			})
+			ui.Dynamic(func() { label.Get(); a.trail(c) })
+		})
 		a.headerActions(c, slots)
 	})
 }
