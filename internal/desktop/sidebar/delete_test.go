@@ -11,14 +11,25 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
+func requestDelete(t *testing.T, s *State, targets ...*viewmodel.Conversation) {
+	t.Helper()
+	var ctx *ui.Context
+	tt := ui.NewTester(func() { ctx = ui.Current() }, 300, 200)
+	t.Cleanup(tt.Close)
+	tt.SetLocale("en")
+	ctx.Post(func() { s.confirmDelete(ctx, targets...) })
+	tt.Frame()
+	if writes := tt.OwnedWrites(); len(writes) > 0 {
+		t.Fatalf("render-time deletion request: %v", writes)
+	}
+}
+
 func TestConfirmDeleteKeepsShownHostAndRevision(t *testing.T) {
 	row := &viewmodel.Conversation{ID: "shared", Node: "first", Revision: 5, Title: "First host session"}
 	s := New(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{row}}, row.ID)
 	var removed []*viewmodel.Conversation
 	s.Actions = &Actions{Delete: func(targets []*viewmodel.Conversation) { removed = targets }}
-	window := ui.NewTester(func() { c := ui.Current(); s.confirmDelete(c, row) }, 300, 200)
-	window.SetLocale("en")
-	window.Frame()
+	requestDelete(t, s, row)
 	if !s.confirm.open || s.confirm.message != i18n.In("en", "session_delete_private_named", "name", row.Title) || len(removed) != 0 {
 		t.Fatalf("single private session prompt = %q, removed = %v", s.confirm.message, removed)
 	}
@@ -47,9 +58,7 @@ func TestConfirmDeleteNamesRunningSessionsOnce(t *testing.T) {
 			s := New(&viewmodel.Data{Unassigned: []*viewmodel.Conversation{idle, running, waiting}}, idle.ID)
 			var removed []*viewmodel.Conversation
 			s.Actions = &Actions{Delete: func(rows []*viewmodel.Conversation) { removed = rows }}
-			window := ui.NewTester(func() { c := ui.Current(); s.confirmDelete(c, test.targets...) }, 300, 200)
-			window.SetLocale("en")
-			window.Frame()
+			requestDelete(t, s, test.targets...)
 			if !s.confirm.open || s.confirm.message != test.want {
 				t.Fatalf("prompt = %q, want %q", s.confirm.message, test.want)
 			}
@@ -83,6 +92,7 @@ func TestSidebarBatchDeleteConfirmsCapturedTargetsOnce(t *testing.T) {
 		})
 		Dialogs(c, s)
 	}, 300, 200)
+	t.Cleanup(tt.Close)
 	tt.SetLocale("en")
 	tt.Frame()
 	chooseDelete := func() {
@@ -137,8 +147,7 @@ func TestPreviewBatchDeletePreservesRemainingHost(t *testing.T) {
 	remoteProject := &viewmodel.Project{ID: "remote-project", Host: "remote", Conversations: []*viewmodel.Conversation{remaining}}
 	s := New(&viewmodel.Data{Projects: []*viewmodel.Project{localProject, remoteProject}}, "")
 	s.SelectOn(selected.Node, selected.ID)
-	tt := ui.NewTester(func() { c := ui.Current(); s.confirmDelete(c, selected, projectRow) }, 300, 200)
-	tt.Frame()
+	requestDelete(t, s, selected, projectRow)
 	if s.Current() != selected || len(localProject.Conversations) != 2 || len(remoteProject.Conversations) != 1 {
 		t.Fatal("prompt changed the preview before confirmation")
 	}
