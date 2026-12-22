@@ -78,27 +78,7 @@ func (st *viewState) block(c *ui.Context, i int, base spanStyle, opacity *ui.Sig
 			el := ui.Text(text).Style(s.Font(th.CodeFont), s.FontSize(th.em(th.CodeSize)), s.TextColor(th.Muted), s.NoWrap(math))
 			st.note(el.ID(), i, 0)
 		case parser.Quote:
-			color := th.QuoteBar
-			if a := b.Alert; a != parser.NoAlert {
-				color = th.Alerts[a-1]
-				ui.Row().Style(s.Align(s.Center), s.Gap(th.em(.5)), s.TextColor(color), s.MarginBottom(th.em(th.ItemSpacing*2))).Children(func() {
-					if icon := alertIcon(a); icon != nil {
-						ui.Icon(icon)
-					}
-					ui.Text(a.String()).Style(s.FontWeight(s.Weight(th.StrongWeight)))
-				})
-			} else {
-				base.color = th.QuoteText
-				box.Style(s.TextColor(base.color))
-			}
-			bar := s.Dynamic(func() s.Attr {
-				if c.Direction() == ui.RightToLeft {
-					return s.BorderWidth(0, th.QuoteBarWidth, 0, 0)
-				}
-				return s.BorderWidth(0, 0, 0, th.QuoteBarWidth)
-			})
-			box.Style(bar, s.BorderColor(color), s.PaddingStart(th.em(.85)))
-			st.blocks(c, i, false, base)
+			st.blocks(c, i, false, st.quote(c, box, b.Alert, base))
 		case parser.List:
 			st.list(c, i, base, box, nil)
 		case parser.Table:
@@ -107,12 +87,39 @@ func (st *viewState) block(c *ui.Context, i int, base spanStyle, opacity *ui.Sig
 	})
 }
 
+func (st *viewState) quote(c *ui.Context, box ui.Element, alert parser.Alert, base spanStyle) spanStyle {
+	th := &st.th
+	color := th.QuoteBar
+	if alert != parser.NoAlert {
+		color = th.Alerts[alert-1]
+		ui.Row().Style(s.Align(s.Center), s.Gap(th.em(.5)), s.TextColor(color), s.MarginBottom(th.em(th.ItemSpacing*2))).Children(func() {
+			if icon := alertIcon(alert); icon != nil {
+				ui.Icon(icon)
+			}
+			ui.Text(alert.String()).Style(s.FontWeight(s.Weight(th.StrongWeight)))
+		})
+	} else {
+		base.color = th.QuoteText
+		box.Style(s.TextColor(base.color))
+	}
+	bar := s.Dynamic(func() s.Attr {
+		if c.Direction() == ui.RightToLeft {
+			return s.BorderWidth(0, th.QuoteBarWidth, 0, 0)
+		}
+		return s.BorderWidth(0, 0, 0, th.QuoteBarWidth)
+	})
+	box.Style(bar, s.BorderColor(color), s.PaddingStart(th.em(.85)))
+	return base
+}
+
 // Separate the override from the default container. A hook that falls through
-// on every append must not take the previous list or table down with it.
-func (st *viewState) streamContainer(c *ui.Context, r *blockRow) {
+// on every append must not replace a retained list, table, or quote.
+func (st *viewState) streamContainer(c *ui.Context, r *blockRow, base spanStyle) {
 	box := ui.Column().Style(s.MinWidth(0))
 	st.target(r.index, box)
-	if r.kind == parser.Table {
+	if r.opacity != nil {
+		box.Style(s.Opacity(r.opacity.Get))
+	} else if r.kind == parser.Table {
 		box.Style(s.Opacity(func() float32 {
 			r.frame.Get()
 			if st.fade != nil {
@@ -123,12 +130,19 @@ func (st *viewState) streamContainer(c *ui.Context, r *blockRow) {
 	}
 	box.Children(func() {
 		standard := func() {
+			if r.kind == parser.Quote {
+				quote := ui.Column().Style(s.MinWidth(0))
+				quote.Children(func() {
+					st.streamRows(c, r.children, st.quote(c, quote, r.alert, base))
+				})
+				return
+			}
 			if r.kind == parser.Table {
-				st.streamTable(c, r)
+				st.streamTable(c, r, base)
 				return
 			}
 			list := ui.Column().Style(s.MinWidth(0))
-			list.Children(func() { st.list(c, r.index, spanStyle{}, list, r) })
+			list.Children(func() { st.list(c, r.index, base, list, r) })
 		}
 		if st.o.Block == nil {
 			standard()

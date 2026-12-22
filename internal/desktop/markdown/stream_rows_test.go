@@ -14,6 +14,8 @@ func TestStreamRetainsCompositeRowsDuringReveal(t *testing.T) {
 		name, prefix, tail string
 	}{
 		{"table", "| Title | Value |\n| --- | ---: |\n" + strings.Repeat("| fixed | row |\n", 24) + "| last | growing", " longer |\n| added | more |\n"},
+		{"quote", strings.Repeat("> paragraph\n>\n", 16) + strings.Repeat("> - fixed\n", 20) + "> - growing", " longer\n> - added\n"},
+		{"nested quote", "> [!NOTE]\n>\n" + strings.Repeat("> > fixed\n> >\n", 32) + "> > growing", " longer\n> >\n> > added\n"},
 		{"ordered list", "999975. fixed\n" + strings.Repeat("1. row\n", 23) + "1. growing", " longer\n1. added\n"},
 		{"block fallback", "- fixed\n" + strings.Repeat("- row\n", 23) + "- growing", " longer\n\n- added\n"},
 	} {
@@ -163,5 +165,79 @@ func TestCodeCopySurvivesRevealFrames(t *testing.T) {
 	tt.Advance(time.Second)
 	if _, ok := tt.AccessByRole(ui.RoleButton, "Copied"); !ok || !v.Revealed().Get() {
 		t.Fatal("fade completion lost the copy confirmation")
+	}
+}
+
+func TestQuoteFadesWithoutReplacingContents(t *testing.T) {
+	src := ui.NewSignal("")
+	var v *ViewElement
+	tt := ui.NewTester(func() {
+		v = Stream(src, false, &Options{Reveal: &Reveal{Unit: ByCharacter, CatchUp: time.Millisecond, Fade: time.Second}})
+	}, 540, 300)
+	defer tt.Close()
+	tt.Frame()
+	src.Set("> [!NOTE]\n>\n> First\n>\n" + strings.Repeat("> Next\n>\n", 60))
+	tt.Frame()
+	tt.Advance(20 * time.Millisecond)
+	if !tt.HasText("Note") || !tt.HasText("First") || !v.st.reveal.fading() {
+		t.Fatalf("expected a fading alert: %v", tt.Texts())
+	}
+	box := v.st.targets[1]
+	first, ok := tt.AccessNamed("First")
+	if !ok {
+		t.Fatal("missing alert text")
+	}
+	before := len(tt.Remakes())
+	for range 5 {
+		tt.Advance(20 * time.Millisecond)
+		text, found := tt.AccessNamed("First")
+		if !box.Valid() || box != v.st.targets[1] || !found || text.Bounds != first.Bounds {
+			t.Fatal("opacity-only frame replaced or moved the alert")
+		}
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && r.Made >= 60 {
+			t.Fatalf("a reveal frame rebuilt the quote: %+v", r)
+		}
+	}
+	tt.Advance(time.Second)
+	if !v.Revealed().Get() || !box.Valid() {
+		t.Fatal("alert did not finish fading in place")
+	}
+	src.Set("> Replacement\n")
+	tt.Frame()
+	if !tt.HasText("Replacement") || tt.HasText("Note") || tt.HasText("First") || box.Valid() {
+		t.Fatalf("edited quote retained its alert or previous text: %v", tt.Texts())
+	}
+}
+
+func TestQuoteOverrideTracksSourceAndRestoresChildren(t *testing.T) {
+	src := ui.NewSignal("> | Item |\n> | --- |\n> | first |\n")
+	custom := ui.NewSignal(false)
+	o := &Options{Reveal: &Reveal{Unit: AtOnce}}
+	o.Block = func(_ *ui.Context, d *parser.Document, i int) bool {
+		if d.Block(i).Kind != parser.Quote || !custom.Get() {
+			return false
+		}
+		ui.Text("Override: " + strings.TrimSpace(d.Source()))
+		return true
+	}
+	tt := ui.NewTester(func() { Stream(src, false, o) }, 540, 300)
+	defer tt.Close()
+	tt.Frame()
+	if !tt.HasText("first") {
+		t.Fatalf("missing quoted table: %v", tt.Texts())
+	}
+	custom.Set(true)
+	tt.Frame()
+	src.Set(src.Peek() + "> | second |\n")
+	tt.Frame()
+	if !tt.HasText("Override: "+strings.TrimSpace(src.Peek())) || tt.HasExactText("first") {
+		t.Fatalf("stale quote override: %v", tt.Texts())
+	}
+	custom.Set(false)
+	tt.Frame()
+	if !tt.HasExactText("first") || !tt.HasExactText("second") || tt.HasText("Override:") {
+		t.Fatalf("stale quoted table: %v", tt.Texts())
 	}
 }

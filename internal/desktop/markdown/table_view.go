@@ -9,12 +9,12 @@ import (
 )
 
 // Keep the scroll frame and the rows outside the binding that measures them.
-func (st *viewState) streamTable(c *ui.Context, r *blockRow) {
+func (st *viewState) streamTable(c *ui.Context, r *blockRow, base spanStyle) {
 	rows := ui.NewSignalFunc([]tableRow(nil), slices.Equal).OwnedWrite()
 	widths := ui.NewSignalFunc([]float32(nil), slices.Equal).OwnedWrite()
 	ui.Effect(func() {
 		r.frame.Get()
-		items, w := st.tableRows(c, r.index, spanStyle{})
+		items, w := st.tableRows(c, r.index, base)
 		widths.Set(w)
 		rows.Set(items)
 	})

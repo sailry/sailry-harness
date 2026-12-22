@@ -95,31 +95,7 @@ func Stream[V ui.StringValue, D ui.BoolValue](src V, done D, o *Options) *ViewEl
 		outer.nested = append(outer.nested, n)
 		ui.OnCleanup(func() { outer.nested = slices.DeleteFunc(outer.nested, func(v nestedView) bool { return v == n }) })
 	}
-	root.Children(func() {
-		ui.For(st.rows, func(r *blockRow) *blockRow { return r }, func(r *blockRow) {
-			ui.Column().Style(style.PaddingTop(r.top)).Children(func() {
-				if r.kind == parser.Paragraph {
-					st.streamParagraph(c, r.index, spanStyle{}, r.version)
-					return
-				}
-				if r.kind == parser.Table || r.kind == parser.List {
-					st.streamContainer(c, r)
-					return
-				}
-				ui.Dynamic(func() {
-					r.version.Get()
-					prev := outerView(c)
-					setBuilding(c, st)
-					defer setBuilding(c, prev)
-					if r.kind == parser.FootnoteDefinition {
-						st.footnote(c, r.index, r.firstNote)
-					} else {
-						st.block(c, r.index, spanStyle{}, r.opacity)
-					}
-				})
-			})
-		})
-	})
+	root.Children(func() { st.streamRows(c, st.rows, spanStyle{}) })
 	text, finished := readValue[string](src), readValue[bool](done)
 	tick := ui.NewSignal(0).OwnedWrite()
 	var cancel func()
@@ -145,6 +121,32 @@ func Stream[V ui.StringValue, D ui.BoolValue](src V, done D, o *Options) *ViewEl
 		}
 	})
 	return &ViewElement{root, st}
+}
+
+func (st *viewState) streamRows(c *ui.Context, rows *ui.Signal[[]*blockRow], base spanStyle) {
+	ui.For(rows, func(r *blockRow) *blockRow { return r }, func(r *blockRow) {
+		ui.Column().Style(style.PaddingTop(r.top)).Children(func() {
+			if r.kind == parser.Paragraph {
+				st.streamParagraph(c, r.index, base, r.version)
+				return
+			}
+			if r.kind == parser.Table || r.kind == parser.List || r.kind == parser.Quote {
+				st.streamContainer(c, r, base)
+				return
+			}
+			ui.Dynamic(func() {
+				r.version.Get()
+				prev := outerView(c)
+				setBuilding(c, st)
+				defer setBuilding(c, prev)
+				if r.kind == parser.FootnoteDefinition {
+					st.footnote(c, r.index, r.firstNote)
+				} else {
+					st.block(c, r.index, base, r.opacity)
+				}
+			})
+		})
+	})
 }
 
 type viewRuntime struct {
@@ -198,8 +200,8 @@ func (st *viewState) target(i int, el ui.Element) {
 	}
 }
 
-// A row owns just one top-level block. Only rows with changed syntax, source
-// or opacity update; appending a reply leaves preceding elements and focus alone.
+// A row owns one block of the document or a quote. An append leaves the
+// preceding elements and their focus alone.
 type blockRow struct {
 	index, start    int
 	kind            parser.Kind
@@ -209,6 +211,8 @@ type blockRow struct {
 	generation, end int
 	open, fading    bool
 	revisions       []uint32
+	children        *ui.Signal[[]*blockRow]
+	alert           parser.Alert
 	items           *ui.Signal[[]listItem]
 	listWidth       *ui.Signal[float32]
 	listGap         *ui.Signal[float32]
@@ -272,9 +276,18 @@ func (st *viewState) syncList(c *ui.Context, r *blockRow, b *parser.Block) bool 
 }
 
 func (st *viewState) syncRows(c *ui.Context) {
-	d := st.doc
 	st.beginBlocks()
-	old := st.rows.Peek()
+	st.syncBlockRows(c, 0, st.rows)
+	st.endBlocks()
+}
+
+// The quote owns a stable frame and reconciles its children just like the
+// document. Report syntax changes to parent block overrides without
+// rechecking descendants at every nesting level or on opacity-only frames.
+func (st *viewState) syncBlockRows(c *ui.Context, parent int, target *ui.Signal[[]*blockRow]) bool {
+	d := st.doc
+	sourceChanged := false
+	old := target.Peek()
 	rows := make([]*blockRow, 0, len(old))
 	add := func(i int, top float32, firstNote bool) {
 		b := d.Block(i)
@@ -284,11 +297,18 @@ func (st *viewState) syncRows(c *ui.Context) {
 		}
 		// Retained elements cannot carry their selection into a replacement
 		// document, or a table's bindings into a different column layout.
+		container := b.Kind == parser.Table || b.Kind == parser.List || b.Kind == parser.Quote
 		if r == nil || r.index != i || r.start != b.Start || r.kind != b.Kind || r.top != top || r.firstNote != firstNote ||
-			(b.Kind == parser.Paragraph || b.Kind == parser.Table || b.Kind == parser.List) && r.generation != st.generation ||
+			(b.Kind == parser.Paragraph || container) && r.generation != st.generation ||
+			b.Kind == parser.Quote && r.alert != b.Alert ||
 			b.Kind == parser.Table && !slices.Equal(r.align, b.Align) {
+			sourceChanged = true
 			r = &blockRow{index: i, start: b.Start, kind: b.Kind, top: top, firstNote: firstNote, version: ui.NewSignal(0)}
 			switch b.Kind {
+			case parser.Quote:
+				r.alert = b.Alert
+				r.children = ui.NewSignalFunc([]*blockRow(nil), slices.Equal)
+				r.opacity = ui.NewSignal(float32(1))
 			case parser.Table:
 				r.align, r.frame = slices.Clone(b.Align), ui.NewSignal(0)
 			case parser.CodeBlock, parser.HTMLBlock, parser.MathBlock, parser.ThematicBreak:
@@ -297,10 +317,17 @@ func (st *viewState) syncRows(c *ui.Context) {
 				r.opacity = ui.NewSignal(float32(1))
 			}
 		}
+		next := b.Next
+		if r.children != nil {
+			next = i + 1
+		}
+		changed := r.generation != st.generation || r.end != b.End || r.open != b.Open || len(r.revisions) != next-i
+		if r.children != nil {
+			changed = st.syncBlockRows(c, i, r.children) || changed
+		}
+		sourceChanged = sourceChanged || changed
 		fading := st.fade != nil && st.fade(max(b.Start, b.End-1)) < 1
-		changed := r.generation != st.generation || r.end != b.End || r.open != b.Open || len(r.revisions) != b.Next-i
 		fadeFrame := r.fading || fading
-		container := b.Kind == parser.Table || b.Kind == parser.List
 		if r.opacity != nil {
 			opacity := float32(1)
 			if st.fade != nil {
@@ -311,7 +338,7 @@ func (st *viewState) syncRows(c *ui.Context) {
 			changed = true
 		}
 		retain := b.Kind == parser.List && (st.o.Block == nil || st.o.DefaultLists)
-		for j := i; j < b.Next; j++ {
+		for j := i; j < next; j++ {
 			sub := d.Block(j)
 			switch sub.Kind {
 			case parser.CodeBlock:
@@ -333,17 +360,19 @@ func (st *viewState) syncRows(c *ui.Context) {
 			}
 		}
 		r.generation, r.end, r.open, r.fading = st.generation, b.End, b.Open, fading
-		for j := i; j < b.Next; j++ {
+		for j := i; j < next; j++ {
 			sub := d.Block(j)
 			if j-i >= len(r.revisions) {
 				r.revisions = append(r.revisions, 0)
 			}
-			if !retain && (r.revisions[j-i] != sub.Revision() || !container && sub.Healed()) {
+			revised := r.revisions[j-i] != sub.Revision()
+			sourceChanged = sourceChanged || revised
+			if !retain && (revised || !container && sub.Healed()) {
 				changed = true
 			}
 			r.revisions[j-i] = sub.Revision()
 		}
-		r.revisions = r.revisions[:b.Next-i]
+		r.revisions = r.revisions[:next-i]
 		if changed {
 			r.version.Set(r.version.Peek() + 1)
 		}
@@ -352,8 +381,8 @@ func (st *viewState) syncRows(c *ui.Context) {
 		}
 		rows = append(rows, r)
 	}
-	st.eachBlock(0, false, func(j int, top float32) { add(j, top, false) })
-	if len(st.notes) > 0 {
+	st.eachBlock(parent, false, func(j int, top float32) { add(j, top, false) })
+	if parent == 0 && len(st.notes) > 0 {
 		first := true
 		for i := 1; i < d.Len(); i++ {
 			if d.Block(i).Kind == parser.FootnoteDefinition {
@@ -362,6 +391,6 @@ func (st *viewState) syncRows(c *ui.Context) {
 			}
 		}
 	}
-	st.rows.Set(rows)
-	st.endBlocks()
+	target.Set(rows)
+	return sourceChanged || len(old) != len(rows)
 }
