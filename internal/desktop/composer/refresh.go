@@ -16,6 +16,9 @@ const (
 	ReferencesPart
 	InteractionPart
 	RunPart
+	AttachmentProgressPart
+	VoiceLevelsPart
+	VoiceCaptionPart
 	partCount
 )
 

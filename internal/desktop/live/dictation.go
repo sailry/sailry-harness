@@ -222,7 +222,7 @@ func (x *conversationActions) Dictate(d *composer.Dictation, command composer.Di
 			language: speech.ParseLanguage(root.Preferences.Data.DictationLanguage()),
 			device:   root.Preferences.Data.DictationMicrophone(),
 			ctx:      ctx, cancel: cancel, finish: make(chan struct{}),
-			post: root.enqueue, notify: root.dictationNotice,
+			post: root.enqueue, progress: root.enqueueProgress, notify: root.dictationNotice,
 		}
 		session.released = func() {
 			if state.active == session {
@@ -269,6 +269,7 @@ type dictationSession struct {
 	finished sync.Once
 
 	post     func(func(*ui.Context))
+	progress func(func())
 	notify   func(*ui.Context, string)
 	released func() // the worker has returned
 
@@ -445,7 +446,7 @@ recording:
 		if len(window) > 0 && time.Since(metered) >= dictationMeter {
 			level := capture.Level(window)
 			window, metered = window[:0], time.Now()
-			s.post(func(*ui.Context) { s.meter(level) })
+			s.progress(func() { s.meter(level) })
 		}
 		if len(audio) >= speech.MaxSamples {
 			// Five minutes are the most one dictation takes.
@@ -512,6 +513,7 @@ func (s *dictationSession) meter(level float32) {
 	}
 	levels := append(s.view.Levels, level)
 	s.view.Levels = levels[max(len(levels)-dictationLevels, 0):]
+	s.comp.Refresh(composer.VoiceLevelsPart)
 }
 
 // complete ends the dictation with its transcript or its failure.

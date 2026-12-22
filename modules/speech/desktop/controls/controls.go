@@ -58,7 +58,7 @@ func dictation(c *ui.Context, d composer.ControlContext) {
 		case composer.Idle:
 			ui.Icon(icons.Microphone).Style(style.FontSize(16))
 		case composer.Recording:
-			waveform(c, d.Levels)
+			waveform(c, d)
 		default:
 			kit.Busy(c)
 		}
@@ -77,9 +77,10 @@ func dictation(c *ui.Context, d composer.ControlContext) {
 // waveform is four bars 2 wide, 1.5 apart, 3 to 12 high by the last levels,
 // oldest first. Custom drawing: a meter of live levels, which MyGo has no
 // widget for.
-func waveform(c *ui.Context, bars [4]float32) {
-	ui.Box().Key("waveform").Style(style.Size(16)).PassThrough(true).Draw(func(pt *ui.Painter, r ui.Rect) {
-		ink := theme.Of(c).Foreground
+func waveform(c *ui.Context, d composer.ControlContext) {
+	bars := d.Levels
+	ink := theme.Of(c).Foreground
+	box := ui.Box().Key("waveform").Style(style.Size(16)).PassThrough(true).Draw(func(pt *ui.Painter, r ui.Rect) {
 		x := r.X + (r.W-(4*2+3*1.5))/2
 		for _, l := range bars {
 			h := 3 + min(max(l, 0), 1)*9
@@ -87,6 +88,12 @@ func waveform(c *ui.Context, bars [4]float32) {
 			x += 3.5
 		}
 	})
+	if d.ObserveLevels != nil {
+		ui.Watch(d.ObserveLevels, func(next, _ [4]float32) {
+			bars = next
+			box.Repaint()
+		})
+	}
 }
 
 func voiceCaption(c *ui.Context, d composer.ControlContext) {
@@ -95,7 +102,7 @@ func voiceCaption(c *ui.Context, d composer.ControlContext) {
 	}
 	ui.Row().Key("voice-status").Style(style.Width(style.Fill), style.MinWidth(0), style.Gap(8), style.Align(style.Center)).Children(func() {
 		if d.Phase == composer.Recording {
-			waveform(c, d.Levels)
+			waveform(c, d)
 		} else {
 			kit.Busy(c)
 		}

@@ -627,6 +627,17 @@ func (r *Runtime) changed() {
 	r.mu.Unlock()
 	r.wake()
 }
+
+// enqueueProgress is only for replaceable samples such as upload percentages
+// and audio levels. Outcomes still use the ordered runtime queue. A host with
+// no mounted context drives its callbacks by draining that queue directly.
+func (r *Runtime) enqueueProgress(apply func()) {
+	root := r.localRuntime()
+	if !root.delivery.progress(apply) {
+		root.enqueue(func(*ui.Context) { apply() })
+	}
+}
+
 func (r *Runtime) enqueue(f func(*ui.Context)) {
 	if r.parent != nil {
 		r.parent.enqueue(f)

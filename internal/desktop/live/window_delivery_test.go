@@ -5,6 +5,33 @@ import (
 	"testing"
 )
 
+func TestProgressKeepsPendingFeedLocal(t *testing.T) {
+	root := &Runtime{}
+	peer := &Runtime{parent: root}
+	var posts []func()
+	var samples, feeds int
+	post := func(fn func()) { posts = append(posts, fn) }
+	off := root.delivery.bind(post, func(ids map[string]struct{}) {
+		if _, ok := ids["current"]; !ok || len(ids) != 1 {
+			t.Fatalf("progress widened a feed notification: %v", ids)
+		}
+		feeds++
+	})
+	root.delivery.request("current")
+	peer.enqueueProgress(func() { samples++ })
+	root.enqueueProgress(func() { t.Fatal("sample outlived its window") })
+	if len(posts) != 3 || len(root.queue) != 0 || samples+feeds != 0 {
+		t.Fatal("progress should wait for the UI thread without draining the window")
+	}
+	posts[0]()
+	posts[1]()
+	off()
+	posts[2]()
+	if samples != 1 || feeds != 1 {
+		t.Fatalf("samples=%d feeds=%d", samples, feeds)
+	}
+}
+
 func TestWindowDeliveryConcurrentFeedsAndReentrantWake(t *testing.T) {
 	var d windowDelivery
 	posts := make(chan func(), 4096)

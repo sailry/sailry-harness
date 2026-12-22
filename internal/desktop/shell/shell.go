@@ -1079,13 +1079,17 @@ func (a *App) projectSession(c *ui.Context, cv *preview.Conversation, comp *comp
 	}
 	if a.sampled() {
 		if a.transfers.Active(comp.Attachments) {
-			if a.transfers.Advance(comp.Attachments, c.Now()) {
+			if a.transfers.Advance(comp, c.Now()) {
 				a.WakeSessionAfter(c, cv.ID, preview.Tick)
 			}
-			comp.Refresh(composer.AttachmentsPart, composer.RunPart)
 		}
+		phase := comp.Dictation.Phase
 		if changing, done := a.voice.Advance(&comp.Dictation, c.Now()); changing {
-			comp.Refresh(composer.RunPart)
+			if phase != comp.Dictation.Phase {
+				comp.Refresh(composer.RunPart)
+			} else if phase == composer.Recording {
+				comp.Refresh(composer.VoiceLevelsPart)
+			}
 			a.WakeSessionAfter(c, cv.ID, preview.Tick)
 		} else if done {
 			comp.Refresh(composer.RunPart)
@@ -1283,7 +1287,7 @@ func (x *actions) Upload(a *composer.Attachment) {
 	}
 	x.notice()
 	x.a.transfers.Start(a, x.c.Now())
-	x.a.WakeAfter(x.c, preview.Tick)
+	x.a.WakeSessionAfter(x.c, x.cv.ID, preview.Tick)
 }
 
 func (x *actions) Discard(a *composer.Attachment) {
@@ -1299,7 +1303,7 @@ func (x *actions) Dictate(d *composer.Dictation, cmd composer.DictationCommand) 
 		return
 	}
 	x.a.voice.Command(d, cmd, x.c.Now())
-	x.a.WakeAfter(x.c, preview.Tick)
+	x.a.WakeSessionAfter(x.c, x.cv.ID, preview.Tick)
 }
 
 // Compact, a new worktree, a new project and the teams' settings would

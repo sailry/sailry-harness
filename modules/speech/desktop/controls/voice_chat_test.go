@@ -3,6 +3,7 @@
 package controls
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/egoist/mygo/style"
@@ -46,12 +47,12 @@ func TestVoiceChatControls(t *testing.T) {
 			state.Draft = "unchanged draft"
 			actions := &voiceChatFixture{}
 			mounts := 0
-			tt := uitest.Fast(func(c *ui.Context) {
+			tt := uitest.New(func(c *ui.Context) {
 				mounts++
 				theme.Apply(c, "", theme.Dark)
 				kit.SetPreferences(c, kit.Preferences{})
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { composer.View(c, state, ctx, actions) })
-			}, 520, 420, lang)
+			}, 520, 420, 1, lang, uitest.Quiet)
 			t.Cleanup(tt.Close)
 			tt.Frame()
 			click := func(key string, cmd composer.DictationCommand) {
@@ -86,7 +87,37 @@ func TestVoiceChatControls(t *testing.T) {
 			}
 			click("voice_chat_stop", composer.StopVoiceChat)
 			click("dictation_start", composer.StartDictation)
-			click("dictation_finish", composer.FinishDictation)
+			button("dictation_finish", true)
+			finish, _ := tt.AccessByRole(ui.RoleButton, i18n.In(lang, "dictation_finish"))
+			at := finish.Bounds.Center()
+			tt.Press(at, 0)
+			tt.Frame()
+			first := tt.Image()
+			before := len(tt.Remakes())
+			for i := range 12 {
+				state.Dictation.Levels = append(state.Dictation.Levels, float32(i%2))
+				state.Refresh(composer.VoiceLevelsPart)
+				tt.Frame()
+			}
+			last := tt.Image()
+			changed := false
+			for y := int(at.Y)-8; y < int(at.Y)+8; y++ {
+				i := first.PixOffset(int(at.X)-8, y)
+				changed = changed || !bytes.Equal(first.Pix[i:i+64], last.Pix[i:i+64])
+			}
+			if !changed {
+				t.Fatalf("new levels did not repaint the waveform at %v", at)
+			}
+			for _, r := range tt.Remakes()[before:] {
+				if r.Remade() {
+					t.Fatalf("audio samples rebuilt controls: %+v", r)
+				}
+			}
+			tt.Release(at)
+			tt.Frame()
+			if actions.last != composer.FinishDictation {
+				t.Fatal("lost finish press during level changes")
+			}
 			click("dictation_transcribing", composer.CancelDictation)
 			state.Dictation = composer.Dictation{Phase: composer.Recording}
 			state.Refresh(composer.RunPart)

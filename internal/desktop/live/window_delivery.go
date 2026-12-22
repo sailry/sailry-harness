@@ -36,6 +36,26 @@ func (d *windowDelivery) unbind(target *windowTarget) {
 	d.mu.Unlock()
 }
 
+// progress delivers a transient sample to its mounted controls. It cannot
+// consume or upgrade a pending session notification.
+func (d *windowDelivery) progress(apply func()) bool {
+	d.mu.Lock()
+	target := d.current
+	d.mu.Unlock()
+	if target == nil {
+		return false
+	}
+	target.post(func() {
+		d.mu.Lock()
+		current := d.current == target
+		d.mu.Unlock()
+		if current {
+			apply()
+		}
+	})
+	return true
+}
+
 func (d *windowDelivery) request(id string) bool {
 	d.mu.Lock()
 	target := d.current

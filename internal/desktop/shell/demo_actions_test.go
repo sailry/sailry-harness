@@ -289,7 +289,15 @@ func TestDemoActions(t *testing.T) {
 		comp := a.Composer(flaky)
 		act(func(x *actions) { x.Dictate(&comp.Dictation, composer.StartDictation) })
 		// Recording lasts until it is finished: the whole of the time.
+		tt.Advance(time.Second)
+		tt.Frame()
+		start := len(tt.Remakes())
 		play(tt, nil)
+		for _, r := range tt.Remakes()[start:] {
+			if r.Remade() && (strings.Contains(r.At, "/composer/composer.go:") || strings.Contains(r.At, "/conversation/transcript_list.go:")) {
+				t.Fatalf("recording replaced composer or transcript controls: %+v", r)
+			}
+		}
 		if comp.Dictation.Phase != composer.Recording {
 			t.Fatalf("the dictation is in phase %d", comp.Dictation.Phase)
 		}

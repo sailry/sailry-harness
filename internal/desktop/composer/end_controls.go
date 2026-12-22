@@ -20,6 +20,16 @@ type ControlContext struct {
 	Dictate                                         func(DictationCommand)
 	Preparation, ChatStatus, ChatCaption            string
 	Levels                                          [4]float32
+	// ObserveLevels is the live source for a mounted waveform. Levels
+	// remains the snapshot at the time the control was created.
+	ObserveLevels func() [4]float32
+}
+
+func (s *State) voiceLevels() (bars [4]float32) {
+	levels := s.Dictation.Levels
+	n := min(len(levels), len(bars))
+	copy(bars[len(bars)-n:], levels[len(levels)-n:])
+	return bars
 }
 
 func (s *State) controlContext(ctx *Context, actions Actions) ControlContext {
@@ -34,9 +44,11 @@ func (s *State) controlContext(ctx *Context, actions Actions) ControlContext {
 	if chat := s.Dictation.Chat; chat != nil {
 		controls.ChatStatus, controls.ChatCaption = chat.Status, chat.Caption
 	}
-	levels := s.Dictation.Levels
-	n := min(len(levels), len(controls.Levels))
-	copy(controls.Levels[len(controls.Levels)-n:], levels[len(levels)-n:])
+	controls.Levels = s.voiceLevels()
+	controls.ObserveLevels = func() [4]float32 {
+		s.observe(VoiceLevelsPart)
+		return s.voiceLevels()
+	}
 	return controls
 }
 
@@ -61,6 +73,7 @@ func (s *State) endCaptions(c *ui.Context, ctx *Context, actions Actions) {
 	if s.Dictation.Chat == nil {
 		return
 	}
+	s.observe(VoiceCaptionPart)
 	for _, item := range ctx.EndControls {
 		if item.Caption != nil {
 			item.Caption(c, s.controlContext(ctx, actions))

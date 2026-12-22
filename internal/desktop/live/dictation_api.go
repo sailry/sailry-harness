@@ -170,6 +170,7 @@ func (v *voiceInput) apply(e voicechat.Event) {
 	if v.ctx.Err() != nil || d.Chat == nil {
 		return
 	}
+	phase, status, caption := d.Phase, d.Chat.Status, d.Chat.Caption
 	switch e.State {
 	case voicechat.Listening:
 		d.Phase, d.Chat.Status = composer.Recording, "voice_chat_listening"
@@ -190,6 +191,16 @@ func (v *voiceInput) apply(e voicechat.Event) {
 	d.Chat.Caption = e.Assistant
 	if d.Chat.Caption == "" {
 		d.Chat.Caption = e.User
+	}
+	if phase != d.Phase {
+		v.comp.Refresh(composer.RunPart)
+	} else {
+		if status != d.Chat.Status || caption != d.Chat.Caption {
+			v.comp.Refresh(composer.VoiceCaptionPart)
+		}
+		if e.State == voicechat.Listening {
+			v.comp.Refresh(composer.VoiceLevelsPart)
+		}
 	}
 }
 
@@ -212,7 +223,7 @@ func (v *voiceInput) run(root *Runtime, cfg voicechat.Config) (string, string) {
 	ready := make(chan struct{})
 	cfg.OnEvent = func(e voicechat.Event) {
 		<-ready
-		root.enqueue(func(*ui.Context) { v.apply(e) })
+		root.enqueueProgress(func() { v.apply(e) })
 	}
 	session, err := voicechat.Start(v.ctx, cfg)
 	if err != nil {
@@ -253,9 +264,10 @@ func (v *voiceInput) dictate(root *Runtime, cfg voicechat.Config) (string, strin
 		meter += len(block)
 		if meter >= audio.SampleRate/10 {
 			level := audio.Level(block)
-			root.enqueue(func(*ui.Context) {
-				if v.ctx.Err() == nil {
+			root.enqueueProgress(func() {
+				if v.ctx.Err() == nil && v.view.Phase == composer.Recording {
 					pushVoiceLevel(v.view, level)
+					v.comp.Refresh(composer.VoiceLevelsPart)
 				}
 			})
 			meter = 0
