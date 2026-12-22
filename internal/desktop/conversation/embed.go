@@ -31,6 +31,9 @@ func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, 
 		listKey = s.renderSession
 	}
 	binding.list, binding.turn = s.lists[listKey], turn
+	if s.cache != nil {
+		binding.published = s.cache.published
+	}
 	bindReplyOptions(&binding.options, &s.md)
 	if binding.list != nil {
 		binding.options.BeforeAppend = binding.list.holdSelection
@@ -50,7 +53,18 @@ func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, 
 		}
 		mode := embeds.Get()
 		f := &binding.list.frame
-		if mode == noEmbeds || f.state == nil || f.state.Embed == nil && (f.session == nil || f.session.Embed == nil) {
+		if mode == noEmbeds || f.state == nil {
+			return false
+		}
+		if f.state.Embed == nil && (f.session == nil || f.session.Embed == nil) {
+			if binding.published != nil {
+				for _, in := range d.Inlines(i) {
+					if in.Kind == parser.Image || in.Kind == parser.Link {
+						binding.published.Get()
+						break
+					}
+				}
+			}
 			return false
 		}
 		rendered := false

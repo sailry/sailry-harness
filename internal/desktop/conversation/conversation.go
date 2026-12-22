@@ -1425,11 +1425,26 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 		// transcript looking idle after its last streamed text.
 		trailingModelLine := live && (r.Phase == PhaseNone || r.Phase == Thinking) && len(parts.answer) > 0 && !parts.runningToolVisible()
 		shimmerTools := r.Status == Running || r.Status == Stopping
-		gap := float32(8)
-		if parts.hasWork {
-			gap = workGap
+		gap := func(work bool) st.Attr {
+			if work {
+				return st.Gap(workGap)
+			}
+			return st.Gap(8)
 		}
-		col.Style(st.Gap(gap))
+		var folded *ui.Memo[bool]
+		if cache := s.cache; cache != nil && cache.published != nil && !workOpen && len(t.Segments) == 0 {
+			// The first live page can add folded tools above the same
+			// answer. Keep its Markdown, selection and footer mounted.
+			published := cache.published
+			folded = ui.NewMemo(func() bool {
+				published.Get()
+				i := cache.index()
+				return i >= 0 && AnswerFrom(cache.mount.turns[i].Reply.Blocks) > 0
+			})
+			col.Style(st.Dynamic(func() st.Attr { return gap(folded.Get()) }))
+		} else {
+			col.Style(gap(parts.hasWork))
+		}
 		hover := ui.NewSignal(false)
 		col.OnHover(hover.Set)
 		over := hover.Get
@@ -1444,7 +1459,16 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 						busy := s.cache.stream.tools.running
 						shimmer = func() bool { return !busy.Get() }
 					}
-					s.replyHeader(c, partStatus, speaker, workKey, latest, parts.hasWork, workOpen, r.Elapsed, shimmer)
+					if folded != nil {
+						scope := s.contentScope()
+						ui.Dynamic(func() {
+							scope(func() {
+								s.replyHeader(c, partStatus, speaker, workKey, latest, folded.Get(), false, r.Elapsed, shimmer)
+							})
+						})
+					} else {
+						s.replyHeader(c, partStatus, speaker, workKey, latest, parts.hasWork, workOpen, r.Elapsed, shimmer)
+					}
 					if phaseVisible && r.Phase != Compacting {
 						phaseRow(c, r, t.ID, actions)
 					}

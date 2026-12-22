@@ -81,6 +81,11 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 				if _, published := m.actions.(publishedTranscript); !published {
 					return nil
 				}
+				// Keep the opening page on one projection through the first
+				// publication, including rows that could use the text shortcut.
+				if preview, ok := m.actions.(previewTranscript); ok && preview.TranscriptPreviewRevision() != 0 {
+					return nil
+				}
 			}
 		}
 	} else {
@@ -348,6 +353,10 @@ type publishedTranscript interface {
 	transcriptResources
 }
 
+type previewTranscript interface {
+	TranscriptPreviewRevision() uint64
+}
+
 type publishedRow struct {
 	imageSources []any
 	fences       []string
@@ -420,7 +429,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 			// A read-only preview can own links and tools before the feed
 			// exists. Its revision is scoped to this action owner and must
 			// never compare equal to a live resource revision.
-			if preview, ok := host.(interface{ TranscriptPreviewRevision() uint64 }); ok {
+			if preview, ok := host.(previewTranscript); ok {
 				key.resources = preview.TranscriptPreviewRevision()
 				key.preview = key.resources != 0
 			}
@@ -547,9 +556,21 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		if m.slot == m.id {
 			old.catalog = key.catalog
 		}
-		if old == key && sameInput() && slices.Equal(prev.citations, r.Citations) && compareBlocks(prev.blocks, r.Blocks, true) {
-			prev.key = key
-			return prev
+		promote := old.preview && !key.preview && published
+		if promote {
+			old.preview, old.resources = false, key.resources
+		}
+		if old == key && sameInput() && slices.Equal(prev.citations, r.Citations) {
+			var same bool
+			if promote {
+				same = m.promotePreview(t, prev, key.resources)
+			} else {
+				same = compareBlocks(prev.blocks, r.Blocks, true)
+			}
+			if same {
+				prev.key = key
+				return prev
+			}
 		}
 	}
 	next := &publishedRow{key: key, status: r.Status, revision: revision}

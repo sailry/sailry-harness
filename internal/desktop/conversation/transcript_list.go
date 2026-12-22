@@ -524,6 +524,7 @@ type turnCache struct {
 	changes      func() *Changes
 	mount        *sessionMount
 	binding      *replyBinding
+	published    *ui.Memo[bool]
 	details      map[string]*toolRead
 	stream       *mountedStream
 	elapsed      func() string
@@ -741,6 +742,14 @@ func (l *transcriptList) view() ui.Element {
 					pos.text.bind(&t)
 				}
 				cache.stream, cache.binding = nil, nil
+				cache.published = nil
+				if snapshot.published != nil && snapshot.published.key.preview {
+					host := m.actions.(publishedTranscript)
+					cache.published = ui.NewMemo(func() bool {
+						m.revision.Get()
+						return host.TranscriptGeneration() != 0
+					})
+				}
 				if pos.bound {
 					cache.binding = &replyBinding{mount: m, status: t.Reply.Status, id: id, cache: &cache}
 				} else if i == len(m.turns)-1 {

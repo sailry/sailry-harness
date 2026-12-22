@@ -33,6 +33,7 @@ type embedRun struct {
 // mounted text block, not mutable window-wide state or a transcript row index.
 type replyMarkup struct {
 	list           *transcriptList
+	published      *ui.Memo[bool]
 	turn           string
 	options, mixed markdown.Options
 	open           func(string)
@@ -57,6 +58,11 @@ func (m *replyMarkup) openLink(dest string) {
 }
 
 func (m *replyMarkup) resolve(dest, label string, image bool) (Embed, bool) {
+	// Only the paragraph that attempted a lookup needs the newly
+	// registered live sources. Other paragraphs keep their selection.
+	if m.published != nil {
+		m.published.Get()
+	}
 	f := &m.list.frame
 	if f.session != nil && f.session.Embed != nil {
 		return f.session.Embed(f.id, m.turn, dest, label, image)
