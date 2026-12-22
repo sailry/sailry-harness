@@ -22,8 +22,18 @@ import (
 
 func TestHTTPRejectionRetriesCurrentStepWithoutReplayingTool(t *testing.T) {
 	t.Parallel()
+	t.Run("quiet authentication resend", func(t *testing.T) {
+		testHTTPRejectionRetry(t, http.StatusForbidden, `{"error":{"code":"invalid_api_key","message":"Incorrect API key"}}`, "Incorrect API key (HTTP 403)", protocol.ModelFailureUnauthorized, 0)
+	})
+	t.Run("visible bad request resend", func(t *testing.T) {
+		testHTTPRejectionRetry(t, http.StatusBadRequest, `{"error":{"message":"Bad Request"}}`, "Bad Request (HTTP 400)", protocol.ModelFailureRequest, 1)
+	})
+}
+
+func testHTTPRejectionRetry(t *testing.T, status int, body, diagnostic string, reason protocol.ModelFailure, visible uint64) {
+	t.Helper()
 	rejected := response(fantasy.StreamPart{Type: fantasy.StreamPartTypeError, Error: &fantasy.ProviderError{
-		StatusCode: http.StatusForbidden, ResponseBody: []byte(`{"error":{"code":"invalid_api_key","message":"Incorrect API key"}}`),
+		StatusCode: status, ResponseBody: []byte(body),
 	}})
 	m := &scriptedModel{scripts: []script{response(call("committed", "probe", `{}`), finish()), rejected, rejected}}
 	var effects atomic.Int32
@@ -44,7 +54,6 @@ func TestHTTPRejectionRetriesCurrentStepWithoutReplayingTool(t *testing.T) {
 		t.Fatal("HTTP rejection did not reach its retry wait")
 	}
 	run := f.waitRun(turn, protocol.ConversationStatusFailed)
-	const diagnostic = "Incorrect API key (HTTP 403)"
 	if m.count() != 3 || effects.Load() != 1 || run.Error == nil || run.Error.Message != diagnostic || run.Error.Details == nil || run.Error.Details.Kind != "model_request" {
 		t.Fatalf("retry lost its boundary or failure: calls=%d tool executions=%d fault=%+v", m.count(), effects.Load(), run.Error)
 	}
@@ -53,8 +62,8 @@ func TestHTTPRejectionRetriesCurrentStepWithoutReplayingTool(t *testing.T) {
 		t.Fatal(err)
 	}
 	var payload protocol.FaultDetailsModelRequestPayload
-	if err := json.Unmarshal(raw, &payload); err != nil || payload.Reason != protocol.ModelFailureUnauthorized {
-		t.Fatalf("retry lost the actionable authorization reason: %+v, %v", payload, err)
+	if err := json.Unmarshal(raw, &payload); err != nil || payload.Reason != reason {
+		t.Fatalf("retry lost the rejection reason: %+v, %v", payload, err)
 	}
 	m.mu.Lock()
 	sameCall := reflect.DeepEqual(m.calls[1], m.calls[2])
@@ -71,12 +80,12 @@ func TestHTTPRejectionRetriesCurrentStepWithoutReplayingTool(t *testing.T) {
 		}
 		if retry := execution.Retry; retry != nil {
 			retries++
-			if retry.Attempt != 0 || retry.Limit == nil || *retry.Limit != 0 || retry.Error == nil || *retry.Error != diagnostic {
+			if retry.Attempt != visible || retry.Limit == nil || *retry.Limit != visible || retry.Error == nil || *retry.Error != diagnostic {
 				t.Fatalf("wrong persisted first retry: %+v", retry)
 			}
 		}
 		for _, attempt := range execution.Observation.Attempts {
-			if attempt.Status != nil && *attempt.Status == http.StatusForbidden {
+			if attempt.Status != nil && int(*attempt.Status) == status {
 				requests = append(requests, execution.Observation.ID)
 			}
 		}

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -799,24 +800,23 @@ func successfulTool(records []canonical.Record) bool {
 }
 
 // Fast transient failures keep the first retry quiet (Attempt 0) to avoid UI
-// jitter. Once an attempt already waited visibly—either a stream idle stall or
-// at least visibleFirstRetryElapsed—showing Attempt 1 immediately lets the user
-// see that recovery is underway instead of staring at a silent spinner.
+// jitter. A rejected bad request gets only one resend, so hiding that retry
+// would leave no indication of recovery even after both attempts failed.
 const visibleFirstRetryElapsed = 15 * time.Second
 
 func showFirstRetry(attempt model.Attempt) bool {
 	if attempt.Failure == nil {
 		return false
 	}
-	return attempt.Failure.Kind == model.Quota || attempt.Failure.StreamStalled() || attempt.Finished.Sub(attempt.Started) >= visibleFirstRetryElapsed
+	rejected := attempt.Failure.Kind == model.InvalidRequest && attempt.Status != nil && *attempt.Status == http.StatusBadRequest
+	return rejected || attempt.Failure.Kind == model.Quota || attempt.Failure.StreamStalled() || attempt.Finished.Sub(attempt.Started) >= visibleFirstRetryElapsed
 }
 
 // retryRecord is the observation of an attempt that waits to be sent again,
 // which the conversation shows as the request's retry row. It is the attempt's
 // only record: its usage and timing are not observed a second time.
 //
-// Fast failures number the first retry 0, which shows no row; slow failures
-// and stream stalls number retries from 1 so recovery is visible at once.
+// Quiet retries start at 0, which shows no row. Visible retries start at 1.
 func (r *Runtime) retryRecord(x *execution, binding model.Binding, purpose canonical.Purpose, attempt model.Attempt, visibleFirst bool) canonical.Record {
 	record := r.observationRecord(x, binding, purpose, attempt)
 	number, limit, delay := attempt.Index, attempt.RetryLimit, uint64(attempt.RetryDelay.Milliseconds())
