@@ -6,6 +6,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -39,6 +40,7 @@ func TestReadOnlyAskBlockDisplaysWithoutActions(t *testing.T) {
 		}
 	}, 520, 420)
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	tt.SetLocale("en")
 	tt.Frame()
 	if !tt.HasText("Pick a plan") {
@@ -74,6 +76,7 @@ func TestDefaultAssistantAskWaitsForSettlementAndAllowsRetry(t *testing.T) {
 		}
 	}, 520, 520)
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	tt.SetLocale("en")
 	tt.Frame()
 	click := func(label string) {
@@ -131,6 +134,7 @@ func TestAskRejectedSendKeepsCustomDraft(t *testing.T) {
 		})
 	}, 520, 520)
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	tt.SetLocale("en")
 	tt.Frame()
 	if err := tt.Click("Other"); err != nil {
@@ -172,6 +176,7 @@ func TestAskIgnoresSettlementAfterUnmount(t *testing.T) {
 		})
 	}, 520, 420)
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	tt.SetLocale("en")
 	tt.Frame()
 	for _, label := range []string{"Alpha", "Confirm"} {
@@ -273,6 +278,7 @@ func TestBotAskMarkdownBlockRoutesToOwningWindow(t *testing.T) {
 				}
 			}, 520, 420)
 			t.Cleanup(tt.Close)
+			defer uitest.CheckSignals(t, tt)
 			tt.SetLocale("en")
 			tt.Frame()
 			if err := tt.Click("Choose"); err != nil {
@@ -320,5 +326,84 @@ func TestBotAskMarkdownBlockRoutesToOwningWindow(t *testing.T) {
 				t.Fatalf("stale or ambiguous answer sent: %v", sent)
 			}
 		})
+	}
+}
+
+func TestAskCardTracksLocaleWithoutLosingReply(t *testing.T) {
+	render := askTestApp(t).ReplyBlocks()["sailry-ask"]
+	cat := i18n.New(Locales)
+	mounts := 0
+	var callbacks []func(bool)
+	const reply = "Try another plan"
+	tt := uitest.Fast(func(c *ui.Context) {
+		mounts++
+		i18n.Bind(c, cat)
+		render(c, askFixture, func(text string, settle func(bool)) bool {
+			if text != reply {
+				t.Fatalf("wrong draft: %q", text)
+			}
+			callbacks = append(callbacks, settle)
+			return true
+		})
+	}, 520, 520, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	click := func(name string) {
+		t.Helper()
+		if err := tt.Click(name); err != nil {
+			t.Fatal(err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	switchTo := func(lang string, dark bool) {
+		t.Helper()
+		tt.SetLocale(lang)
+		tt.SetDark(dark)
+		tt.Frame()
+		if mounts != 1 {
+			t.Fatalf("switch to %s remounted the card %d times", lang, mounts)
+		}
+	}
+	click("Alpha")
+	switchTo("zh-CN", true)
+	zh := func(key string) string { return cat.In("zh-CN", key) }
+	if b, ok := tt.AccessByRole(ui.RoleButton, "Alpha"); !ok || !b.Selected || !tt.HasText(zh("bot_ask_title")) {
+		t.Fatalf("missing selection or translated heading: %q", tt.Texts())
+	}
+	click(zh("bot_ask_other"))
+	click(zh("bot_ask_other_placeholder"))
+	tt.Type(reply)
+	switchTo("en", false)
+	label := cat.In("en", "bot_ask_other_placeholder")
+	if field, ok := tt.AccessByRole(ui.RoleTextField, label); !ok || !tt.Focused(label) || field.Value != reply {
+		t.Fatalf("custom reply lost focus or text: %+v, %q", field, tt.Texts())
+	}
+	click("Confirm")
+	switchTo("zh-CN", true)
+	if b, ok := tt.AccessByRole(ui.RoleButton, zh("bot_ask_confirm")); !ok || !b.Disabled || len(callbacks) != 1 {
+		t.Fatalf("pending submission lost: %+v, callbacks=%d", b, len(callbacks))
+	}
+	callbacks[0](false)
+	tt.Frame()
+	if field, ok := tt.AccessByRole(ui.RoleTextField, zh("bot_ask_other_placeholder")); !ok || field.Disabled || field.Value != reply {
+		t.Fatalf("failed submission lost the translated reply field: %+v", field)
+	}
+	click(zh("bot_ask_confirm"))
+	if len(callbacks) != 2 {
+		t.Fatalf("expected one retry, got %d attempts", len(callbacks))
+	}
+	callbacks[0](true)
+	tt.Frame()
+	if b, ok := tt.AccessByRole(ui.RoleButton, zh("bot_ask_confirm")); !ok || !b.Disabled {
+		t.Fatal("old submission settled the retry")
+	}
+	callbacks[1](true)
+	tt.Frame()
+	if !tt.HasText(cat.In("zh-CN", "bot_ask_selected", "choice", reply)) {
+		t.Fatalf("missing completed answer: %q", tt.Texts())
+	}
+	switchTo("en", false)
+	if !tt.HasText(cat.In("en", "bot_ask_selected", "choice", reply)) || len(callbacks) != 2 {
+		t.Fatalf("completed answer did not follow locale: %q", tt.Texts())
 	}
 }
