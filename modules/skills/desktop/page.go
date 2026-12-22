@@ -49,19 +49,34 @@ func (m *page) CloseDialogs() {
 func render(c *ui.Context, s *settings.State) {
 	m := pageFor(s.Model)
 	body := ui.Column().Key("skills").Style(style.Width(style.Fill), style.Gap(16))
-	body.Children(func() { ui.Dynamic(func() { settings.Title(c, s); m.render(c, s, body) }) })
+	body.Children(func() {
+		offline := ui.NewMemo(func() bool { settings.Title(c, s); return m.PackageTargetOffline() })
+		ui.Dynamic(func() {
+			if offline.Get() {
+				settings.TargetStatus(c, "connections_offline")
+				return
+			}
+			m.render(c, s, body)
+		})
+	})
 	type editor struct {
 		open, pending bool
 		generation    uint64
 		source        int
 		path          string
 	}
-	ui.DynamicOn(func() editor {
+	dialog := ui.NewMemo(func() editor {
 		settings.Title(c, s)
 		e := &m.install
-		return editor{e.open, e.pending, e.generation, e.source, e.path}
-	}, func(editor) { m.skillInstallDialog(c) })
-
+		// Only file choices are static labels. The Git subdirectory is an
+		// editable field and must retain its focus across host deliveries.
+		path := ""
+		if e.source >= 3 {
+			path = e.path
+		}
+		return editor{e.open, e.pending, e.generation, e.source, path}
+	})
+	ui.Dynamic(func() { dialog.Get(); m.skillInstallDialog(c) })
 }
 
 // The Skills page (settings/skills): status tabs, Check updates and
@@ -99,97 +114,124 @@ func (e *skillInstall) Check() string {
 }
 
 func (m *page) render(c *ui.Context, s *settings.State, body ui.Element) {
-	if m.PackageTargetOffline() {
-		settings.TargetStatus(c, "connections_offline")
-		return
-	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	width := kit.CatalogWidth(c, body)
+	checking := ui.NewMemo(func() bool { settings.Title(c, s); return m.Busy[settings.BusySkillUpdates] })
 	settings.CatalogToolbar(c, func() {
 		m.filter.Tabs(c, t("settings_skills"), m.Refresh)
 	}, func() {
-		kit.SecondaryBusy(c, t("plugins_check_updates"), m.Busy[settings.BusySkillUpdates]).Key("check").OnClick(func() {
-			if m.PackageActions != nil && m.PackageActions.CheckUpdates != nil {
-				defer m.Refresh()
-				m.PackageActions.CheckUpdates(preview.KindSkill)
-				return
-			}
-			settings.PreviewNotice(c)
+		ui.Dynamic(func() {
+			kit.SecondaryBusy(c, t("plugins_check_updates"), checking.Get()).Key("check").OnClick(func() {
+				if m.PackageActions != nil && m.PackageActions.CheckUpdates != nil {
+					defer m.Refresh()
+					m.PackageActions.CheckUpdates(preview.KindSkill)
+					return
+				}
+				settings.PreviewNotice(c)
+			})
 		})
 		settings.IconButton(c, "install", icons.Plus, t("skills_install"), true, false).OnClick(func() { m.install = skillInstall{open: true, generation: m.install.generation + 1}; m.Refresh() })
 	})
-	var shown []int
-	for i, x := range m.SkillList {
-		if m.filter.Matches(x.Enabled) {
-			shown = append(shown, i)
+	cards := ui.NewMemoFunc(func() []skillTile {
+		settings.Title(c, s)
+		var rows []skillTile
+		for i := range m.SkillList {
+			sk := &m.SkillList[i]
+			if !m.filter.Matches(sk.Enabled) {
+				continue
+			}
+			source := ""
+			if sk.Package != "" || sk.BuiltIn {
+				source = settings.SkillSource(c, sk)
+			}
+			rows = append(rows, skillTile{id: sk.ID, name: sk.Name, description: sk.Description, source: source, builtIn: sk.BuiltIn, managed: sk.Package != "", enabled: sk.Enabled, update: sk.Update, busy: m.Busy[settings.BusyPackage+sk.ID]})
 		}
-	}
-	if len(shown) == 0 {
+		return rows
+	}, slices.Equal)
+	ui.Show(func() bool { return len(cards.Get()) == 0 }, func() {
 		kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: t("skills_no_matches"), Card: true})
-		return
-	}
-	kit.CatalogGrid(c, width, func() {
-		for _, i := range shown {
-			m.skillCard(c, s, &m.SkillList[i])
-		}
+	}, func() {
+		kit.ResponsiveCatalogGrid(c, body, func() {
+			ui.For(cards.Get, func(sk skillTile) string { return sk.id }, func(sk skillTile) {
+				ui.Dynamic(func() { m.skillCard(c, s, sk) })
+			})
+		})
 	})
-	if sk := m.Skill(m.removing); sk != nil {
+	type removal struct{ id, name string }
+	removing := ui.NewMemo(func() removal {
+		settings.Title(c, s)
+		if m.removing != "" {
+			if sk := m.Skill(m.removing); sk != nil {
+				return removal{sk.ID, sk.Name}
+			}
+		}
+		return removal{}
+	})
+	ui.Dynamic(func() {
+		sk := removing.Get()
+		if sk.id == "" {
+			return
+		}
 		open := true
-		settings.Confirm(c, "uninstall", &open, t("plugins_uninstall"), t("skills_remove_effect", "name", sk.Name), t("plugins_uninstall"), func(confirmed bool) {
+		settings.Confirm(c, "uninstall", &open, t("plugins_uninstall"), t("skills_remove_effect", "name", sk.name), t("plugins_uninstall"), func(confirmed bool) {
 			defer m.Refresh()
 			m.removing = ""
 			if !confirmed {
 				return
 			}
 			if m.PackageActions != nil && m.PackageActions.Uninstall != nil {
-				m.PackageActions.Uninstall(sk.ID, func(bool) {})
+				m.PackageActions.Uninstall(sk.id, func(bool) {})
 				m.removing = ""
 				return
 			}
-			m.SkillList = slices.DeleteFunc(m.SkillList, func(x preview.Skill) bool { return x.ID == sk.ID })
+			m.SkillList = slices.DeleteFunc(m.SkillList, func(x preview.Skill) bool { return x.ID == sk.id })
 		})
-	}
+	})
+}
+
+type skillTile struct {
+	id, name, description, source           string
+	builtIn, managed, enabled, update, busy bool
 }
 
 // skillCard is the skill, where it came from, its update, switch and menu.
-func (m *page) skillCard(c *ui.Context, s *settings.State, sk *preview.Skill) {
+func (m *page) skillCard(c *ui.Context, s *settings.State, sk skillTile) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	source := ""
-	if sk.Package != "" || sk.BuiltIn {
-		source = settings.SkillSource(c, sk)
-	}
-	busy := m.Busy[settings.BusyPackage+sk.ID]
-	kit.CatalogResource(c, sk.ID, sk.Name, sk.Description, source, func() { kit.Tile(c, sk.Name, icons.BookOpen) }, func() { s.ShowDetails(settings.DetailSkill, sk.ID) }, func() {
+	busy := sk.busy
+	kit.CatalogResource(c, sk.id, sk.name, sk.description, sk.source, func() { kit.Tile(c, sk.name, icons.BookOpen) }, func() { s.ShowDetails(settings.DetailSkill, sk.id) }, func() {
 		if busy {
 			// Its update, import, switch or removal runs.
-			kit.BusyAction(c, sk.Name).Key("busy")
-		} else if sk.Update {
+			kit.BusyAction(c, sk.name).Key("busy")
+		} else if sk.update {
 			kit.Action(c, icons.Download, t("settings_update"), false).Key("update").OnClick(func() {
 				if m.PackageActions != nil && m.PackageActions.Update != nil {
-					m.PackageActions.Update([]string{sk.ID})
+					m.PackageActions.Update([]string{sk.id})
 					return
 				}
 				settings.PreviewNotice(c)
 			})
 		}
-		enabled := ui.NewSignal(sk.Enabled)
-		ui.Switch(enabled, "").Key("enabled").Label(t("plugins_enabled") + " " + sk.Name).Disabled(sk.BuiltIn || sk.Package != "" || busy).OnChange(func() {
-			sk.Enabled = enabled.Peek()
+		enabled := ui.NewSignal(sk.enabled)
+		ui.Switch(enabled, "").Key("enabled").Label(t("plugins_enabled") + " " + sk.name).Disabled(sk.builtIn || sk.managed || busy).OnChange(func() {
+			live := m.Skill(sk.id)
+			if live == nil {
+				return
+			}
+			live.Enabled = enabled.Peek()
 			if m.PackageActions != nil && m.PackageActions.Toggle != nil {
-				m.PackageActions.Toggle(sk.ID, sk.Enabled)
+				m.PackageActions.Toggle(sk.id, live.Enabled)
 			}
 			m.Refresh()
 		})
-		kit.MenuButton(c, "skill-menu-"+sk.ID, func(b ui.Element) {
+		kit.MenuButton(c, "skill-menu-"+sk.id, func(b ui.Element) {
 			kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
 		}, func(menu *kit.Menu) {
 			if menu.Item(t("plugins_information")).Icon(icons.Info).Chosen() {
-				s.ShowDetails(settings.DetailSkill, sk.ID)
+				s.ShowDetails(settings.DetailSkill, sk.id)
 			}
-			if sk.BuiltIn {
+			if sk.builtIn {
 				return
 			}
-			if sk.Package != "" {
+			if sk.managed {
 				if menu.Item(t("skills_manage_package")).Icon(icons.Puzzle).Chosen() {
 					s.Open(settings.Plugins)
 				}
@@ -197,14 +239,14 @@ func (m *page) skillCard(c *ui.Context, s *settings.State, sk *preview.Skill) {
 			}
 			if menu.Item(t("skill_source_reimport")).Icon(icons.RotateCw).Disabled(busy).Chosen() {
 				if m.PackageActions != nil && m.PackageActions.ReimportSkill != nil {
-					m.PackageActions.ReimportSkill(sk.ID)
+					m.PackageActions.ReimportSkill(sk.id)
 				} else {
 					settings.PreviewNotice(c)
 				}
 			}
 			menu.Separator()
 			if menu.Item(t("plugins_uninstall")).Icon(icons.Trash).Danger().Disabled(busy).Chosen() {
-				m.removing = sk.ID
+				m.removing = sk.id
 				m.Refresh()
 			}
 		}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd})

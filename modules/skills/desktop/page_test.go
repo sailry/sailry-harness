@@ -1,12 +1,15 @@
 package desktop
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 var testCatalog = i18n.New(Locales)
@@ -68,6 +71,20 @@ func TestSkillInstallCompletionAfterNodeChange(t *testing.T) {
 		t.Fatalf("repository input lost the draft or focus: %+v %q", field, p.install.repository)
 	}
 
+	label = testCatalog.In("en", "skills_subdirectory")
+	field, ok = tester.AccessByRole(ui.RoleTextField, label)
+	if !ok {
+		t.Fatal("missing subdirectory input")
+	}
+	tester.ClickAt(field.Bounds.Center())
+	tester.Type("docs")
+	s.Refresh()
+	tester.Frame()
+	tester.Type("/review")
+	if p.install.path != "docs/review" {
+		t.Fatalf("subdirectory lost focus: %q", p.install.path)
+	}
+
 	press("plugins_install")
 	if complete == nil || draft.Repository != p.install.repository || !p.install.pending {
 		t.Fatal("the Skills dialog did not submit its repository")
@@ -110,5 +127,47 @@ func TestSkillStatusTabs(t *testing.T) {
 		if tt.HasText("release-notes") != tc.enabled || tt.HasText("sql-style") != tc.disabled {
 			t.Errorf("%s: %q", tc.key, tt.Texts())
 		}
+	}
+}
+
+func TestSkillSwitchSurvivesDeliveryAndResize(t *testing.T) {
+	for _, change := range []string{"delivery", "other", "updates", "width"} {
+		t.Run(change, func(t *testing.T) {
+			s := settings.New()
+			s.SkillList = []preview.Skill{{ID: "first", Name: "First", Enabled: true}, {ID: "second", Name: "Second"}}
+			tt := uitest.New(func(c *ui.Context) { i18n.Bind(c, testCatalog); Page().Render(c, s) }, 1000, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			tt.Frame()
+			sw, ok := tt.Find(testCatalog.In("en", "plugins_enabled") + " First")
+			if !ok {
+				t.Fatalf("missing switch %v", tt.Texts())
+			}
+			tt.Press(sw.Center(), 0)
+			tt.Frame()
+			if change == "width" {
+				tt.Resize(1002, 700)
+			} else {
+				s.SkillList = slices.Clone(s.SkillList)
+				switch change {
+				case "other":
+					s.SkillList[1].Name = "Changed"
+				case "updates":
+					s.Busy = map[string]bool{settings.BusySkillUpdates: true}
+				}
+				s.Refresh()
+			}
+			tt.Frame()
+			tt.Frame()
+			if change == "other" && !tt.HasText("Changed") {
+				t.Fatal("stale adjacent skill")
+			}
+			tt.Release(sw.Center())
+			tt.Frame()
+			if s.SkillList[0].Enabled {
+				t.Fatal("lost toggle or stale skill")
+			}
+		})
 	}
 }
