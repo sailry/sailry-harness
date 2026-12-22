@@ -63,7 +63,7 @@ func (v *mountedStream) bindTools(calls []Call) {
 	if len(calls) != len(tail) || tail[0].ID != calls[0].ID {
 		return
 	}
-	snapshot := slices.Clone(calls)
+	snapshot := tail
 	v.tools = &liveToolRun{first: calls[0].ID, start: start, calls: ui.NewSignal(&snapshot), running: ui.NewSignal(runningCalls(calls))}
 }
 
@@ -97,7 +97,8 @@ func (v *mountedStream) refreshTools(prior, next streamShape, blocks []Block) bo
 		return false
 	}
 	v.prefix = candidate.prefix
-	run.calls.Set(&calls)
+	_, nextCalls := toolTail(v.prefix)
+	run.calls.Set(&nextCalls)
 	run.running.Set(runningCalls(calls))
 	return true
 }
@@ -148,7 +149,7 @@ func (s *State) boundTools(c *ui.Context, read func() []Call, shimmer bool) {
 				}
 				return rows[k.index]
 			}, func(a, b []Call) bool {
-				return matchesBlocks([]Block{{Kind: ToolsBlock, Calls: a}}, []Block{{Kind: ToolsBlock, Calls: b}})
+				return slices.EqualFunc(a, b, sameCall)
 			})
 			grouped := ui.NewMemo(func() bool { return len(calls.Get()) > 1 && !compact })
 			ui.Column().Key("link-" + k.first).Style(st.Shrink(0)).Children(func() {
@@ -163,9 +164,7 @@ func (s *State) boundTools(c *ui.Context, read func() []Call, shimmer bool) {
 									summary(c, conciseSummary(c, run), hovered, true, open, sw)
 								}
 							}, 8, 8, func(rail ui.Element) {
-								if run := calls.Get(); len(run) > 1 {
-									s.toolRunBody(c, rail, run)
-								}
+								s.toolRunBody(c, rail, calls.Get)
 							})
 							return
 						}

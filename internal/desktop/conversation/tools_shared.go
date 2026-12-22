@@ -124,11 +124,12 @@ func (s *State) tools(c *ui.Context, calls []Call, shimmer bool) {
 
 // kindGroup is a tool's row of several calls: its latest call counting the
 // others (toolKindHead), opening to every call's own row.
-func (s *State) kindGroup(c *ui.Context, run []*Call) {
-	head := toolKindHead(run)
-	s.wrapping(c, "tool-kind-"+run[0].ID, false, func(hovered, open bool, sw *kit.Sweep) {
-		summary(c, head, hovered, true, open, sw)
-	}, 8, 8, func(rail ui.Element) { s.callRows(c, rail, run) })
+func (s *State) kindGroup(c *ui.Context, key string, read func() []*Call) {
+	s.wrapping(c, key, false, func(hovered, open bool, sw *kit.Sweep) {
+		if run := read(); len(run) > 1 {
+			summary(c, toolKindHead(run), hovered, true, open, sw)
+		}
+	}, 8, 8, func(rail ui.Element) { s.rows(c, rail, func() [][]*Call { return individualCalls(read()) }) })
 }
 
 // toolKindRuns gathers calls by tool, whatever their inputs, in the order
@@ -185,10 +186,6 @@ const (
 	previewLines  = 12  // a closed output's lines, diff rows or table rows
 	expandedLines = 400 // expanded text or diff lines
 )
-
-func (s *State) callRows(c *ui.Context, rail ui.Element, calls []*Call) {
-	s.rows(c, rail, len(calls), func(i int) string { return "tools-" + calls[i].ID }, func(i int) { s.row(c, *calls[i]) })
-}
 
 func normalizeCallOutput(call Call) Call {
 	if call.Name == "generate_image" && !call.EarlyPreview && call.Output != nil && len(call.Output.Images) > 0 {

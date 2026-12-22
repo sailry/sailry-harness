@@ -120,16 +120,19 @@ func matchesBlocks(prefix, blocks []Block) bool {
 			return false
 		}
 		for j, call := range b.Calls {
-			prev := p.Calls[j]
-			// Live loaders are scoped to the same page, call and detail revision.
-			if (prev.Load == nil) != (call.Load == nil) || (prev.BackgroundDetail == nil) != (call.BackgroundDetail == nil) {
-				return false
-			}
-			prev.Load, call.Load, prev.BackgroundDetail, call.BackgroundDetail = nil, nil, nil, nil
-			if !reflect.DeepEqual(prev, call) {
+			if !sameCall(p.Calls[j], call) {
 				return false
 			}
 		}
 	}
 	return true
+}
+
+// Live loaders are scoped to the same page, call and detail revision.
+func sameCall(prev, call Call) bool {
+	if (prev.Load == nil) != (call.Load == nil) || (prev.BackgroundDetail == nil) != (call.BackgroundDetail == nil) {
+		return false
+	}
+	prev.Load, call.Load, prev.BackgroundDetail, call.BackgroundDetail = nil, nil, nil, nil
+	return reflect.DeepEqual(prev, call)
 }

@@ -294,41 +294,29 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 		s.wrapping(c, "tool-run-"+run[0].ID, false, func(hovered, open bool, sw *kit.Sweep) {
 			summary(c, head, hovered, true, open, sw)
 		}, 8, 8, func(rail ui.Element) {
-			s.toolRunBody(c, rail, run)
+			s.toolRunBody(c, rail, func() []Call { return run })
 		})
 	})
 }
 
-func (s *State) toolRunBody(c *ui.Context, rail ui.Element, run []Call) {
-	// Only expanded summaries need their per-tool rows.
-	kinds := toolKindRuns(run)
-	// When a single-tool run grows to multiple tools while expanded,
-	// preserve any already-expanded call by opening its new kind group.
-	if len(kinds) > 1 && len(kinds[0]) > 1 {
-		for _, call := range kinds[0] {
-			if s.opened("tools-" + call.ID) {
-				s.setOpen(s.renderSession, "tool-kind-"+kinds[0][0].ID, true)
-				break
-			}
+func (s *State) toolRunBody(c *ui.Context, rail ui.Element, read func() []Call) {
+	// Group only while open. Keep each disclosure and its page alive as
+	// more calls arrive and as individual commands finish.
+	s.rows(c, rail, func() [][]*Call {
+		kinds := toolKindRuns(read())
+		if len(kinds) == 1 {
+			return individualCalls(kinds[0])
 		}
-	}
-	if len(kinds) == 1 {
-		s.callRows(c, rail, kinds[0])
-		return
-	}
-	kindKey := func(j int) string {
-		if len(kinds[j]) == 1 {
-			return "tools-" + kinds[j][0].ID
-		}
-		return "tool-kind-" + kinds[j][0].ID
-	}
-	s.rows(c, rail, len(kinds), kindKey, func(j int) {
-		if kindRun := kinds[j]; len(kindRun) == 1 {
-			s.row(c, *kindRun[0])
-		} else {
-			s.kindGroup(c, kindRun)
-		}
+		return kinds
 	})
+}
+
+func individualCalls(calls []*Call) [][]*Call {
+	rows := make([][]*Call, len(calls))
+	for i := range calls {
+		rows[i] = calls[i : i+1 : i+1]
+	}
+	return rows
 }
 
 // DynamicOn builds a replacement before disposing the previous rail. Only
@@ -384,58 +372,115 @@ func toolRowEnter(c *ui.Context, row ui.Element) {
 // rows keeps expanded rows mounted when new calls push them out of the
 // latest rows. The rail owns the page of earlier rows. Its rows join as a
 // top-level run's do, by a line between icons, in place of the rail's own.
-func (s *State) rows(c *ui.Context, rail ui.Element, n int, key func(int) string, render func(int)) {
+func (s *State) rows(c *ui.Context, rail ui.Element, read func() [][]*Call) {
 	rail.Style(style.BorderWidth(0, 0, 0, 0))
-	joining := s.toolAppendStart(c, n, key)
 	scope := s.contentScope()
-	more := ui.NewSignal(0)
-	// Retain already mounted rows (including their async detail requests) when
-	// prepending an earlier page. Only the paging control has a changing label.
+	groups := ui.NewMemoFunc(read, nil)
+	type entry struct {
+		index int
+		key   string
+	}
+	order := ui.NewMemoFunc(func() []entry {
+		rows := groups.Get()
+		keys := make([]entry, len(rows))
+		for i, group := range rows {
+			prefix := "tools-"
+			if len(group) > 1 {
+				prefix = "tool-kind-"
+			}
+			keys[i] = entry{i, prefix + group[0].ID}
+		}
+		return keys
+	}, slices.Equal[[]entry])
+	initial := order.Peek()
+	joining := s.toolAppendStart(c, len(initial), func(i int) string { return initial[i].key })
+	// When a single-tool run gains another kind, keep its previously
+	// expanded calls visible below the newly created kind disclosure.
+	ui.Watch(func() string {
+		keys := order.Get()
+		if len(keys) > 0 && strings.HasPrefix(keys[0].key, "tool-kind-") {
+			return keys[0].key
+		}
+		return ""
+	}, func(key, _ string) {
+		if key == "" {
+			return
+		}
+		for _, call := range groups.Peek()[0] {
+			if s.opened("tools-" + call.ID) {
+				scope(func() { s.setOpen(s.renderSession, key, true) })
+				break
+			}
+		}
+	})
+	// Without an explicit request, track the latest page. After a request,
+	// pin its first index so appends cannot make the earlier calls disappear.
+	start := ui.NewSignal(-1)
 	type page struct {
-		indices            []int
-		hidden, additional int
+		entries         []entry
+		hidden, earlier int
 	}
 	shown := ui.NewMemoFunc(func() page {
-		first := max(0, n-shownRows-more.Get())
-		p := page{additional: first}
+		keys := order.Get()
+		first := max(0, len(keys)-shownRows)
+		if requested := start.Get(); requested >= 0 {
+			first = min(first, requested)
+		}
+		var p page
 		for i := first - 1; i >= 0; i-- {
-			if s.opened(key(i)) {
-				p.indices = append(p.indices, i)
+			if s.opened(keys[i].key) {
+				p.entries = append(p.entries, keys[i])
 				continue
 			}
 			p.hidden++
 			if p.hidden == earlierPage {
-				p.additional = first - i
+				p.earlier = i
 			}
 		}
-		slices.Reverse(p.indices)
-		for i := first; i < n; i++ {
-			p.indices = append(p.indices, i)
-		}
+		slices.Reverse(p.entries)
+		p.entries = append(p.entries, keys[first:]...)
 		return p
 	}, func(a, b page) bool {
-		return a.hidden == b.hidden && a.additional == b.additional && slices.Equal(a.indices, b.indices)
+		return a.hidden == b.hidden && a.earlier == b.earlier && slices.Equal(a.entries, b.entries)
 	})
 	ui.Dynamic(func() {
 		p := shown.Get()
 		if p.hidden > 0 {
-			s.revealRow(c, "earlier", "chevron-up", i18n.T(c, "tool_rows_earlier", "count", min(p.hidden, earlierPage)), func() { more.Set(more.Peek() + p.additional) })
+			s.revealRow(c, "earlier", "chevron-up", i18n.T(c, "tool_rows_earlier", "count", min(p.hidden, earlierPage)), func() { start.Set(p.earlier) })
 		}
 	})
-	ui.For(func() []int { return shown.Get().indices }, key, func(i int) {
-		row := ui.Column().Key("enter-" + key(i)).Style(style.Shrink(0))
-		// Entry motion is decided once, not replayed on preference changes.
-		if i >= joining && !ui.Untrack(func() bool { return c.Preferences().ReduceMotion }) {
+	ui.For(func() []entry { return shown.Get().entries }, func(e entry) entry { return e }, func(e entry) {
+		row := ui.Column().Key("enter-" + e.key).Style(style.Shrink(0))
+		if e.index >= joining && !ui.Untrack(func() bool { return c.Preferences().ReduceMotion }) {
 			toolRowEnter(c, row)
 		}
 		row.Children(func() {
+			joined := ui.NewMemo(func() bool { p := shown.Get(); return p.hidden > 0 || len(p.entries) > 0 && p.entries[0] != e })
 			ui.Dynamic(func() {
-				p := shown.Get()
-				if p.hidden > 0 || len(p.indices) > 0 && p.indices[0] != i {
+				if joined.Get() {
 					connector(c)
 				}
 			})
-			ui.Dynamic(func() { scope(func() { render(i) }) })
+			group := ui.NewMemoFunc(func() []*Call {
+				keys := order.Get()
+				if e.index >= len(keys) || keys[e.index] != e {
+					return nil
+				}
+				return groups.Get()[e.index]
+			}, func(a, b []*Call) bool {
+				return slices.EqualFunc(a, b, func(x, y *Call) bool { return sameCall(*x, *y) })
+			})
+			ui.Dynamic(func() {
+				scope(func() {
+					if strings.HasPrefix(e.key, "tool-kind-") {
+						s.kindGroup(c, e.key, group.Get)
+						return
+					}
+					if run := group.Get(); len(run) == 1 {
+						s.row(c, *run[0])
+					}
+				})
+			})
 		})
 	})
 }
