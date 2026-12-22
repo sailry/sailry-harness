@@ -265,9 +265,15 @@ func TestWorkspaceStatusRefreshKeepsLiveTranscripts(t *testing.T) {
 		t.Helper()
 		turns := [2]*conversation.Turn{&stableViews[0].Turns[0], &stableViews[1].Turns[0]}
 		frames, watchFrames = nil, true
+		before := len(tester.Remakes())
 		push()
 		wait(label, ready)
 		assertFrames(label, changed, turns)
+		for _, rec := range tester.Remakes()[before:] {
+			if rec.Remade() && strings.Contains(rec.At, "conversation/transcript_list.go:") {
+				t.Errorf("%s rebuilt a mounted transcript row: %+v", label, rec)
+			}
+		}
 	}
 	replay("Git", func() {
 		transport.mu.Lock()

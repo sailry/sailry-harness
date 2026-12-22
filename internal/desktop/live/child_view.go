@@ -23,15 +23,12 @@ func (r *Runtime) renderLiveChild(c *ui.Context, id string) {
 	update := func() {
 		next := r.projectChild(c, id)
 		previous := state.Peek()
-		if next.cv != nil && previous.cv == next.cv {
-			// Keep completed rows bound to the same controller. Retargeting or
-			// streaming still needs a fresh action snapshot, as in the main pane.
-			if previous.actions.RebindConversation(next.actions) && !next.cv.Running() {
-				next.actions = previous.actions
-			}
+		// Keep the controller stable for streaming children as well. A
+		// different target must remount the composer and transcript together.
+		if next.cv != nil && previous.cv == next.cv && previous.actions.RebindConversation(next.actions) {
 			*previous.ctx = *next.ctx
 			previous.actions.comp.Refresh()
-			r.App.Messages.UpdateSession(next.cv.ID, next.cv.Turns, &next.cv.Session, next.actions)
+			r.App.Messages.UpdateSession(next.cv.ID, next.cv.Turns, &next.cv.Session, previous.actions)
 			return
 		}
 		state.Set(next)
