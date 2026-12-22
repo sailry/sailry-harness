@@ -106,7 +106,9 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		if generation == 0 || presentation.resources != 0 || len(sources) != 0 {
 			// Provisional pages lack a general resource guarantee. Only
 			// retain plain replies and independently identified images.
-			if presentation.resources == 0 && len(t.Segments) != 0 || !reflect.ValueOf(m.actions).Comparable() {
+			// Guidance inputs and their boundaries are captured below, even
+			// when the host is still waiting for its first publication.
+			if !reflect.ValueOf(m.actions).Comparable() {
 				return nil
 			}
 			// A notification can be unrelated to this row and a feed

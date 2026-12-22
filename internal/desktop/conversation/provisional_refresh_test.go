@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -77,5 +78,43 @@ func TestPendingInputBeforeFirstFeedPublication(t *testing.T) {
 	checkRowRefresh(t, tt, true, update)
 	if !tt.HasText("Admitted") {
 		t.Fatal("reply missing after admission")
+	}
+}
+
+// An opening preview can include both the original task and consumed
+// guidance before the feed gets its first generation. Do not replace the
+// table on each session notification while the subscription is pending.
+func TestOpeningGuidanceKeepsPlainHistoryUntilPublication(t *testing.T) {
+	s, session, feed := New(), &Session{ReadOnly: true}, &movingFeed{}
+	table := "| Item | Task |\n| --- | --- |\n" + strings.Repeat("| Reviewed | Done |\n", 22)
+	turns := []Turn{{ID: "task", User: "Recent message\n\nWhat next?", Segments: []Segment{
+		{Inputs: []Input{{ID: "task", User: "Recent message"}}},
+		{From: 1, Inputs: []Input{{ID: "guide", User: "What next?"}}},
+	}, Reply: Reply{Status: Completed, Blocks: []Block{{Text: "Accepted answer"}, {Text: table}}}}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, feed) }, 920, 1200, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("What next?") || !tt.HasText("Reviewed") {
+		t.Fatal(tt.Texts())
+	}
+	update := func() { s.UpdateSession("chat", turns, session, feed) }
+	for range 5 {
+		checkRowRefresh(t, tt, false, update)
+		checkRowRefresh(t, tt, false, func() { s.NotifySession("chat") })
+	}
+	turns[0].Segments[1].Inputs[0].User = "Corrected guidance"
+	checkRowRefresh(t, tt, true, update)
+	if !tt.HasText("Corrected guidance") || tt.HasText("What next?") {
+		t.Fatal(tt.Texts())
+	}
+	feed.generation, feed.revision = 1, 1
+	checkRowRefresh(t, tt, false, update)
+	turns[0].Reply.Blocks[1].Text = "Received latest answer"
+	feed.generation++
+	checkRowRefresh(t, tt, true, update)
+	if !tt.HasText("Received latest answer") || tt.HasText("Reviewed") {
+		t.Fatal(tt.Texts())
 	}
 }
