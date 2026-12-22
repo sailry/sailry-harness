@@ -3,6 +3,7 @@
 package core
 
 import (
+	"container/heap"
 	"context"
 	"errors"
 	"io/fs"
@@ -128,6 +129,28 @@ func (globs *FileGlobs) excludesDirectory(relative, scope string) bool {
 	return true
 }
 
+// The oldest retained result is the first candidate for eviction. For
+// identical modification times the lexicographically last path goes first.
+type recentFiles []FoundFile
+
+func newestFile(a, b FoundFile) int {
+	if order := b.Modified.Compare(a.Modified); order != 0 {
+		return order
+	}
+	return strings.Compare(a.Path, b.Path)
+}
+func (f recentFiles) Len() int           { return len(f) }
+func (f recentFiles) Less(i, j int) bool { return newestFile(f[i], f[j]) > 0 }
+func (f recentFiles) Swap(i, j int)      { f[i], f[j] = f[j], f[i] }
+func (f *recentFiles) Push(v any)        { *f = append(*f, v.(FoundFile)) }
+func (f *recentFiles) Pop() any {
+	n := len(*f) - 1
+	item := (*f)[n]
+	(*f)[n] = FoundFile{}
+	*f = (*f)[:n]
+	return item
+}
+
 func (files *Files) FindFiles(ctx context.Context, patterns []string, scope string, limit, offset uint64) (protocol.FileNames, error) {
 	if len(patterns) == 0 || limit == 0 {
 		return protocol.FileNames{}, fileFault(protocol.ErrorCodeInvalidRequest, "file discovery requires nonempty glob patterns and a positive limit")
@@ -136,30 +159,42 @@ func (files *Files) FindFiles(ctx context.Context, patterns []string, scope stri
 	if err != nil {
 		return protocol.FileNames{}, err
 	}
-	listing, err := files.CollectFiles(ctx, scope, math.MaxUint64, globs)
+	// Walk every eligible file for accurate ordering and diagnostics, but
+	// retain at most the requested prefix. Never allocate from a caller's
+	// unchecked offset, even when the addition would overflow.
+	pageSize := min(limit, uint64(protocol.MAX_FIND_MATCHES))
+	keep := offset + min(pageSize, math.MaxUint64-offset)
+	var entries recentFiles
+	var total uint64
+	report, err := files.VisitFiles(ctx, scope, globs, func(_ *os.Root, _, relative string, metadata fs.FileInfo) (bool, error) {
+		item := FoundFile{Path: relative, Modified: metadata.ModTime()}
+		total++
+		if total <= keep {
+			entries = append(entries, item)
+			if total == keep {
+				heap.Init(&entries)
+			}
+		} else if newestFile(item, entries[0]) < 0 {
+			entries[0] = item
+			heap.Fix(&entries, 0)
+		}
+		return true, nil
+	})
 	if err != nil {
 		return protocol.FileNames{}, err
 	}
-	sort.Slice(listing.Entries, func(left, right int) bool {
-		a, b := listing.Entries[left], listing.Entries[right]
-		if a.Modified.Equal(b.Modified) {
-			return a.Path < b.Path
-		}
-		return a.Modified.After(b.Modified)
-	})
-	total := uint64(len(listing.Entries))
-	start := min(offset, total)
-	end := start + min(limit, uint64(protocol.MAX_FIND_MATCHES), total-start)
+	slices.SortFunc(entries, newestFile)
+	start, end := min(offset, total), uint64(len(entries))
 	paths := make([]string, 0, end-start)
-	for _, entry := range listing.Entries[start:end] {
+	for _, entry := range entries[start:end] {
 		paths = append(paths, entry.Path)
 	}
 	var next *uint64
-	if !listing.Report.Partial && end < total {
+	if !report.Partial && end < total {
 		value := end
 		next = &value
 	}
-	return protocol.FileNames{Paths: paths, Visited: listing.Report.Visited, Skipped: listing.Report.Skipped, Truncated: listing.Report.Partial || end < total, Partial: listing.Report.Partial, Offset: offset, NextOffset: next, Diagnostics: listing.Report.Diagnostics}, nil
+	return protocol.FileNames{Paths: paths, Visited: report.Visited, Skipped: report.Skipped, Truncated: report.Partial || end < total, Partial: report.Partial, Offset: offset, NextOffset: next, Diagnostics: report.Diagnostics}, nil
 }
 
 func (files *Files) CollectFiles(ctx context.Context, scope string, limit uint64, globs *FileGlobs) (FileListing, error) {
@@ -243,7 +278,7 @@ func (files *Files) VisitFiles(ctx context.Context, scope string, globs *FileGlo
 		base.Close()
 		base, prefix = child, relative
 	}
-	_, err = walker.descend(base, prefix, len(parts))
+	_, err = walker.descend(base, prefix, parts)
 	if err != nil {
 		if isFileFault(err, protocol.ErrorCodePermissionDenied) {
 			report.diagnostic(scope, err.Error())
@@ -267,7 +302,7 @@ type fileWalker struct {
 	visitor   func(*os.Root, string, string, fs.FileInfo) (bool, error)
 }
 
-func (walker *fileWalker) descend(directory *os.Root, prefix string, depth int) (bool, error) {
+func (walker *fileWalker) descend(directory *os.Root, prefix string, parents []string) (bool, error) {
 	if err := walker.control.check(); err != nil {
 		return false, err
 	}
@@ -282,19 +317,22 @@ func (walker *fileWalker) descend(directory *os.Root, prefix string, depth int) 
 	if err != nil {
 		return false, fileIOFault(err)
 	}
-	entries, err := file.ReadDir(-1)
+	// Read metadata relative to the open directory once. Descending into a
+	// directory and opening a search result still perform their own identity
+	// and no-follow checks at the point of use.
+	entries, err := file.Readdir(-1)
 	file.Close()
 	if err != nil {
 		return false, fileIOFault(err)
 	}
-	names := make([]fs.DirEntry, 0, len(entries))
+	names := entries[:0]
 	for _, entry := range entries {
 		if err := walker.control.check(); err != nil {
 			return false, err
 		}
 		walker.report.Visited++
 		name := entry.Name()
-		if strings.EqualFold(name, ".git") || walker.files.access == RestrictedFiles && managedFileDirectory(prefix, name) {
+		if strings.EqualFold(name, ".git") || walker.files.access == RestrictedFiles && len(parents) == 1 && managedFileDirectory(prefix, name) {
 			continue
 		}
 		if !validFileEntry(name) {
@@ -303,8 +341,9 @@ func (walker *fileWalker) descend(directory *os.Root, prefix string, depth int) 
 		}
 		names = append(names, entry)
 	}
+	clear(entries[len(names):])
 	sort.Slice(names, func(left, right int) bool {
-		order := func(entry fs.DirEntry) string {
+		order := func(entry fs.FileInfo) string {
 			if entry.IsDir() {
 				return entry.Name() + "/"
 			}
@@ -312,16 +351,23 @@ func (walker *fileWalker) descend(directory *os.Root, prefix string, depth int) 
 		}
 		return order(names[left]) < order(names[right])
 	})
+	// The scope and each child name have already been validated. Reuse the
+	// component stack for siblings and leave room for the ignore-rule anchor.
+	parents = slices.Grow(parents, 2)
 	for _, entry := range names {
 		if err := walker.control.check(); err != nil {
 			return false, err
 		}
-		name := entry.Name()
-		relative := fileSearchRelative(prefix, name)
-		if _, err := fileComponents(relative, false, walker.files.access, false); err != nil {
-			return false, err
+		if entry.Mode()&os.ModeSymlink != 0 || !entry.Mode().IsRegular() && !entry.IsDir() {
+			walker.report.Skipped++
+			continue
 		}
-		proceed, err := walker.visitEntry(directory, prefix, relative, name, depth)
+		parts := append(parents, entry.Name())
+		if fileIgnored(walker.overrides, walker.layers, parts, entry.IsDir()) {
+			continue
+		}
+		relative := fileSearchRelative(prefix, entry.Name())
+		proceed, err := walker.visitEntry(directory, relative, entry, parts)
 		if err == nil {
 			if !proceed {
 				return false, nil
@@ -336,23 +382,13 @@ func (walker *fileWalker) descend(directory *os.Root, prefix string, depth int) 
 	return true, nil
 }
 
-func (walker *fileWalker) visitEntry(directory *os.Root, prefix, relative, name string, depth int) (bool, error) {
-	metadata, err := directory.Lstat(name)
-	if err != nil {
-		return false, fileIOFault(err)
-	}
-	if metadata.Mode()&os.ModeSymlink != 0 || !metadata.Mode().IsRegular() && !metadata.IsDir() {
-		walker.report.Skipped++
-		return true, nil
-	}
-	if fileIgnored(walker.overrides, walker.layers, relative, metadata.IsDir()) {
-		return true, nil
-	}
+func (walker *fileWalker) visitEntry(directory *os.Root, relative string, metadata fs.FileInfo, parts []string) (bool, error) {
+	name := metadata.Name()
 	if metadata.IsDir() {
 		if walker.globs != nil && walker.globs.excludesDirectory(relative, walker.scope) {
 			return true, nil
 		}
-		if depth >= 64 {
+		if len(parts) > 64 {
 			walker.report.diagnostic(relative, "directory nesting exceeds the 64-level limit")
 			return true, nil
 		}
@@ -361,7 +397,7 @@ func (walker *fileWalker) visitEntry(directory *os.Root, prefix, relative, name 
 			return false, err
 		}
 		defer child.Close()
-		return walker.descend(child, relative, depth+1)
+		return walker.descend(child, relative, parts)
 	}
 	if walker.globs == nil || walker.globs.Match(relative, walker.scope) {
 		proceed, err := walker.visitor(directory, name, relative, metadata)
@@ -382,9 +418,8 @@ type fileIgnoreRule struct {
 
 type fileIgnoreLayer []fileIgnoreRule
 
-func fileIgnored(overrides, layers []fileIgnoreLayer, relative string, directory bool) bool {
-	parts := strings.Split(relative, "/")
-	anchored := append(append([]string{}, parts...), "\x00")
+func fileIgnored(overrides, layers []fileIgnoreLayer, parts []string, directory bool) bool {
+	anchored := append(parts, "\x00")
 	for _, group := range [][]fileIgnoreLayer{overrides, layers} {
 		for layer := len(group) - 1; layer >= 0; layer-- {
 			for pattern := len(group[layer]) - 1; pattern >= 0; pattern-- {
