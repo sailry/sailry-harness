@@ -166,6 +166,29 @@ func TestHTTPRetryClassificationUsesOnlyTheDiagnostic(t *testing.T) {
 	}
 }
 
+func TestBadRequestDiagnostic(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, body string
+		kind       FailureKind
+		message    string
+	}{
+		{"redacted detail", `{"message":"Bad Request","detail":"Unsupported private-token parameter"}`, InvalidRequest, "Unsupported [redacted] parameter"},
+		{"nested detail", `{"error":{"message":"Bad Request","detail":"Too many concurrent requests"}}`, RateLimited, "Too many concurrent requests"},
+		{"context detail", `{"response":{"error":{"message":"Bad Request","detail":"maximum context length exceeded"}}}`, ContextOverflow, "maximum context length exceeded"},
+		{"specific message wins", `{"error":{"message":"Invalid option"},"detail":"Too many concurrent requests"}`, InvalidRequest, "Invalid option"},
+		{"echoed input ignored", `{"error":{"message":"Bad Request"},"request":{"input":"Too many concurrent requests"}}`, InvalidRequest, "Bad Request"},
+		{"image rejection wins", `{"error":{"message":"Bad Request","code":"invalid_image_data","type":"upstream_stream_timeout"}}`, InvalidRequest, "Bad Request"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := Classify(&fantasy.ProviderError{StatusCode: http.StatusBadRequest, ResponseBody: []byte(tt.body)}, protocol.NewSecret("private-token"))
+			if f.Kind != tt.kind || f.Message != tt.message+" (HTTP 400)" {
+				t.Fatalf("kind=%s message=%q", f.Kind, f.Message)
+			}
+		})
+	}
+}
+
 func TestFailureRetryHintsCopyAndPrivacy(t *testing.T) {
 	t.Parallel()
 	const privateAdvice = "private-retry-advice"

@@ -78,6 +78,32 @@ func TestRetryHintMinimum(t *testing.T) {
 
 func retryMilliseconds(value uint64) *uint64 { return &value }
 
+func TestBadRequestRetryBudget(t *testing.T) {
+	t.Parallel()
+	for _, tt := range []struct {
+		name, body string
+		recover    bool
+	}{
+		{"generic rejection", `{"error":{"message":"Bad Request"}}`, false},
+		{"upstream timeout", `{"error":{"code":"upstream_stream_timeout","message":"Bad Request"}}`, true},
+		{"upstream interruption", `{"error":{"message":"Upstream response stream was interrupted"}}`, true},
+		{"invalid argument", `{"error":{"message":"Invalid option"}}`, false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			part := fantasy.StreamPart{Type: fantasy.StreamPartTypeError, Error: &fantasy.ProviderError{StatusCode: http.StatusBadRequest, ResponseBody: []byte(tt.body)}}
+			fake := &policyModel{responses: [][]fantasy.StreamPart{{part}, {part}, {textPart("ok"), finishPart()}}}
+			err := Run(t.Context(), fake, fantasy.Call{}, Main, &policyClock{}, nil, nil, nil)
+			if tt.recover {
+				if err != nil || fake.calls != 3 {
+					t.Fatalf("calls=%d err=%v", fake.calls, err)
+				}
+			} else if err == nil || fake.calls != 2 || Classify(err).Kind != InvalidRequest {
+				t.Fatalf("calls=%d err=%v", fake.calls, err)
+			}
+		})
+	}
+}
+
 func TestNativeCompactionRetryBudget(t *testing.T) {
 	t.Parallel()
 	failure := func(status int, body string) []fantasy.StreamPart {
