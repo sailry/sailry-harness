@@ -179,20 +179,21 @@ func (u *Updates) cancelInstall(pending *updateInstall, key string) {
 
 // beforeUpdateFrame captures input delivered since the installation request.
 // Until its own frame begins, a window remains writable and keeps that input.
-func (r *Runtime) beforeUpdateFrame() {
+func (r *Runtime) beforeUpdateFrame() bool {
 	u := r.updates
 	if u == nil || u.install == nil {
-		return
+		return false
 	}
 	pending := u.install
 	if phase, ok := pending.windows[r]; !ok || phase != 0 {
-		return
+		return false
 	}
 	if r.updateDocumentsPending() {
 		u.cancelInstall(pending, "updates_save_first")
-		return
+		return false
 	}
 	pending.windows[r] = 1
+	return true
 }
 
 func (r *Runtime) afterUpdateFrame() {

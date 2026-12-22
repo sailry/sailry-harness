@@ -44,6 +44,44 @@ func TestWindowSessionSubscriptions(t *testing.T) {
 	}
 }
 
+func TestIdleWindowFinishesDeliveryWithoutPainting(t *testing.T) {
+	d := preview.Load()
+	d.Projects = d.Projects[:1]
+	d.Unassigned = nil
+	d.Projects[0].Conversations = d.Projects[0].Conversations[1:3]
+	a := New(d)
+	var drained, finished int
+	a.Hooks.BeforeFrame = func(*ui.Context) { drained++ }
+	a.Hooks.AfterFrame = func() { finished++ }
+	tt := uitest.Fast(a.View, 1280, 820, "en")
+	defer tt.Close()
+	tt.Advance(time.Second)
+	tt.Frame()
+	before := tt.Stats()
+	start := finished
+	for range 4 {
+		a.Notify()
+		tt.Frame()
+		tt.Frame()
+	}
+	if got := tt.Stats().Frames - before.Frames; got != 0 {
+		t.Errorf("unchanged projections painted %d frames", got)
+	}
+	if drained != finished || finished != start+4 {
+		t.Errorf("delivery cleanup mismatch: start=%d drained=%d finished=%d", start, drained, finished)
+	}
+	a.PanelOpen = !a.PanelOpen
+	a.Notify()
+	tt.Frame()
+	if tt.Stats().Frames == before.Frames || finished != start+5 {
+		t.Fatal("panel change did not finish with its presentation")
+	}
+	tt.Frame()
+	if finished != start+5 {
+		t.Fatal("panel delivery finished twice")
+	}
+}
+
 func TestWindowRefreshKeepsModelPicker(t *testing.T) {
 	a := New(preview.Load())
 	tt := uitest.Fast(a.View, 1280, 820, "en")

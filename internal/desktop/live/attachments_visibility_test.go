@@ -204,6 +204,13 @@ func TestAttachmentVisibilityDocument(t *testing.T) {
 	show.Set(false)
 	tt.Frame()
 	tt.Frame()
+	// A clean frame posts its retirement sweep instead of repainting the
+	// window to run AfterFrame. Drain that post without another paint.
+	paints := tt.Stats().Frames
+	tt.Frame()
+	if tt.Stats().Frames != paints {
+		t.Fatal("retiring a hidden document requested another paint")
+	}
 	if w, _ := ui.ImageSize(preview); w != 0 || len(r.attachments.documents) != 0 || r.retainedThumbnailPixels() != 0 {
 		t.Fatal("hidden document kept the decoded image")
 	}

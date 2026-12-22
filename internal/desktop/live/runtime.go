@@ -656,7 +656,11 @@ func (r *Runtime) enqueue(f func(*ui.Context)) {
 // drain runs only on the mounted window's UI thread. Background callbacks
 // touch the mutex-protected queue, never presentation fields.
 func (r *Runtime) drain(c *ui.Context) {
-	r.beforeUpdateFrame()
+	if r.beforeUpdateFrame() {
+		// Installation must acknowledge a presented lock even if none of
+		// the visible controls changed when the window became read-only.
+		c.Root().Repaint()
+	}
 	r.beginConversationFrame()
 	r.syncNetwork()
 	for _, bound := range r.bindings {

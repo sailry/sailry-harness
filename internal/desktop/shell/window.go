@@ -128,6 +128,33 @@ func (a *App) View(c *ui.Context) {
 	// Register with the window owner. A Watch disposes its previous apply
 	// before syncing the next snapshot, even for the same page and draft.
 	a.modelSelections.BeginFrame(c, string(a.Page), a.FocusedConversation(), a.ModelPickerHooks)
+	// An unchanged projection has no AfterFrame. Let MyGo decide whether
+	// to paint, then finish the same delivery once, even on a clean frame.
+	// Posting from the frame clock keeps cleanup behind layout and avoids
+	// waking a trimmed renderer just to run the controller's bookkeeping.
+	finish := func() {
+		if !a.presentPending {
+			return
+		}
+		a.presentPending = false
+		a.modelSelections.FinishFrame()
+		a.Messages.FinishFrame()
+		if a.Hooks.AfterFrame != nil {
+			a.underneath(a.Hooks.AfterFrame)
+		}
+	}
+	settle := ui.OnFrame(func(ui.Frame) bool {
+		if a.presentPending {
+			version := requests.Peek()
+			c.Post(func() {
+				if a.requests == requests && requests.Peek() == version {
+					finish()
+				}
+			})
+		}
+		return false
+	})
+	settle.Stop()
 	ui.Watch(share.Get, func(v, _ float32) { a.ListShare = v })
 	ui.Watch(diff.Get, func(v, _ bool) { a.DiffSplit = v })
 	ui.Watch(requests.Get, func(n, _ uint64) {
@@ -141,9 +168,8 @@ func (a *App) View(c *ui.Context) {
 			return
 		}
 		a.changes.Set(n)
-		// A no-op projection can still be the requested installation lock frame.
 		if a.Hooks.AfterFrame != nil {
-			c.Root().Repaint()
+			settle.Start()
 		}
 	})
 	type appearance struct {
@@ -235,15 +261,7 @@ func (a *App) View(c *ui.Context) {
 			}
 		}
 		a.updateFileSaveMenu(c)
-		if !a.presentPending {
-			return
-		}
-		a.presentPending = false
-		a.modelSelections.FinishFrame()
-		a.Messages.FinishFrame()
-		if a.Hooks.AfterFrame != nil {
-			a.underneath(a.Hooks.AfterFrame)
-		}
+		finish()
 	})
 }
 

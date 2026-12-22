@@ -304,9 +304,18 @@ func (s *State) directoryProjectRow(c *ui.Context, current func() *viewmodel.Pro
 	// Contributions render in their own scope. Changes to an accessible
 	// description update the project button, not every shell refresh.
 	badge := ui.NewSignal("")
+	// A window without badge contributions has no badge subtree to
+	// replace. Still notice when a page starts or stops providing one.
+	badgeRevision := ui.NewMemo(func() uint64 {
+		revision := s.revision.Get()
+		if s.ProjectRowBadge == nil {
+			return 0
+		}
+		return revision + 1
+	})
 	row.Badge = func() string {
 		ui.Dynamic(func() {
-			revision := s.revision.Get()
+			revision := badgeRevision.Get()
 			var label string
 			if s.ProjectRowBadge != nil {
 				label = s.ProjectRowBadge(c, current())
@@ -314,7 +323,7 @@ func (s *State) directoryProjectRow(c *ui.Context, current func() *viewmodel.Pro
 			if label != badge.Peek() {
 				// The contribution draws and returns its label in one call. Publish
 				// only while this rendering still owns the current revision.
-				ui.Watch(s.revision.Get, func(current, _ uint64) {
+				ui.Watch(badgeRevision.Get, func(current, _ uint64) {
 					if current == revision {
 						badge.Set(label)
 					}
