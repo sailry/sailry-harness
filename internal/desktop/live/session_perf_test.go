@@ -56,7 +56,7 @@ func (m *sessionPerfModel) Generate(ctx context.Context, call fantasy.Call) (*fa
 	return staticReplyModel{reply: *m.replyText.Load()}.Generate(ctx, call)
 }
 
-func sessionPerfStart(t *testing.T, profile string, script *sessionPerfModel) (*client.Client, *sessionPerfLink, func()) {
+func sessionPerfStart(t *testing.T, profile string, script fantasy.LanguageModel) (*client.Client, *sessionPerfLink, func()) {
 	t.Helper()
 	env := process.NewEnvironment([]string{"PATH=/usr/bin:/bin", "HOME=" + t.TempDir(), "SAILRY_TELEMETRY=off"})
 	owner, err := node.StartWithOptions(t.Context(), profile, node.Options{
