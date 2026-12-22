@@ -163,8 +163,8 @@ func backup(c *ui.Context, m *Model) {
 		m.observe()
 		return storageKey{d.editing, m.Backup.Pending, d.unconfirmed && m.BackupActions != nil && m.BackupActions.Retry, d.draft.Tab, d.draft.Directory, d.draft.CredentialsSet}
 	}, func(storageKey) { storageDialog(c, m) })
-	ui.Dynamic(func() { m.observe(); configurationDialog(c, m) })
-	ui.Dynamic(func() { m.observe(); archivesDialog(c, m) })
+	ui.DynamicOn(ObserveValue(m, func() bool { return m.configuration.open }), func(bool) { configurationDialog(c, m) })
+	ui.DynamicOn(ObserveValue(m, func() [2]bool { return [2]bool{d.archives, d.removing} }), func([2]bool) { archivesDialog(c, m) })
 	ui.DynamicOn(func() bool { m.observe(); return d.deleting }, func(open bool) {
 		a := m.BackupActions
 		if open {
@@ -193,7 +193,7 @@ func backup(c *ui.Context, m *Model) {
 			m.Refresh()
 		})
 	})
-	ui.Dynamic(func() { m.observe(); recordsDialog(c, m) })
+	ui.Show(ObserveValue(m, func() bool { return d.records && !d.restoring && m.BackupActions != nil }), func() { recordsDialog(c, m) })
 	ui.DynamicOn(func() [2]bool { m.observe(); return [2]bool{d.restoring, m.Backup.Pending} }, func([2]bool) { restoreDialog(c, m) })
 	ui.DynamicOn(func() bool { m.observe(); return d.restarting }, func(bool) {
 		a := m.BackupActions
@@ -572,34 +572,47 @@ func archivesDialog(c *ui.Context, m *Model) {
 	if d.removing {
 		return
 	}
-	p := theme.Of(c)
 	t := func(k string) string { return i18n.T(c, k) }
-	locked := m.BackupActions != nil && (m.BackupActions.ArchiveUnavailable || m.BackupActions.ArchiveBusy)
+	type archiveItem struct {
+		session                       viewmodel.Archived
+		locked, unarchiving, deleting bool
+	}
+	rows := ObserveRowsBy(m, func() []viewmodel.Archived { return m.Archived }, func(a viewmodel.Archived) archiveItem {
+		locked := m.BackupActions != nil && (m.BackupActions.ArchiveUnavailable || m.BackupActions.ArchiveBusy)
+		return archiveItem{a, locked, m.Busy[BusyBackup+"unarchive/"+a.ID], m.Busy[BusyBackup+"delete/"+a.ID]}
+	})
+	order := func() []string {
+		ids := make([]string, len(m.Archived))
+		for i, a := range m.Archived {
+			ids[i] = a.ID
+		}
+		return ids
+	}
 	title := t("backup_archived_sessions")
 	kit.Dialog(c, bind(&d.archives, m.Refresh), func(panel ui.Element) {
 		panel.Key("archives").Style(style.Width(func() float32 { return DialogWidth(c, 560) })).Label(title)
 		kit.DialogHeader(c, title)
-		if len(m.Archived) == 0 {
-			d.archiveSelection.Reset()
-			kit.Result(c, kit.ResultProps{Icon: icons.Archive, Title: t("backup_no_archived"), Card: true})
-		} else {
-			order := make([]string, 0, len(m.Archived))
-			for _, a := range m.Archived {
-				order = append(order, a.ID)
+		empty := ui.NewMemo(func() bool { return len(rows()) == 0 })
+		ui.Dynamic(func() {
+			if empty.Get() {
+				d.archiveSelection.Reset()
+				kit.Result(c, kit.ResultProps{Icon: icons.Archive, Title: t("backup_no_archived"), Card: true})
+				return
 			}
+			p := theme.Of(c)
 			ui.ScrollView().Key("list").Role(ui.RoleList).Style(style.Grow(1), style.Shrink(1)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
-				for _, a := range m.Archived {
-					archiveRow(c, m, a, order, locked, p)
-				}
+				ui.For(rows, func(item archiveItem) string { return item.session.ID }, func(item archiveItem) {
+					archiveRow(c, m, item.session, order, item.locked, p)
+				})
 			})
-		}
+		})
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c, t("close")).Key("close").OnClick(func() { d.archives = false; m.Refresh() })
 		})
 	})
 }
 
-func archiveRow(c *ui.Context, m *Model, a viewmodel.Archived, order []string, locked bool, p *theme.Palette) {
+func archiveRow(c *ui.Context, m *Model, a viewmodel.Archived, order func() []string, locked bool, p *theme.Palette) {
 	unarchiveLabel, deleteLabel := i18n.T(c, "backup_unarchive"), i18n.T(c, "backup_delete")
 	at := ""
 	if !a.At.IsZero() {
@@ -615,11 +628,11 @@ func archiveRow(c *ui.Context, m *Model, a viewmodel.Archived, order []string, l
 	}).Focusable().Role(ui.RoleListItem).Label(a.Title).Style(style.Cursor(style.CursorPointer))
 	selection := &m.backups.archiveSelection
 	row.OnClick(func() {
-		selection.Click(a.ID, order, c.Modifiers())
+		selection.Click(a.ID, order(), c.Modifiers())
 		m.backups.selected.Set(m.backups.selected.Peek() + 1)
 	})
 	row.ContextMenu(func(menu *ui.Menu) {
-		targets := selection.Context(a.ID, order)
+		targets := selection.Context(a.ID, order())
 		c.Post(func() {
 			if row.Valid() {
 				m.backups.selected.Notify()

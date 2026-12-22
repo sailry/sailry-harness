@@ -129,66 +129,78 @@ func configurationDialog(c *ui.Context, m *Model) {
 		}
 		return
 	}
-	if a == nil {
-		return
-	}
-	p := theme.Of(c)
-	t := func(k string) string { return i18n.T(c, k) }
-	title := t("configuration_preview")
-	action := t("configuration_import_action")
-	if d.retry {
-		action = t("plugins_retry")
-	}
-	busy := m.Busy[BusyBackup+"configuration-import"]
-	kit.Dialog(c, bind(&d.open, m.Refresh), func(panel ui.Element) {
-		panel.Key("configuration").Style(style.Width(func() float32 { return DialogWidth(c, 600) })).Label(title)
-		kit.DialogHeader(c, title)
-		if len(d.items) == 0 {
-			kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: t("configuration_empty"), Card: true})
-		} else {
-			areas, grouped := ConfigurationGroups(d.items)
-			ui.ScrollView().Key("report").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
-				for _, area := range areas {
-					label := configurationArea(c, area)
-					ui.Column().Key(area).Style(style.Gap(4)).Children(func() {
-						ui.Text(label).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
-						kit.Card(c, func() {
-							for i, item := range grouped[area] {
-								name := item.Name
-								if name == "" {
-									name = label
-								}
-								kit.Entry(c, i, func() { ui.Dynamic(func() { kit.RowText(c, name, item.Reason) }) }, nil, func() {
-									outcome := item.Action
-									if key, ok := configurationActions[item.Action]; ok {
-										outcome = t(key)
+	actions := ObserveValue(m, func() *ConfigurationActions { return m.ConfigurationActions })
+	items := ObserveRows(m, func() []ConfigurationItem { return d.items })
+	retry := ObserveValue(m, func() bool { return d.retry })
+	pending := ObserveValue(m, func() bool { return m.Busy[BusyBackup+"configuration-import"] })
+	ui.Dynamic(func() {
+		a := actions()
+		if a == nil {
+			return
+		}
+		p := theme.Of(c)
+		t := func(k string) string { return i18n.T(c, k) }
+		title := t("configuration_preview")
+		kit.Dialog(c, bind(&d.open, m.Refresh), func(panel ui.Element) {
+			panel.Key("configuration").Style(style.Width(func() float32 { return DialogWidth(c, 600) })).Label(title)
+			kit.DialogHeader(c, title)
+			ui.Dynamic(func() {
+				rows := items()
+				if len(rows) == 0 {
+					kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: t("configuration_empty"), Card: true})
+				} else {
+					areas, grouped := ConfigurationGroups(rows)
+					ui.ScrollView().Key("report").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
+						for _, area := range areas {
+							label := configurationArea(c, area)
+							ui.Column().Key(area).Style(style.Gap(4)).Children(func() {
+								ui.Text(label).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+								kit.Card(c, func() {
+									for i, item := range grouped[area] {
+										name := item.Name
+										if name == "" {
+											name = label
+										}
+										kit.Entry(c, i, func() { ui.Dynamic(func() { kit.RowText(c, name, item.Reason) }) }, nil, func() {
+											outcome := item.Action
+											if key, ok := configurationActions[item.Action]; ok {
+												outcome = t(key)
+											}
+											color := p.SurfaceForeground
+											if item.Action == "skipped" {
+												color = p.MutedForeground
+											}
+											ui.Text(outcome).Style(style.FontSize(kit.RowFont), style.TextColor(color))
+										})
 									}
-									color := p.SurfaceForeground
-									if item.Action == "skipped" {
-										color = p.MutedForeground
-									}
-									ui.Text(outcome).Style(style.FontSize(kit.RowFont), style.TextColor(color))
 								})
-							}
-						})
+							})
+						}
 					})
 				}
 			})
-		}
-		DialogFooter(c, action, func() { d.open = false; m.Refresh() }, func() {
-			if busy {
-				return
-			}
-			document := d.document
-			a.Import(document, false, func(_ []ConfigurationItem, ok, retry bool) {
-				if d.document == nil || string(d.document) != string(document) {
-					return
+			ui.Dynamic(func() {
+				action := t("configuration_import_action")
+				if retry() {
+					action = t("plugins_retry")
 				}
-				defer m.Refresh()
-				if d.retry = retry; ok {
-					*d = configurationImport{}
-				}
+				busy := pending()
+				DialogFooter(c, action, func() { d.open = false; m.Refresh() }, func() {
+					if busy {
+						return
+					}
+					document := d.document
+					a.Import(document, false, func(_ []ConfigurationItem, ok, retry bool) {
+						if d.document == nil || string(d.document) != string(document) {
+							return
+						}
+						defer m.Refresh()
+						if d.retry = retry; ok {
+							*d = configurationImport{}
+						}
+					})
+				}, busy)
 			})
-		}, busy)
+		})
 	})
 }

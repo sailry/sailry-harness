@@ -295,7 +295,7 @@ func plugins(c *ui.Context, s *State) {
 		e := m.download
 		return dialogState{e.open, e.pending, e.generation}
 	}, func(dialogState) { pluginDownloadDialog(c, m) })
-	ui.Dynamic(func() { m.observe(); pluginUpdatesDialog(c, m) })
+	ui.Show(ObserveValue(m, func() bool { return m.updates.open }), func() { pluginUpdatesDialog(c, m) })
 	ui.DynamicOn(func() string { m.observe(); return m.uninstalling }, func(string) {
 		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 		if p := m.pkg(m.uninstalling); p != nil {
@@ -738,57 +738,78 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 	if !e.open {
 		return
 	}
-	pal := theme.Of(c)
+	// Snapshot only the data rendered in the review. Selection belongs to
+	// each checkbox and the footer count, not the dialog or release notes.
+	type updateRow struct {
+		ID, Name, Icon, Tint, Latest, Notes string
+		Permissions                         []string
+	}
+	rows := func() []updateRow {
+		m.observe()
+		var entries []updateRow
+		for i := range m.Packages {
+			p := &m.Packages[i]
+			if p.Installed && Update(p) {
+				entries = append(entries, updateRow{p.ID, p.Name, p.Icon, p.Tint, p.Latest, p.Notes, slices.Clone(p.AddedPermissions)})
+			}
+		}
+		return entries
+	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	title := t("plugins_updates_title")
 	kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
 		panel.Key("plugin-updates").Style(style.Width(func() float32 { return min(560, width(c)-48) })).Label(title)
 		kit.DialogHeader(c, title)
 		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(12)).Children(func() {
-			for i := range m.Packages {
-				p := &m.Packages[i]
-				if !p.Installed || !Update(p) {
-					continue
-				}
-				ui.Column().Key(p.ID).Style(style.Gap(6), style.Padding(12), style.BorderWidth(1), style.BorderColor(pal.Border), style.Radius(pal.RadiusLg)).Children(func() {
-					ui.Row().Style(style.Gap(12)).Children(func() {
-						on := e.chosen[p.ID]
-						chosen := ui.NewSignal(on)
-						ui.Checkbox(chosen, "").Key("check").Label(p.Name).OnChange(func() { e.chosen[p.ID] = chosen.Peek(); m.Refresh() })
-						IconTile(c, p.Name, p.Icon, p.Tint, icons.Puzzle, 28)
-						ui.Column().Style(style.Grow(1), style.Gap(kit.TitleGap)).Children(func() {
-							ui.Text(p.Name).Style(style.FontSize(kit.RowFont))
-							ui.Text(t("plugins_update_version", "version", p.Latest)).Style(style.FontSize(kit.CaptionFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
+			ui.For(rows, func(p updateRow) string { return p.ID }, func(p updateRow) {
+				ui.Dynamic(func() {
+					pal := theme.Of(c)
+					ui.Column().Key(p.ID).Style(style.Gap(6), style.Padding(12), style.BorderWidth(1), style.BorderColor(pal.Border), style.Radius(pal.RadiusLg)).Children(func() {
+						ui.Row().Style(style.Gap(12)).Children(func() {
+							on := e.chosen[p.ID]
+							chosen := ui.NewSignal(on)
+							ui.Checkbox(chosen, "").Key("check").Label(p.Name).OnChange(func() { e.chosen[p.ID] = chosen.Peek(); m.Refresh() })
+							IconTile(c, p.Name, p.Icon, p.Tint, icons.Puzzle, 28)
+							ui.Column().Style(style.Grow(1), style.Gap(kit.TitleGap)).Children(func() {
+								ui.Text(p.Name).Style(style.FontSize(kit.RowFont))
+								ui.Text(t("plugins_update_version", "version", p.Latest)).Style(style.FontSize(kit.CaptionFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
+							})
 						})
+						releaseNotes(c, p.Notes)
+						addedPermissions(c, &preview.Package{AddedPermissions: p.Permissions})
 					})
-					releaseNotes(c, p.Notes)
-					addedPermissions(c, p)
 				})
-			}
+			})
 		})
-		n := 0
-		for i := range m.Packages {
-			if p := &m.Packages[i]; Update(p) && e.chosen[p.ID] {
-				n++
+		count := ObserveValue(m, func() int {
+			n := 0
+			for i := range m.Packages {
+				if p := &m.Packages[i]; Update(p) && e.chosen[p.ID] {
+					n++
+				}
 			}
-		}
+			return n
+		})
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c, t("plugins_updates_later")).Key("later").OnClick(func() { e.open = false; m.Refresh() })
-			label := t("plugins_updates_selected", "count", n)
-			kit.Primary(c, label, n == 0).Key("ok").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) }).OnClick(func() {
-				e.open = false
-				defer m.Refresh()
-				if m.PackageActions != nil && m.PackageActions.Update != nil {
-					var names []string
-					for i := range m.Packages {
-						if p := &m.Packages[i]; Update(p) && e.chosen[p.ID] {
-							names = append(names, p.ID)
+			ui.Dynamic(func() {
+				n := count()
+				label := t("plugins_updates_selected", "count", n)
+				kit.Primary(c, label, n == 0).Key("ok").Children(func() { ui.Text(label).Style(style.FontSize(kit.RowFont)) }).OnClick(func() {
+					e.open = false
+					defer m.Refresh()
+					if m.PackageActions != nil && m.PackageActions.Update != nil {
+						var names []string
+						for i := range m.Packages {
+							if p := &m.Packages[i]; Update(p) && e.chosen[p.ID] {
+								names = append(names, p.ID)
+							}
 						}
+						m.PackageActions.Update(names)
+						return
 					}
-					m.PackageActions.Update(names)
-					return
-				}
-				notice(c)
+					notice(c)
+				})
 			})
 		})
 	})

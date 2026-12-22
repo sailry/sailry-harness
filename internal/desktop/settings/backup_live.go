@@ -117,42 +117,54 @@ func (d *backupDialogs) openRestore(source BackupRestore) {
 
 // recordsDialog lists the storage's backups; each restores from the copy chosen.
 func recordsDialog(c *ui.Context, m *Model) {
-	d, a := &m.backups, m.BackupActions
-	// Do not mount the list above a restore form on a model refresh.
-	// Cancel reveals the same records without another request.
-	if !d.records || d.restoring || a == nil {
-		return
-	}
-	p := theme.Of(c)
+	d := &m.backups
+	records := ObserveRows(m, func() []BackupRecord {
+		if a := m.BackupActions; a != nil {
+			return a.Records
+		}
+		return nil
+	})
+	type listState struct{ loading, partial, pending bool }
+	state := ObserveValue(m, func() listState {
+		if a := m.BackupActions; a != nil {
+			return listState{len(a.Records) == 0 && a.Listing, a.Partial, m.Backup.Pending}
+		}
+		return listState{}
+	})
 	t := func(k string) string { return i18n.T(c, k) }
 	title := t("backup_restore_storage")
 	kit.Dialog(c, bind(&d.records, m.Refresh), func(panel ui.Element) {
 		panel.Key("records").Style(style.Width(func() float32 { return DialogWidth(c, 640) })).Label(title)
 		kit.DialogHeader(c, title)
-		switch {
-		case len(a.Records) != 0:
-			ui.ScrollView().Key("list").Style(style.Grow(1), style.Shrink(1)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
-				for _, record := range a.Records {
-					kit.Entry(c, record.ID, func() {
-						kit.Record(c, record.Created.Local().Format("2006-01-02 15:04"), fmt.Sprintf("%.1f MiB", float64(record.Size)/(1024*1024)))
-					}, nil, func() {
-						if record.Local {
-							kit.TextAction(c, t("backup_local"), m.Backup.Pending).Key("local").OnClick(func() { defer m.Refresh(); d.openRestore(BackupRestore{ID: record.ID}) })
-						}
-						if record.Online {
-							kit.TextAction(c, t("backup_online_enabled"), m.Backup.Pending).Key("online").OnClick(func() { defer m.Refresh(); d.openRestore(BackupRestore{ID: record.ID, Online: true}) })
-						}
-					})
-				}
-			})
-		case a.Listing:
-			ui.Row().Key("loading").Style(style.Justify(style.Center), style.Padding(24)).Children(func() { kit.Loader(c, 20) })
-		default:
-			kit.Result(c, kit.ResultProps{Icon: icons.Archive, Title: t("backup_empty"), Card: true})
-		}
-		if a.Partial {
-			ui.Text(t("backup_partial")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
-		}
+		ui.Dynamic(func() {
+			p := theme.Of(c)
+			list := state()
+			rows := records()
+			switch {
+			case len(rows) != 0:
+				ui.ScrollView().Key("list").Style(style.Grow(1), style.Shrink(1)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
+					for _, record := range rows {
+						kit.Entry(c, record.ID, func() {
+							kit.Record(c, record.Created.Local().Format("2006-01-02 15:04"), fmt.Sprintf("%.1f MiB", float64(record.Size)/(1024*1024)))
+						}, nil, func() {
+							if record.Local {
+								kit.TextAction(c, t("backup_local"), list.pending).Key("local").OnClick(func() { defer m.Refresh(); d.openRestore(BackupRestore{ID: record.ID}) })
+							}
+							if record.Online {
+								kit.TextAction(c, t("backup_online_enabled"), list.pending).Key("online").OnClick(func() { defer m.Refresh(); d.openRestore(BackupRestore{ID: record.ID, Online: true}) })
+							}
+						})
+					}
+				})
+			case list.loading:
+				ui.Row().Key("loading").Style(style.Justify(style.Center), style.Padding(24)).Children(func() { kit.Loader(c, 20) })
+			default:
+				kit.Result(c, kit.ResultProps{Icon: icons.Archive, Title: t("backup_empty"), Card: true})
+			}
+			if list.partial {
+				ui.Text(t("backup_partial")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+			}
+		})
 		kit.DialogFooter(c, func() {
 			kit.Secondary(c, t("close")).Key("close").OnClick(func() { d.records = false; m.Refresh() })
 		})

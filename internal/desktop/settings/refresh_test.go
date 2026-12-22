@@ -3,6 +3,7 @@ package settings
 import (
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -10,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
 func TestSettingsUnchangedRefresh(t *testing.T) {
@@ -84,5 +86,115 @@ func TestSettingsUnchangedRefresh(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestOpenSettingsDialogsSurviveNotifications(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		section Section
+		setup   func(*Model) (string, string, func())
+	}{
+		{"archives", Backup, func(m *Model) (string, string, func()) {
+			m.backups.archives = true
+			m.Archived = []viewmodel.Archived{{ID: "one", Title: "Archived item"}}
+			return "Archived item", "Renamed item", func() { m.Archived[0].Title = "Renamed item" }
+		}},
+		{"records", Backup, func(m *Model) (string, string, func()) {
+			m.backups.records = true
+			m.BackupActions = &BackupActions{Records: []BackupRecord{{ID: "one", Size: 1 << 20, Local: true}}}
+			return "1.0 MiB", "2.0 MiB", func() { m.BackupActions.Records[0].Size *= 2 }
+		}},
+		{"configuration", Backup, func(m *Model) (string, string, func()) {
+			m.ConfigurationActions = &ConfigurationActions{}
+			m.configuration = configurationImport{open: true, document: []byte("preview"), items: []ConfigurationItem{{Area: "providers", Name: "Import channel", Action: "added"}}}
+			return "Import channel", "Import renamed", func() { m.configuration.items[0].Name = "Import renamed" }
+		}},
+		{"updates", Plugins, func(m *Model) (string, string, func()) {
+			m.updates = pluginUpdates{open: true, chosen: map[string]bool{}}
+			m.Packages = []preview.Package{{ID: "plugin", Name: "Demo", Installed: true, Kind: preview.KindPlugin, UpdateAvailable: true, Notes: "First note"}}
+			return "First note", "Second note", func() { m.Packages[0].Notes = "Second note" }
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := New()
+			s.Open(tc.section)
+			before, after, edit := tc.setup(s.Model)
+			tt := uitest.Fast(func(c *ui.Context) {
+				i18n.BindAssembly(c, i18n.New())
+				Page(c, s, nil, Look{})
+			}, 1200, 1000, "en")
+			t.Cleanup(tt.Close)
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			tt.Frame()
+			if !tt.HasText(before) {
+				t.Fatalf("missing %q: %v", before, tt.Texts())
+			}
+			start := len(tt.Remakes())
+			for range 4 {
+				s.Archived = slices.Clone(s.Archived)
+				s.Packages = slices.Clone(s.Packages)
+				s.Refresh()
+				tt.Frame()
+			}
+			for _, change := range tt.Remakes()[start:] {
+				if change.Remade() {
+					t.Fatalf("unchanged dialog rebuilt: %+v", change)
+				}
+			}
+			edit()
+			s.Refresh()
+			tt.Frame()
+			if tt.HasText(before) || !tt.HasText(after) {
+				t.Errorf("dialog did not reflect edit: %q", tt.Texts())
+			}
+		})
+	}
+}
+
+func TestIncidentPressSurvivesNotifications(t *testing.T) {
+	s := New()
+	s.Telemetry.Saved.Errors = true
+	at := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	var sent time.Time
+	s.RecentDiagnostic = func() (time.Time, func()) {
+		current := at
+		return current, func() { sent = current }
+	}
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.BindAssembly(c, i18n.New())
+		Page(c, s, nil, Look{})
+	}, 1200, 1400, "en")
+	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	for range 2 {
+		label := i18n.In("en", "telemetry_send_incident", "time", at.Format("15:04:05"))
+		button, ok := tt.AccessByRole(ui.RoleButton, label)
+		if !ok {
+			t.Fatalf("missing incident %q", label)
+		}
+		point := button.Bounds.Center()
+		tt.Press(point, 0)
+		tt.Frame()
+		for range 3 {
+			s.Refresh()
+			tt.Frame()
+		}
+		tt.Release(point)
+		tt.Frame()
+		if sent != at {
+			t.Fatalf("sent %v, want %v", sent, at)
+		}
+		at = at.Add(time.Minute)
+		s.Refresh()
+		tt.Frame()
+	}
+	s.RecentDiagnostic = nil
+	s.Refresh()
+	tt.Frame()
+	if tt.HasText(i18n.In("en", "telemetry_send_incident", "time", at.Format("15:04:05"))) {
+		t.Fatal("expired incident remains visible")
 	}
 }

@@ -1,6 +1,8 @@
 package settings
 
 import (
+	"time"
+
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
@@ -120,13 +122,25 @@ func telemetry(c *ui.Context, m *Model) {
 				})
 			})
 			kit.Row(c, "support", i18n.T(c, "telemetry_support"), "", func() {
-				// A new incident can replace its send callback without changing any switch.
-				ui.Dynamic(func() {
+				// The live source creates a fresh send closure on every lookup.
+				// Retain the action bound to the displayed incident until it
+				// expires or another incident replaces it.
+				type incident struct {
+					at   time.Time
+					send func()
+				}
+				recent := ui.NewMemoFunc(func() incident {
 					m.observe()
 					if m.RecentDiagnostic != nil && t.Saved.Errors {
 						if at, send := m.RecentDiagnostic(); send != nil {
-							kit.Secondary(c, i18n.T(c, "telemetry_send_incident", "time", at.Format("15:04:05"))).Key("incident").Disabled(t.Pending).OnClick(send)
+							return incident{at, send}
 						}
+					}
+					return incident{}
+				}, func(a, b incident) bool { return a.at == b.at && (a.send == nil) == (b.send == nil) })
+				ui.Dynamic(func() {
+					if item := recent.Get(); item.send != nil {
+						kit.Secondary(c, i18n.T(c, "telemetry_send_incident", "time", item.at.Format("15:04:05"))).Key("incident").Disabled(t.Pending).OnClick(item.send)
 					}
 				})
 				kit.SecondaryBusy(c, i18n.T(c, "telemetry_send_action"), m.Busy[BusyDiagnostics]).Key("send").Style(style.Height(28), style.PaddingX(10)).Disabled(m.Live && (m.SendDiagnostics == nil || t.Pending)).OnClick(func() {
