@@ -74,10 +74,7 @@ func relayFields(c *ui.Context, relay *int, address *string, relays []string, ba
 		settings.Pick(c, "relay", label, relay, options, false).Style(style.Width(style.Fill)).OnChange(func() { selected.Set(*relay) })
 	})
 	ui.Show(func() bool { return selected.Get() == len(options)-1 }, func() {
-		title := i18n.T(c, "pairing_relay_address")
-		relayField(c, "address", title, bare, func() {
-			ui.TextInput(draft(address)).Key("input").Label(title).Placeholder(i18n.T(c, "pairing_relay_address_hint")).Style(style.Width(style.Fill))
-		})
+		relayAddress(c, address, false, bare)
 	})
 }
 
@@ -88,13 +85,12 @@ func addHost(c *ui.Context, m *settings.Model) {
 		m.ConnectionFailure = nil
 		return
 	}
-	width := c.Size().Get().Width
 	title := i18n.T(c, "host_add")
 	locked := m.ConnectionPending || pr.Status.Recovery
 	var tabs float32
 	code := draft(&pr.Code)
-	kit.Dialog(c, draft(&pr.AddOpen, m.Refresh), func(panel ui.Element) {
-		panel.Key("add-host")
+	draw := func() {
+		tabs = 0
 		if pr.Status.WSLUnavailable && pr.Method == settings.ByWSL || pr.Status.SSHUnavailable && pr.Method.SSH() {
 			pr.Method = settings.ByPairing
 		}
@@ -211,7 +207,12 @@ func addHost(c *ui.Context, m *settings.Model) {
 				m.ConnectionActions.Add(draft, completed)
 			})
 		})
-		panel.Style(style.Width(min(max(pairingWidth, tabs+2*kit.DialogInset), width-48))).Label(title)
+	}
+	kit.Dialog(c, draft(&pr.AddOpen, m.Refresh), func(panel ui.Element) {
+		ui.Dynamic(draw)
+		panel.Key("add-host").Style(style.Width(func() float32 {
+			return min(max(pairingWidth, tabs+2*kit.DialogInset), c.Size().Get().Width-48)
+		})).Label(title)
 	})
 }
 
@@ -472,6 +473,12 @@ func connectionRelayFields(c *ui.Context, relay *int, address *string, relays []
 	ui.Show(func() bool {
 		return selected.Get() >= 0 && selected.Get() < len(choices) && choices[selected.Get()].Custom
 	}, func() {
+		relayAddress(c, address, disabled, bare)
+	})
+}
+
+func relayAddress(c *ui.Context, address *string, disabled, bare bool) {
+	ui.Dynamic(func() {
 		title := i18n.T(c, "pairing_relay_address")
 		relayField(c, "address", title, bare, func() {
 			ui.TextInput(draft(address)).Key("input").Disabled(disabled).Label(title).Placeholder(i18n.T(c, "pairing_relay_address_hint")).Style(style.Width(style.Fill))
@@ -482,10 +489,8 @@ func connectionRelayFields(c *ui.Context, relay *int, address *string, relays []
 func connectionDialogs(c *ui.Context, m *settings.Model) {
 	if editor := m.NetworkEditor; editor != nil {
 		open := ui.NewSignal(true)
-		width := c.Size().Get().Width
 		title := i18n.T(c, "host_network_edit")
-		kit.Dialog(c, open, func(panel ui.Element) {
-			panel.Key("network-editor")
+		draw := func() {
 			kit.DialogHeader(c, title)
 			if editor.Loading {
 				kit.Shimmer(c, i18n.T(c, "host_runtime_loading"), 14, theme.Of(c).MutedForeground)
@@ -505,7 +510,10 @@ func connectionDialogs(c *ui.Context, m *settings.Model) {
 					}
 				})
 			})
-			panel.Style(style.Width(min(420, width-48))).Label(title)
+		}
+		kit.Dialog(c, open, func(panel ui.Element) {
+			panel.Key("network-editor").Style(style.Width(func() float32 { return min(420, c.Size().Get().Width-48) })).Label(title)
+			ui.Dynamic(draw)
 		})
 		// A save under way keeps its editor, as its Cancel says.
 		ui.Watch(open.Get, func(shown, _ bool) {

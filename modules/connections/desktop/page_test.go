@@ -34,10 +34,11 @@ func TestConnectionRelayLabelsOnlyShowMeasuredLatency(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(24)).Children(func() {
-			connectionRelayFields(c, &relay, &address, nil, choices, false, true)
+			ui.Dynamic(func() { connectionRelayFields(c, &relay, &address, nil, choices, false, true) })
 		})
 	}, 420, 320, 1, "en", ui.TesterOptions{})
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	tt.Frame()
 	if texts := tt.Texts(); !slices.Contains(texts, "Direct only (LAN)") {
 		t.Fatalf("closed selector does not show the plain name: %q", texts)
@@ -122,6 +123,7 @@ func TestConnectionsDeviceMonitor(t *testing.T) {
 				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(24)).Children(func() { Page().Render(c, state) })
 			}, 900, 1000, 1, "en", ui.TesterOptions{})
 			t.Cleanup(tt.Close)
+			defer uitest.CheckSignals(t, tt)
 			tt.Frame()
 			info, ok := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "more"))
 			if !ok {
@@ -155,6 +157,7 @@ func TestConnectionPrompts(t *testing.T) {
 		Page().Render(c, state)
 	}, 900, 700, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	answer := func(key string) (confirmed bool) {
 		t.Helper()
 		m.ConnectionPending = true
@@ -308,6 +311,7 @@ func TestAddHostFromSettings(t *testing.T) {
 		settings.Page(c, state, nil, settings.Look{})
 	}, 900, 1000, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	click := func(text string) {
 		t.Helper()
 		tt.Frame()
@@ -475,6 +479,7 @@ func TestDevicePairingEntryRoles(t *testing.T) {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { Page().Render(c, s) })
 	}, 480, 640, 1, "en", ui.TesterOptions{Dark: true})
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	frame := func() { s.Refresh(); tt.Frame(); tt.Advance(time.Second); tt.Frame() }
 	frame()
 	if !tt.HasText("Sync failed: package missing · 3 cached plugins") {
@@ -571,7 +576,7 @@ func TestRelayChoicesNeverUseRawAddressesAsLabels(t *testing.T) {
 		choices := []settings.RelayChoice{{Label: "U.S. West"}, {Label: addr}, {Custom: true}}
 		tt := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
-			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { connectionRelayFields(c, &index, &address, nil, choices, false, true) })
+			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { ui.Dynamic(func() { connectionRelayFields(c, &index, &address, nil, choices, false, true) }) })
 		}, 420, 320, 1, "en", ui.TesterOptions{})
 		t.Cleanup(tt.Close)
 		tt.Frame()
@@ -683,6 +688,45 @@ func TestInvitationRetainsCopyOnResize(t *testing.T) {
 				if tt.Clipboard() != s.Share.Code {
 					t.Fatalf("lost pairing code press at width %v: %q", width, tt.Clipboard())
 				}
+			}
+		})
+	}
+}
+
+func TestHostDialogsRetainCancelOnResize(t *testing.T) {
+	for _, dialog := range []string{"add", "network"} {
+		t.Run(dialog, func(t *testing.T) {
+			s := settings.New()
+			if dialog == "add" {
+				s.AddHost()
+			} else {
+				s.NetworkEditor = &settings.NetworkEditor{}
+			}
+			tt := uitest.Fast(func(c *ui.Context) {
+				i18n.Bind(c, testCatalog)
+				ui.Dynamic(func() {
+					addHost(c, s.Model)
+					connectionDialogs(c, s.Model)
+				})
+			}, 900, 740, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Advance(time.Second)
+			cancelAt := func() ui.Point {
+				t.Helper()
+				b, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "settings_cancel"))
+				if !ok {
+					t.Fatalf("missing cancel: %q", tt.Texts())
+				}
+				return b.Bounds.Center()
+			}
+			tt.Press(cancelAt(), 0)
+			tt.Resize(890, 740)
+			tt.Frame()
+			tt.Release(cancelAt())
+			tt.Frame()
+			if s.Adding() || s.NetworkEditor != nil {
+				t.Fatal("resize interrupted cancel")
 			}
 		})
 	}

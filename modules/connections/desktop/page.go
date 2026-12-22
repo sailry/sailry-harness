@@ -82,18 +82,20 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 		kit.Result(c, kit.ResultProps{Icon: icons.Inbox, Title: i18n.T(c, "settings_empty"), Card: true})
 		return
 	}
+	inspect, rename := i18n.T(c, "workspace_host"), i18n.T(c, "workspace_rename")
+	copyID, revoke := i18n.T(c, "connections_copy_id"), i18n.T(c, "live_revoke")
 	kit.Card(c, func() {
 		for _, d := range list {
 			canRename := execution && m.ConnectionActions != nil && m.ConnectionActions.RenameHost != nil && !form.Status.Revoking[d.ID]
 			row := ui.Row().Key(d.ID).Style(style.Padding(12, 0), style.Gap(12))
 			row.ContextMenu(func(menu *ui.Menu) {
 				if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil {
-					menu.Item(i18n.T(c, "workspace_host")).OnClick(func() { m.ConnectionActions.Inspect(d) })
+					menu.Item(inspect).OnClick(func() { m.ConnectionActions.Inspect(d) })
 				}
 				if canRename {
-					menu.Item(i18n.T(c, "workspace_rename")).OnClick(func() { form.Rename.Open(d.ID, d.Name); m.Refresh() })
+					menu.Item(rename).OnClick(func() { form.Rename.Open(d.ID, d.Name); m.Refresh() })
 				}
-				menu.Item(i18n.T(c, "connections_copy_id")).OnClick(func() { c.Clipboard().SetText(d.ID) })
+				menu.Item(copyID).OnClick(func() { c.Clipboard().SetText(d.ID) })
 			})
 			row.Children(func() {
 				system, release := deviceFacts(d, i18n.T(c, "app"))
@@ -138,21 +140,21 @@ func devices(c *ui.Context, m *settings.Model, execution bool) {
 						// A pairing being removed cannot be removed again.
 						if form.Status.Revoking[d.ID] {
 							ui.Row().Key("revoking").Style(style.Size(28, 28), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
-								kit.Busy(c).Label(i18n.T(c, "live_revoke"))
+								kit.Busy(c).Label(revoke)
 							})
 							return
 						}
 						kit.MenuButton(c, "device-menu-"+d.ID, func(b ui.Element) {
 							kit.IconLook(c, b, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
 						}, func(menu *kit.Menu) {
-							if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil && menu.Item(i18n.T(c, "workspace_host")).Chosen() {
+							if execution && m.ConnectionActions != nil && m.ConnectionActions.Inspect != nil && menu.Item(inspect).Chosen() {
 								m.ConnectionActions.Inspect(d)
 							}
-							if canRename && menu.Item(i18n.T(c, "workspace_rename")).Chosen() {
+							if canRename && menu.Item(rename).Chosen() {
 								form.Rename.Open(d.ID, d.Name)
 								m.Refresh()
 							}
-							if menu.Item(i18n.T(c, "live_revoke")).Danger().Chosen() {
+							if menu.Item(revoke).Danger().Chosen() {
 								form.Revoking = &d
 								m.Refresh()
 							}
