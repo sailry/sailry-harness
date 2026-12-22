@@ -22,15 +22,7 @@ func SkillsUnavailable() error {
 }
 
 func skillName(name string) bool {
-	if name == "" || utf8.RuneCountInString(name) > 64 || strings.HasPrefix(name, "-") || strings.HasSuffix(name, "-") || strings.Contains(name, "--") {
-		return false
-	}
-	for _, value := range name {
-		if value != '-' && (!unicode.IsLetter(value) && !unicode.IsNumber(value) || unicode.IsUpper(value)) {
-			return false
-		}
-	}
-	return true
+	return protocol.ValidSkillName(name)
 }
 
 func validateYAML(node *yaml.Node, depth int, count *int) bool {
