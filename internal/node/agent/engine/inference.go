@@ -350,6 +350,8 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	streamCtx, endModelStep := r.beginModelStep(x)
 	streamCtx = r.requestContext(streamCtx, x, binding)
 	visibleRetryStart := false
+	var retryRequest string
+	var retryAttempt uint64
 	x.startup.observe(x.inv.Run.Turn, projection, len(state.Records), state.HistoryBytes)
 	err = model.RunWithRecovery(streamCtx, languageModel, call, model.Main, r.clock, func(attempt model.Attempt) error {
 		if attempt.PersistentFallback {
@@ -366,6 +368,7 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 				visibleRetryStart = true
 			}
 			record := r.retryRecord(x, binding, purpose, attempt, visibleRetryStart)
+			retryRequest, retryAttempt = attempt.RequestID, record.Metadata.Execution.Retry.Attempt
 			// Committing this draft's ID clears provisional text on every
 			// controller before the next attempt, without persisting failed
 			// tool calls or repeating an already completed model step.
@@ -431,6 +434,21 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		return streamErr == nil
 	}, model.StreamRecovery{
 		QuotaDeadline: x.persistence.deadline,
+		Progress: func(phase model.RetryPhase) {
+			if retryAttempt == 0 || streamCtx.Err() != nil {
+				return
+			}
+			// Keep progress on the replacement draft. Reconnects see the
+			// same stage, and committing this ID removes all transient parts.
+			data, _ := json.Marshal(map[string]any{
+				"type": "model_retry_progress", "id": retryRequest,
+				"attempt": retryAttempt, "phase": phase,
+			})
+			_ = r.feed.Delta(x.inv.Session.ID, protocol.ConversationDraft{
+				ID: out.record.ID, Turn: x.inv.Run.Turn, Author: "assistant", Speaker: speaker, SpeakerRole: speakerRole,
+				Parts: []protocol.ConversationPart{{Kind: "resource", Data: json.RawMessage(data)}},
+			})
+		},
 		Reset: func() {
 			out = newOutput()
 			speakerFilter = newSpeakerPrefixFilter(speaker)
@@ -518,6 +536,11 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 	}
 	out.record.Data = &message
 	keepReply := len(message.Content) > 0 || !steered && (out.finished || out.limited)
+	if !keepReply && retryAttempt > 0 && len(billing) > 0 {
+		// A failed or steered resend may have progress but no message.
+		// Its hidden observation must retire the draft as well.
+		billing[len(billing)-1].ID = out.record.ID
+	}
 	if len(billing) > 0 && keepReply {
 		last := billing[len(billing)-1]
 		billing = billing[:len(billing)-1]

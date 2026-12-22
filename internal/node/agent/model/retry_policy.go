@@ -101,7 +101,7 @@ func (policy *retryPolicy) fits(ctx context.Context, attempt Attempt, now time.T
 	return delay < remaining && attempt.Finished.Sub(attempt.Started) < remaining-delay
 }
 
-// After a gateway failure, SSE heartbeats alone do not prove the replay is
+// After a gateway failure or truncation, SSE heartbeats do not prove the replay is
 // making progress. Productive streams keep their ordinary transport idle timer.
 func (policy *retryPolicy) firstOutputTimer(start time.Time, cancel context.CancelFunc) (*time.Timer, time.Duration) {
 	if !policy.originDeadline.IsZero() {
@@ -146,10 +146,12 @@ func (policy *retryPolicy) next(ctx context.Context, attempt Attempt, now time.T
 	delay = max(delay, hint)
 	gatewayRetry := attempt.Status != nil && *attempt.Status == http.StatusServiceUnavailable && attempt.Failure.Retryable()
 	policy.retryAt = time.Time{}
-	if !policy.originDeadline.IsZero() || hint > 0 && gatewayRetry {
+	if !policy.originDeadline.IsZero() || hint > 0 && gatewayRetry || attempt.Failure.truncated {
+		// The previous stream has already ended. Time spent cancelling
+		// speculative reads and committing its retry counts toward backoff.
 		policy.retryAt = now.Add(delay)
 	}
-	policy.watchReplay = policy.watchReplay || gatewayRetry
+	policy.watchReplay = policy.watchReplay || gatewayRetry || attempt.Failure.truncated
 	// Never shorten the provider's minimum to fit the remaining budget.
 	remaining := retryWaitBudget - policy.waited
 	return delay, remaining > 0 && delay <= remaining && policy.fits(ctx, attempt, now, delay)

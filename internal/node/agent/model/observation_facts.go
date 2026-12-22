@@ -29,6 +29,7 @@ type attemptCapture struct {
 	dispatch     *uint64
 	sent         *uint64
 	response     *uint64
+	onResponse   func(RetryPhase)
 	status       *uint16
 	dispatches   uint64
 	writes       uint64
@@ -137,13 +138,21 @@ func captureHeaders(ctx context.Context, status int) {
 		code := uint16(status)
 		capture.mu.Lock()
 		capture.response, capture.status = &elapsed, &code
+		var notify func(RetryPhase)
+		if status >= 200 && status < 300 {
+			notify, capture.onResponse = capture.onResponse, nil
+		}
 		capture.mu.Unlock()
+		if notify != nil && ctx.Err() == nil {
+			notify(RetryWaiting)
+		}
 	}
 }
 
 func (capture *attemptCapture) apply(attempt *Attempt) {
 	capture.mu.Lock()
 	defer capture.mu.Unlock()
+	capture.onResponse = nil
 	attempt.ResponseUs = capture.response
 	attempt.RequestBytes = capture.requestBytes
 	attempt.DispatchUs = capture.dispatch

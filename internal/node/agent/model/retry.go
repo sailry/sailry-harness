@@ -114,12 +114,25 @@ func Run(ctx context.Context, languageModel fantasy.LanguageModel, call fantasy.
 	return RunWithRecovery(ctx, languageModel, call, purpose, timer, observe, yield, StreamRecovery{Reset: reset})
 }
 
+// RetryPhase reports actual progress of a resend. Text and reasoning already
+// have their own stream events.
+type RetryPhase string
+
+const (
+	RetrySending   RetryPhase = "sending"
+	RetryWaiting   RetryPhase = "waiting"
+	RetryReceiving RetryPhase = "receiving"
+)
+
 // StreamRecovery describes provisional state owned by the stream consumer.
 type StreamRecovery struct {
 	// QuotaDeadline permits a long task to pause until a declared account
 	// reset. Ordinary requests retain the transport retry wait budget.
 	QuotaDeadline time.Time
 	Reset         func()
+	// Progress runs only after a resend has cleared backoff, credential
+	// renewal and admission. It never starts or schedules a request.
+	Progress func(RetryPhase)
 	// Empty certifies that a completed main response has no usable content
 	// and can be discarded. It is called only when Reset is available.
 	Empty func() bool
@@ -192,6 +205,10 @@ func RunWithRecovery(ctx context.Context, languageModel fantasy.LanguageModel, c
 				nextModel, releaseHTTP1 = alternative, release
 			}
 		}
+		if index > 0 && recovery.Progress != nil {
+			recovery.Progress(RetrySending)
+			capture.onResponse = recovery.Progress
+		}
 		idleTimer, idle := streamIdleTimer(owner, cancel)
 		stream, err := nextModel.Stream(owner, call)
 		var pending []fantasy.StreamPart
@@ -227,6 +244,9 @@ func RunWithRecovery(ctx context.Context, languageModel fantasy.LanguageModel, c
 				if firstOutput {
 					first := timer.Now()
 					attempt.FirstToken = &first
+					if index > 0 && recovery.Progress != nil && part.Type != fantasy.StreamPartTypeTextDelta && part.Type != fantasy.StreamPartTypeReasoningDelta {
+						recovery.Progress(RetryReceiving)
+					}
 				}
 				if part.Type == fantasy.StreamPartTypeError {
 					err = part.Error

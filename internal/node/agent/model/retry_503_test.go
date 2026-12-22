@@ -31,26 +31,10 @@ func TestHTTP503HeartbeatReplay(t *testing.T) {
 						return &http.Response{StatusCode: 503, Header: http.Header{"Content-Type": {"application/json"}, "Retry-After": {"45"}}, Body: io.NopCloser(strings.NewReader(`{"error":{"message":"Upstream rate limit exceeded, please retry later"}}`))}, nil
 					}
 					if hits == 3 || mode == "exhaust" {
-						r, w := io.Pipe()
-						ctx := req.Context()
-						context.AfterFunc(ctx, func() { r.CloseWithError(ctx.Err()) })
 						if mode == "stop" {
 							time.AfterFunc(time.Minute, cancel)
 						}
-						go func() {
-							defer w.Close()
-							for {
-								select {
-								case <-ctx.Done():
-									return
-								case <-time.After(15 * time.Second):
-									if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
-										return
-									}
-								}
-							}
-						}()
-						return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: r}, nil
+						return heartbeatResponse(req.Context()), nil
 					}
 					return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: io.NopCloser(bytes.NewReader(success))}, nil
 				})
@@ -85,4 +69,23 @@ func TestHTTP503HeartbeatReplay(t *testing.T) {
 			})
 		})
 	}
+}
+
+func heartbeatResponse(ctx context.Context) *http.Response {
+	r, w := io.Pipe()
+	context.AfterFunc(ctx, func() { r.CloseWithError(ctx.Err()) })
+	go func() {
+		defer w.Close()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(15 * time.Second):
+				if _, err := io.WriteString(w, ": ping\n\n"); err != nil {
+					return
+				}
+			}
+		}
+	}()
+	return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}}, Body: r}
 }

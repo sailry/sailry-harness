@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"io"
 	"testing"
 	"time"
 
@@ -14,6 +15,97 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+func TestRetryProgressFollowsReplacementDraft(t *testing.T) {
+	t.Parallel()
+	for _, visible := range []bool{false, true} {
+		name := "short interruption"
+		if visible {
+			name = "slow interruption"
+		}
+		t.Run(name, func(t *testing.T) {
+			ready, resume := make(chan struct{}), make(chan struct{})
+			m := &scriptedModel{}
+			f := newFixture(t, m)
+			clock := f.r.clock.(*manualClock)
+			m.scripts = []script{
+				func(_ context.Context, _ fantasy.Call, yield func(fantasy.StreamPart) bool) {
+					yield(text("interrupted"))
+					if visible {
+						clock.mu.Lock()
+						clock.now = clock.now.Add(37 * time.Second)
+						clock.mu.Unlock()
+					}
+					yield(fantasy.StreamPart{Type: fantasy.StreamPartTypeError, Error: io.ErrUnexpectedEOF})
+				},
+				func(ctx context.Context, _ fantasy.Call, yield func(fantasy.StreamPart) bool) {
+					close(ready)
+					select {
+					case <-ctx.Done():
+						return
+					case <-resume:
+					}
+					yield(text("recovered"))
+					yield(finish())
+				},
+			}
+			f.start()
+			turn := f.submit("Retry the interrupted request")
+			f.advanceRetries(1)
+			select {
+			case <-f.ctx.Done():
+				t.Fatal("retry did not start")
+			case <-ready:
+			}
+			drafts := func() []protocol.ConversationDraft {
+				sub := f.r.feed.Reserve(f.session.ID, f.ctx.Done())
+				defer sub.Close()
+				return sub.Drafts
+			}
+			var current string
+			if got := drafts(); visible {
+				if len(got) != 1 || got[0].Turn != turn || len(got[0].Parts) != 1 || got[0].Parts[0].Kind != "resource" {
+					t.Fatalf("retry snapshot: %+v", got)
+				}
+				current = got[0].ID
+				raw, err := json.Marshal(got[0].Parts[0].Data)
+				var progress struct {
+					Type, ID, Phase string
+					Attempt         uint64
+				}
+				if err != nil || json.Unmarshal(raw, &progress) != nil || progress.Type != "model_retry_progress" || progress.Phase != "sending" || progress.Attempt != 1 {
+					t.Fatalf("retry resource: %s", raw)
+				}
+				var request string
+				for _, record := range f.state().Records {
+					if e := record.Metadata.Execution; e != nil && e.Retry != nil {
+						request = e.Observation.ID
+					}
+				}
+				if request == "" || request != progress.ID {
+					t.Fatalf("progress does not match the retry record")
+				}
+			} else if len(got) != 0 {
+				t.Fatalf("hidden retry produced a draft: %+v", got)
+			}
+			close(resume)
+			f.waitRun(turn, protocol.ConversationStatusCompleted)
+			state := f.state()
+			mustHaveText(t, state.Records, "recovered")
+			if len(drafts()) != 0 {
+				t.Fatal("progress survived recovery")
+			}
+			if visible {
+				for _, record := range state.Records {
+					if record.ID == current && record.Message() != nil && len(record.Message().Content) == 1 {
+						return
+					}
+				}
+				t.Fatal("the final message did not replace the progress draft")
+			}
+		})
+	}
+}
 
 func TestSlowFirstRetryIsImmediatelyVisible(t *testing.T) {
 	t.Parallel()
