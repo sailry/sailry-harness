@@ -51,7 +51,7 @@ func TestPublishedHistoryRetainsLongGuidanceDuringSiblingStream(t *testing.T) {
 	a.revision++
 	checkRowRefresh(t, tt, true, publish)
 
-	// Mutable feeds and active replies keep their original snapshot bounds.
+	// Mutable feeds keep their original snapshot bounds.
 	m := s.lists["chat"].mount
 	a.revision = 0
 	if p := m.publishedSnapshot(0, 1, nil); p == nil || p.history || len(p.guidance) != 0 {
@@ -64,5 +64,47 @@ func TestPublishedHistoryRetainsLongGuidanceDuringSiblingStream(t *testing.T) {
 	}
 	if new(guidanceSnapshot).capture(m, &old) {
 		t.Fatal("unbounded snapshot outside published history")
+	}
+}
+
+func TestPublishedActiveTurnRetainsLongGuidance(t *testing.T) {
+	s, session, a := New(), &Session{}, &movingFeed{}
+	a.generation, a.revision = 1, 1
+	turns := []Turn{{ID: "live", Reply: Reply{Status: Running, Phase: Generating}}}
+	row := &turns[0]
+	for i := range maxProjectedItems + 1 {
+		input := Input{ID: fmt.Sprintf("guide-%d", i), User: fmt.Sprintf("Instruction %d", i)}
+		row.Segments = append(row.Segments, Segment{From: i, Inputs: []Input{input}})
+		row.Reply.Blocks = append(row.Reply.Blocks, Block{Text: "Acknowledged"})
+	}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "chat", turns, session, a)
+	}, 960, 1300, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	publish := func() {
+		a.generation++
+		s.UpdateSession("chat", turns, session, a)
+	}
+	tail := &row.Reply.Blocks[len(row.Reply.Blocks)-1]
+	for i := range 4 {
+		tail.Text = fmt.Sprintf("Streaming %d", i)
+		checkRowRefresh(t, tt, false, publish)
+		if !tt.HasText(tail.Text) {
+			t.Fatal("latest answer did not advance")
+		}
+	}
+	last := &row.Segments[len(row.Segments)-1].Inputs[0]
+	last.User = "Corrected instruction"
+	checkRowRefresh(t, tt, true, publish)
+	if !tt.HasText(last.User) {
+		t.Fatal("missed correction to the last input")
+	}
+	checkRowRefresh(t, tt, false, publish)
+	a.revision = 0
+	if p := s.lists["chat"].mount.publishedSnapshot(0, 2, nil); p == nil || p.bound || len(p.guidance) != 0 {
+		t.Fatal("retained unversioned long guidance")
 	}
 }

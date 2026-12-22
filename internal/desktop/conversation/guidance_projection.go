@@ -30,8 +30,8 @@ func (p *guidanceSnapshot) capture(m *sessionMount, t *Turn) bool {
 	return true
 }
 
-// Published history can retain all segments after its other dependencies
-// have been captured. Live and mutable inputs use the bounded path above.
+// Published rows can retain all segments after their other dependencies
+// have been captured. Provisional inputs use the bounded path above.
 func (p *guidanceSnapshot) captureSegments(m *sessionMount, t *Turn) {
 	if len(t.Segments) == 0 {
 		return

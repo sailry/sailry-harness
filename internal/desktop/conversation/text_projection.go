@@ -435,7 +435,10 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if prev != nil && (prev.outgoing || prev.noticeOnly) {
 		prev = nil
 	}
-	if t.Reply.Status.Active() {
+	// A published row can keep its input snapshot across streamed deltas
+	// even when guidance exceeds the provisional feed's snapshot limit.
+	published := key.generation != 0 && key.catalog != 0 && key.resources != 0
+	if t.Reply.Status.Active() && (len(t.Segments) <= maxProjectedItems || published) {
 		frame := key
 		// Explicit in-place notifications wake the block source directly.
 		frame.elapsed, frame.generation, frame.catalog, frame.invalidation = 0, 0, 0, 0
@@ -447,7 +450,8 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 			return prev
 		}
 		next := &publishedRow{bound: true, key: frame, status: t.Reply.Status, revision: revision}
-		if next.input.capture(t.Images, t.Files) && next.guidance.capture(m, t) {
+		if next.input.capture(t.Images, t.Files) {
+			next.guidance.captureSegments(m, t)
 			next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
 			return next
 		}
