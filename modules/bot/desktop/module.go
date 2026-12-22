@@ -287,7 +287,7 @@ type controller struct {
 	router           *botLinkRouter
 	paneHost         *botPaneHost
 	windowApp        *shell.App
-	pendingInspector string
+	pendingInspector *ui.Signal[string]
 	unsubscribe      func()
 	closed           bool
 
@@ -332,6 +332,7 @@ func newController(parent context.Context, services viewapi.Services, visible fu
 	ctx, cancel := context.WithCancel(parent)
 	ctrl := &controller{
 		revision:           ui.NewSignal(uint64(0)),
+		pendingInspector:   ui.NewSignal(""),
 		ctx:                ctx,
 		cancel:             cancel,
 		services:           services,
@@ -629,13 +630,16 @@ func (p *controller) selectedContact() (ContactView, bool) {
 }
 
 func (p *controller) selectSidebarContact(ct ContactView) {
-	p.selectContact(ct.Node, ct.Key)
+	// Reselecting can resume history or reopen the inspector without
+	// publishing the same contact or waking the entire workspace.
+	if p.selectedKey != ct.Key || p.activeNode() != ct.Node || p.visible == nil || !p.visible() {
+		p.selectContact(ct.Node, ct.Key)
+	}
 	if conv, ok := p.conversations[convKey{node: ct.Node, key: ct.Key}]; ok && conv.ResumeConversation != nil {
 		conv.ResumeConversation()
 	}
 	if p.cfg.openInspectorOnSelect {
-		p.pendingInspector = p.panelScope()
-		p.publish()
+		p.pendingInspector.Set(p.panelScope())
 	}
 }
 
@@ -960,11 +964,11 @@ func (p *controller) render(c *ui.Context) {
 				conv.Render(c)
 			}
 		})
-		ui.Watch(func() string { p.observe(); return p.pendingInspector }, func(key, _ string) {
+		ui.Watch(p.pendingInspector.Get, func(key, _ string) {
 			if key != "" {
-				p.pendingInspector = ""
-				if p.windowApp != nil && key == p.panelScope() && p.windowApp.RevealOverview(key) {
-					p.windowApp.Notify()
+				p.pendingInspector.Set("")
+				if p.windowApp != nil && key == p.panelScope() {
+					p.windowApp.RevealOverview(key)
 				}
 			}
 		})

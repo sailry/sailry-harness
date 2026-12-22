@@ -1110,6 +1110,65 @@ func TestBotWorkspacePaneRegistrationAndMultiSessionSplit(t *testing.T) {
 	}
 }
 
+func TestSidebarReselectKeepsConversationMounted(t *testing.T) {
+	visible := true
+	var wakes, opens, mounts, renders, resumes int
+	services := viewapi.Services{
+		Node:     protocol.NodeID{1},
+		Wake:     func() { wakes++ },
+		OpenPage: func(string) { opens++ },
+		MountConversation: func(viewapi.ConversationSpec) viewapi.Conversation {
+			mounts++
+			return viewapi.Conversation{
+				Render:             func(*ui.Context) { renders++; ui.Text("Conversation") },
+				ResumeConversation: func() { resumes++ },
+				Close:              func() {},
+			}
+		},
+	}
+	cfg := defaultConfig()
+	WithSidebarEmbed(5)(&cfg)
+	WithOpenInspectorOnSelect(true)(&cfg)
+	ctrl := newController(t.Context(), services, func() bool { return visible }, cfg, nil)
+	defer ctrl.close()
+	id := protocol.NewRoleID().String()
+	ct := ContactView{Key: "role:" + id, ID: id, Kind: "bot", Name: "Alpha", Node: services.Node}
+	ctrl.contacts = []ContactView{ct}
+	ctrl.contactByKey[ct.Key] = ct
+	ctrl.selectedKey = ct.Key
+	cat := i18n.New(Locales)
+	var open func()
+	draws := 0
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		i18n.Bind(c, cat)
+		ui.Dynamic(func() {
+			open = ctrl.sidebarSections(c)[0].Rows[0].Open
+			draws++
+		})
+		ctrl.render(c)
+	}, 1100, 800)
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	before := draws
+	for range 4 {
+		open()
+		tt.Frame()
+		if ctrl.pendingInspector.Peek() != "" {
+			t.Fatal("inspector request was not consumed")
+		}
+	}
+	if wakes != 0 || opens != 0 || draws != before || renders != 1 || mounts != 1 || resumes != 4 {
+		t.Fatalf("wakes=%d opens=%d sidebar redraws=%d renders=%d mounts=%d resumes=%d", wakes, opens, draws-before, renders, mounts, resumes)
+	}
+	visible = false
+	open()
+	if opens != 1 {
+		t.Fatal("selecting the same contact from another page did not navigate")
+	}
+}
+
 func TestSidebarInspectorOptIn(t *testing.T) {
 	ct := ContactView{Key: "role:alpha", Kind: "bot", Name: "Alpha", Node: protocol.NodeID{2}}
 	for _, enabled := range []bool{false, true} {
@@ -1120,8 +1179,8 @@ func TestSidebarInspectorOptIn(t *testing.T) {
 		ctrl := newController(t.Context(), viewapi.Services{}, func() bool { return true }, cfg, nil)
 		ctrl.contactByKey = map[string]ContactView{ct.Key: ct}
 		ctrl.selectSidebarContact(ct)
-		if (ctrl.pendingInspector != "") != enabled || enabled && ctrl.pendingInspector != ctrl.panelScope() {
-			t.Fatalf("unexpected overview for opt-in %t: %q", enabled, ctrl.pendingInspector)
+		if key := ctrl.pendingInspector.Peek(); (key != "") != enabled || enabled && key != ctrl.panelScope() {
+			t.Fatalf("unexpected overview for opt-in %t: %q", enabled, key)
 		}
 		ctrl.close()
 	}
