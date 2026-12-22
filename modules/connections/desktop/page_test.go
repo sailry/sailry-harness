@@ -640,3 +640,50 @@ func TestConnectionsRenameHost(t *testing.T) {
 		t.Fatalf("saved %q for %q", alias, id)
 	}
 }
+
+func TestInvitationRetainsCopyOnResize(t *testing.T) {
+	for _, phone := range []bool{false, true} {
+		name := "executor"
+		if phone {
+			name = "phone"
+		}
+		t.Run(name, func(t *testing.T) {
+			s := settings.New()
+			s.Live = true
+			if phone {
+				s.ConnectPhone()
+			} else {
+				s.JoinExecutor()
+			}
+			s.Share = settings.ShareState{Kind: "ready", Code: "001234", PhoneQR: "sailry://pair?role=remote&code=001234"}
+			tt := uitest.Fast(func(c *ui.Context) {
+				i18n.Bind(c, testCatalog)
+				ui.Dynamic(func() {
+					joinExecutor(c, s.Model)
+					connectPhone(c, s.Model)
+				})
+			}, 480, 690, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Advance(time.Second)
+			copyAt := func() ui.Point {
+				t.Helper()
+				b, ok := tt.AccessByRole(ui.RoleButton, testCatalog.In("en", "menu_copy"))
+				if !ok {
+					t.Fatalf("missing copy action: %q", tt.Texts())
+				}
+				return b.Bounds.Center()
+			}
+			for _, width := range []float32{470, 310} {
+				tt.SetClipboard("")
+				tt.Press(copyAt(), 0)
+				tt.Resize(width, 690)
+				tt.Frame()
+				tt.Release(copyAt())
+				if tt.Clipboard() != s.Share.Code {
+					t.Fatalf("lost pairing code press at width %v: %q", width, tt.Clipboard())
+				}
+			}
+		})
+	}
+}

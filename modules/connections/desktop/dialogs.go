@@ -353,16 +353,20 @@ func connectPhone(c *ui.Context, m *settings.Model) {
 	if !pr.PhoneOpen {
 		return
 	}
-	width := c.Size().Get().Width
-	title := i18n.T(c, "connections_connect_phone")
-	kit.Dialog(c, draft(&pr.PhoneOpen, m.Refresh), func(panel ui.Element) {
-		panel.Key("phone")
-		kit.DialogHeader(c, title)
-		kit.DialogBody(c).Key("body").Style(style.Gap(16)).Children(func() {
-			connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, false, true)
-			invitation(c, m, true)
+	invitationDialog(c, m, &pr.PhoneOpen, "phone", i18n.T(c, "connections_connect_phone"), true)
+}
+
+func invitationDialog(c *ui.Context, m *settings.Model, open *bool, key, title string, phone bool) {
+	pr := m.ConnectionForm()
+	kit.Dialog(c, draft(open, m.Refresh), func(panel ui.Element) {
+		panel.Key(key).Style(style.Width(func() float32 { return min(pairingWidth, c.Size().Get().Width-48) })).Label(title)
+		ui.Dynamic(func() {
+			kit.DialogHeader(c, title)
+			kit.DialogBody(c).Key("body").Style(style.Gap(16)).Children(func() {
+				connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, false, true)
+				invitation(c, m, phone)
+			})
 		})
-		panel.Style(style.Width(min(pairingWidth, width-48))).Label(title)
 	})
 }
 
@@ -378,8 +382,11 @@ func invitation(c *ui.Context, m *settings.Model, phone bool) {
 	panel(func() {
 		ready := m.Live && m.Share.Kind == "ready" && len(m.Share.Code) == 6
 		if phone && ready && m.Share.PhoneQR != "" {
-			width := c.Size().Get().Width
-			kit.QRCode(c, "phone-qr", m.Share.PhoneQR, min(184, max(96, width-150)))
+			ui.DynamicOn(func() float32 {
+				return min(184, max(96, c.Size().Get().Width-150))
+			}, func(size float32) {
+				kit.QRCode(c, "phone-qr", m.Share.PhoneQR, size)
+			})
 			ui.Text(i18n.T(c, "pairing_phone_scan_hint")).Key("scan-hint").Style(style.FontSize(kit.RowFont), style.TextColor(p.BodyInk()), style.TextAlign(style.Center))
 		}
 		if !phone || ready {
@@ -419,17 +426,7 @@ func joinExecutor(c *ui.Context, m *settings.Model) {
 	if !pr.JoinOpen {
 		return
 	}
-	width := c.Size().Get().Width
-	title := i18n.T(c, "connections_join_executor")
-	kit.Dialog(c, draft(&pr.JoinOpen, m.Refresh), func(panel ui.Element) {
-		panel.Key("join-executor")
-		kit.DialogHeader(c, title)
-		kit.DialogBody(c).Key("body").Style(style.Gap(16)).Children(func() {
-			connectionRelayFields(c, &pr.Relay, &pr.Address, m.Relays, m.ConnectionRelays, false, true)
-			invitation(c, m, false)
-		})
-		panel.Style(style.Width(min(pairingWidth, width-48))).Label(title)
-	})
+	invitationDialog(c, m, &pr.JoinOpen, "join-executor", i18n.T(c, "connections_join_executor"), false)
 }
 
 const pairingWidth = 440
