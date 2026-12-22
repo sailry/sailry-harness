@@ -77,6 +77,7 @@ type State struct {
 	stopTurn          string
 	stopRequested     bool
 	stopConfirmed     bool
+	stopPreview       bool
 	// Thinking: the running reply has shown nothing of its answer yet; the
 	// border beam shows meanwhile.
 	Thinking bool
@@ -1072,18 +1073,19 @@ func (s *State) sendButton(c *ui.Context, ctx *Context, submit func() bool, stop
 			s.observe(DraftPart)
 			s.observe(AttachmentsPart)
 		}
-		if s.Stops() {
+		if s.showsStop() {
+			s.observe(stopPart)
+			blocked := ctx.Readonly || s.stopPreview
 			label := i18n.T(c, "chat_stop")
 			if s.Running {
-				s.observe(stopPart)
 				busy := s.Stopping(s.stopTurn)
 				if busy {
 					label = i18n.T(c, "chat_stopping")
 				}
-				return presentation{label: label, tip: label, stop: true, turn: s.stopTurn, blocked: ctx.Readonly || busy, stopping: busy}
+				return presentation{label: label, tip: label, stop: true, turn: s.stopTurn, blocked: blocked || busy, stopping: busy}
 			}
 			label = i18n.T(c, "subagent_stop")
-			return presentation{label: label, tip: label, stop: true, blocked: ctx.Readonly}
+			return presentation{label: label, tip: label, stop: true, blocked: blocked}
 		}
 		label := i18n.T(c, "send")
 		next := presentation{label: label, tip: label, blocked: !s.deliverable(ctx)}
@@ -1257,10 +1259,13 @@ func (s *State) Escape(actions Actions) bool {
 	return false
 }
 
-// Stops reports whether the conversation's stop control shows: the reply
-// runs, or it ended with subagents still running and no draft to send. The
-// button, Escape and the stop shortcut act alike.
+// Stops reports whether Stop targets a live reply or, with an empty
+// draft, its remaining subagents. A preview cannot authorize either.
 func (s *State) Stops() bool {
+	return !s.stopPreview && s.showsStop()
+}
+
+func (s *State) showsStop() bool {
 	return s.Running || s.Stoppable && !s.hasInput()
 }
 

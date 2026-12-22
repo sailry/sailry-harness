@@ -1258,6 +1258,9 @@ func (x *conversationActions) sessionBusy(id protocol.SessionID) bool {
 }
 
 func (x *conversationActions) Stop() {
+	if x.r.conversationPresentations[x.cv].preview {
+		return
+	}
 	if x.readonly() {
 		x.unavailable()
 		return

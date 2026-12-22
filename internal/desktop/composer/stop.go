@@ -3,10 +3,20 @@ package composer
 // SyncStopTarget keeps a press on the same turn across stream updates. A
 // handoff to a new run invalidates the press even if both runs show Stop.
 func (s *State) SyncStopTarget(turn string, stopping bool) {
-	if s.stopTurn == turn && s.stopConfirmed == stopping {
+	s.syncStopTarget(turn, stopping, false)
+}
+
+// SyncStopPreview keeps Stop visible but disabled until the first live
+// snapshot confirms the running reply, even if its turn ID is unchanged.
+func (s *State) SyncStopPreview() {
+	s.syncStopTarget("", false, true)
+}
+
+func (s *State) syncStopTarget(turn string, stopping, preview bool) {
+	if s.stopTurn == turn && s.stopConfirmed == stopping && s.stopPreview == preview {
 		return
 	}
-	s.stopTurn, s.stopConfirmed, s.stopRequested = turn, stopping, false
+	s.stopTurn, s.stopConfirmed, s.stopPreview, s.stopRequested = turn, stopping, preview, false
 	s.Refresh(stopPart)
 }
 

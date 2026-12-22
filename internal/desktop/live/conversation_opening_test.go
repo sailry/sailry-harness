@@ -8,9 +8,12 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -176,6 +179,126 @@ func TestOpeningTranscriptBeforeLiveSubscription(t *testing.T) {
 				}
 				if cv.Session.Loading || len(cv.Turns) != 1 || cv.Turns[0].User != "Live message" || comp.Draft != "keep draft" || source.reads != 1 {
 					t.Fatal("live handoff lost or duplicated history", cv.Session)
+				}
+			})
+		})
+	}
+}
+
+func TestOpeningPreviewStopWaitsForLiveTurn(t *testing.T) {
+	for _, scenario := range []string{"same-turn-escape", "new-turn-click"} {
+		t.Run(scenario, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				id := protocol.SessionID{1}
+				node := protocol.DefaultSnapshot()
+				node.Node = protocol.NodeID{3}
+				s := protocol.DefaultSession()
+				s.ID, s.Revision = id, 1
+				node.Sessions = []protocol.Session{s}
+				active := func(n byte, text string) protocol.ConversationPage {
+					page := cacheTestPage(id, n, text)
+					page.Runs[0].Status, page.Runs[0].FinishedMs = protocol.ConversationStatusRunning, nil
+					page.Entries = page.Entries[:1]
+					return page
+				}
+				source := &slowOpeningTransport{resume: make(chan struct{})}
+				source.snapshot = node
+				target := byte(1)
+				if scenario == "new-turn-click" {
+					target = 2
+				}
+				latest := protocol.DefaultConversationSnapshot()
+				latest.Node, latest.Sequence, latest.Page = node.Node, 1, active(target, "Live message")
+				source.conversations = map[protocol.SessionID]protocol.ConversationSnapshot{id: latest}
+				sent := make(chan protocol.TurnID, 4)
+				source.handle = func(req protocol.Request) (link.Response, bool) {
+					switch req.Command.Kind {
+					case "read_conversation":
+						h := protocol.DefaultConversationHistory()
+						h.Page = active(1, "Opening message")
+						return link.Response{Output: protocol.Output{Kind: "conversation", Data: h}}, true
+					case "stop_turn":
+						sent <- req.Command.Data.(protocol.CommandStopTurnPayload).Turn
+						return link.Response{Output: protocol.Output{Kind: "accepted"}}, true
+					}
+					return link.Response{}, false
+				}
+				controller := client.New(source)
+				if err := controller.Start(t.Context()); err != nil {
+					t.Fatal(err)
+				}
+				defer controller.Close()
+				r, err := NewWithPreferences(t.Context(), controller, preferences.Open(t.TempDir()+"/prefs.json"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer r.Close()
+				cv := r.App.Data.Find(id.String())
+				comp := r.App.Composer(cv.ID)
+				comp.Draft = "keep typing"
+				ctx := &composer.Context{}
+				var act *conversationActions
+				tt := uitest.Fast(func(c *ui.Context) {
+					theme.Apply(c, "", theme.Light)
+					act = &conversationActions{r: r, c: c, cv: cv, comp: comp}
+					r.App.BindSession(cv.ID, func() {
+						r.beginConversationFrame()
+						wasRunning := comp.Running
+						next, actions := r.conversation(c, cv, comp)
+						*ctx = *next
+						act.RebindConversation(actions)
+						r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, act)
+						if wasRunning != comp.Running {
+							comp.Refresh(composer.RunPart)
+						}
+						r.finishFrame()
+						r.finishConversationFrame()
+					})
+					conversation.Docked(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, act, func() { composer.View(c, comp, ctx, act) })
+				}, 1040, 760, "en")
+				defer tt.Close()
+				defer uitest.CheckSignals(t, tt)
+				button := func() ui.AccessInfo {
+					t.Helper()
+					synctest.Wait()
+					r.App.NotifySession(cv.ID)
+					tt.Frame()
+					tt.Frame()
+					b, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "chat_stop"))
+					if !ok {
+						t.Fatalf("missing stop button: %v", tt.Texts())
+					}
+					return b
+				}
+				tt.Frame()
+				synctest.Wait()
+				time.Sleep(150 * time.Millisecond)
+				b := button()
+				if !r.conversationPresentations[cv].preview || !cv.Running() || ctx.Readonly || !tt.HasText("Opening message") {
+					t.Fatal("expected an active preview with an editable draft")
+				}
+				tt.ClickAt(b.Bounds.Center())
+				tt.Frame()
+				escaped := comp.Escape(act)
+				act.Stop()
+				synctest.Wait()
+				if !b.Disabled || escaped || comp.Escapes() || comp.Stops() || len(sent) != 0 {
+					t.Fatalf("preview allowed Stop: disabled=%v escape=%v requests=%d", b.Disabled, escaped, len(sent))
+				}
+				close(source.resume)
+				b = button()
+				if r.conversationPresentations[cv].preview || b.Disabled || !comp.Stops() || !tt.HasText("Live message") || comp.Draft != "keep typing" {
+					t.Fatal("handoff lost draft or failed to enable Stop")
+				}
+				if scenario == "same-turn-escape" {
+					comp.Escape(act)
+				} else {
+					tt.ClickAt(b.Bounds.Center())
+				}
+				tt.Frame()
+				synctest.Wait()
+				if len(sent) != 1 || <-sent != latest.Page.Runs[0].Turn {
+					t.Fatal("Stop did not target the live turn exactly once")
 				}
 			})
 		})

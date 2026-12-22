@@ -94,3 +94,26 @@ func TestSendTracksSubagentActivity(t *testing.T) {
 		}
 	}
 }
+
+func TestPreviewStopCannotTargetChildren(t *testing.T) {
+	uitest.Parallel(t)
+	state := composer.New("")
+	state.Stoppable = true
+	ctx := &composer.Context{}
+	actions := &stopper{}
+	tt := trayOf(state, actions, "en", func() *composer.Context { return ctx })
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	settle(tt)
+	state.SyncStopPreview()
+	tt.Frame()
+	label := i18n.In("en", "subagent_stop")
+	if b, ok := tt.AccessByRole(ui.RoleButton, label); !ok || !b.Disabled || state.Stops() || state.Escape(actions) || actions.stopped != 0 {
+		t.Fatal("preview authorized stopping subagents")
+	}
+	state.SyncStopTarget("", false)
+	tt.Frame()
+	if b, ok := tt.AccessByRole(ui.RoleButton, label); !ok || b.Disabled || !state.Escape(actions) || actions.stopped != 1 {
+		t.Fatal("live subagent stop stayed disabled")
+	}
+}
