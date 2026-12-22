@@ -95,11 +95,20 @@ func (m *sessionMount) dockedProjection(t *Turn) dockedProjection {
 // that callback local to the avatar, apart from the selectable reply.
 func (m *sessionMount) dockedAvatar(c *ui.Context, size float32) {
 	motion := kit.BotMotionOf(c)
+	key := ui.NewMemo(func() string {
+		m.revision.Get()
+		if s := m.session; s != nil {
+			return s.DefaultSpeakerAvatarKey
+		}
+		return ""
+	})
 	ui.Dynamic(func() {
-		if host, ok := m.actions.(dockedDetails); ok {
-			host.ObserveDockedDetails()
-		} else {
-			m.revision.Get()
+		if key.Get() == "" {
+			if host, ok := m.actions.(dockedDetails); ok {
+				host.ObserveDockedDetails()
+			} else {
+				m.revision.Get()
+			}
 		}
 		if s := m.session; s != nil && s.DefaultSpeakerAvatar != nil {
 			kit.WithBotMotion(c, motion, func() { s.DefaultSpeakerAvatar(c, size) })

@@ -697,8 +697,9 @@ type Session struct {
 	// (such as Sailry in a group chat, or the selected team/role in a Bot chat)
 	// so replies without an explicit captured speaker still show an avatar and
 	// name. Ordinary sessions leave it empty.
-	DefaultSpeaker       string                            `json:"-"`
-	DefaultSpeakerAvatar func(c *ui.Context, size float32) `json:"-"`
+	DefaultSpeaker          string                            `json:"-"`
+	DefaultSpeakerAvatar    func(c *ui.Context, size float32) `json:"-"`
+	DefaultSpeakerAvatarKey string                            `json:"-"`
 	// Speakers decides when a reply is headed by its speaker's avatar and
 	// name. The zero value keeps a plain conversation plain even when it runs
 	// as a role; a session with a DefaultSpeaker and no mode uses

@@ -73,6 +73,9 @@ type ConversationIdentity struct {
 	Name        string
 	Description string
 	Avatar      func(*ui.Context, float32)
+	// AvatarKey identifies the default speaker's drawing inputs. Leave it
+	// empty when the avatar must be redrawn on ordinary host updates.
+	AvatarKey string
 }
 
 // SetModelControl lets a mount place the native model controls in a custom

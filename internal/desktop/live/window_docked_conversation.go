@@ -876,7 +876,7 @@ func (mounted *windowDockedConversation) dockedDisplay(c *ui.Context, body ui.El
 	if mounted.spec.DefaultSpeaker != nil {
 		if def := mounted.spec.DefaultSpeaker(); def.Name != "" {
 			s := &ensureLocal().Session
-			s.DefaultSpeaker, s.DefaultSpeakerAvatar = def.Name, def.Avatar
+			s.DefaultSpeaker, s.DefaultSpeakerAvatar, s.DefaultSpeakerAvatarKey = def.Name, def.Avatar, def.AvatarKey
 		}
 	}
 	if mounted.spec.HideTurnMenus {

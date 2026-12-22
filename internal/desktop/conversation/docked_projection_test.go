@@ -112,6 +112,20 @@ func TestDockedResourceOwnership(t *testing.T) {
 			if !tt.HasText("New") || tt.HasText("Old") {
 				t.Fatal(tt.Texts())
 			}
+			draws := 0
+			session.DefaultSpeakerAvatarKey = "team"
+			session.DefaultSpeakerAvatar = func(*ui.Context, float32) { draws++; ui.Text("Team avatar") }
+			update(false)
+			update(false)
+			if draws != 1 || !tt.HasText("Team avatar") {
+				t.Fatalf("unchanged avatar drew %d times", draws)
+			}
+			session.DefaultSpeakerAvatarKey = "changed"
+			session.DefaultSpeakerAvatar = avatar("New avatar")
+			update(false)
+			if !tt.HasText("New avatar") || tt.HasText("Team avatar") {
+				t.Fatal("member change did not refresh the avatar")
+			}
 			a.scope = "right"
 			update(true)
 			a.revision++

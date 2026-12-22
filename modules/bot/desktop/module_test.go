@@ -465,6 +465,23 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	}
 }
 
+func TestContactSpeakerAvatarIdentity(t *testing.T) {
+	contact := ContactView{Key: "team:1", ID: "1", Kind: "group", MemberAvatars: []string{"A", "B", "C"}}
+	p := &controller{contactByKey: map[string]ContactView{}}
+	initial := p.contactSpeaker(nil, contact).AvatarKey
+	updated := contact
+	updated.SessionTitle = "Renamed"
+	updated.MemberAvatars = []string{"A", "B", "C", "D"}
+	p.contactByKey[updated.Key] = updated
+	if initial == "" || p.contactSpeaker(nil, contact).AvatarKey != initial {
+		t.Fatal("unchanged visible members invalidated the group avatar")
+	}
+	updated.MemberAvatars[1] = "E"
+	if p.contactSpeaker(nil, contact).AvatarKey == initial {
+		t.Fatal("the changed member kept the old avatar key")
+	}
+}
+
 func TestBotLinkSchemeNonInteractiveAvatarAndLayeredRegistration(t *testing.T) {
 	var assembly shell.Assembly
 	Register()(&assembly)

@@ -312,14 +312,7 @@ func (p *controller) mountPaneConversation(paneID string, ct ContactView, pinned
 			}
 		},
 		DefaultSpeaker: func() viewapi.ConversationIdentity {
-			current, ok := p.contactByKey[ct.Key]
-			if !ok {
-				current = ct
-			}
-			return viewapi.ConversationIdentity{
-				Name:   contactDisplayName(renderCtx, current),
-				Avatar: func(c *ui.Context, size float32) { renderContactAvatar(c, current, size, kit.BotMotionOf(c)) },
-			}
+			return p.contactSpeaker(renderCtx, ct)
 		},
 		CanSend: func() bool {
 			if p.closed || !p.connected() {

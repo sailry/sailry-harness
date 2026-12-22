@@ -490,7 +490,7 @@ func (mounted *windowDockedConversation) renderReadOnlyHistory(c *ui.Context, sl
 			}
 			if mounted.spec.DefaultSpeaker != nil {
 				if def := mounted.spec.DefaultSpeaker(); def.Name != "" {
-					cv.Session.DefaultSpeaker, cv.Session.DefaultSpeakerAvatar = def.Name, def.Avatar
+					cv.Session.DefaultSpeaker, cv.Session.DefaultSpeakerAvatar, cv.Session.DefaultSpeakerAvatarKey = def.Name, def.Avatar, def.AvatarKey
 				}
 			}
 			if mounted.spec.HideTurnMenus {

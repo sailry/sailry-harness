@@ -154,6 +154,30 @@ func (p *controller) deskAssociation(ct ContactView) (*viewapi.ConversationAssoc
 	return assoc, draft
 }
 
+func (p *controller) contactSpeaker(c *ui.Context, ct ContactView) viewapi.ConversationIdentity {
+	if current, ok := p.contactByKey[ct.Key]; ok {
+		ct = current
+	}
+	avatar := ContactView{Kind: ct.Kind, ID: ct.ID, Icon: ct.Icon, MemberAvatars: ct.MemberAvatars}
+	var key string
+	switch {
+	case ct.Kind == "group" && len(ct.MemberAvatars) != 0:
+		// SquadAvatarMoving displays the first three members.
+		key = fmt.Sprintf("members:%q", ct.MemberAvatars[:min(3, len(ct.MemberAvatars))])
+	case ct.Kind == "group":
+		key = "team:" + ct.ID
+	case ct.Icon == "":
+		key = "default:" + ct.ID
+	default:
+		key = "icon:" + ct.Icon
+	}
+	return viewapi.ConversationIdentity{
+		Name:      contactDisplayName(c, ct),
+		AvatarKey: key,
+		Avatar:    func(c *ui.Context, size float32) { renderContactAvatar(c, avatar, size, kit.BotMotionOf(c)) },
+	}
+}
+
 func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 	key := convKey{node: ct.Node, key: ct.Key}
 	if mounted, ok := p.conversations[key]; ok {
@@ -227,14 +251,7 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 			}
 		},
 		DefaultSpeaker: func() viewapi.ConversationIdentity {
-			current, ok := p.contactByKey[ct.Key]
-			if !ok {
-				current = ct
-			}
-			return viewapi.ConversationIdentity{
-				Name:   contactDisplayName(renderCtx, current),
-				Avatar: func(c *ui.Context, size float32) { renderContactAvatar(c, current, size, kit.BotMotionOf(c)) },
-			}
+			return p.contactSpeaker(renderCtx, ct)
 		},
 		CanSend: func() bool {
 			if p.closed || !p.connected() || p.selectedKey != ct.Key {
