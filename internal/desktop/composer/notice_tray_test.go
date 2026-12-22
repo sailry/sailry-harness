@@ -119,3 +119,44 @@ func TestNoticePressUsesCurrentActionAcrossPublications(t *testing.T) {
 		}
 	}
 }
+
+func TestWelcomeStarterSurvivesNoticePublication(t *testing.T) {
+	state := composer.New("demo")
+	mounts, clicks := 0, 0
+	ctx := &composer.Context{Activity: composer.Activity{Connected: true}, MaxWidth: 700, Welcome: &composer.WelcomeStrip{Height: 40, Draw: func(*ui.Context) {
+		mounts++
+		ui.Button("Starter").OnClick(func() { clicks++ })
+	}}}
+	tt := trayOf(state, &owner{}, "en", func() *composer.Context { return ctx })
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	settle(tt)
+	b, ok := tt.AccessByRole(ui.RoleButton, "Starter")
+	if !ok {
+		t.Fatal("missing starter")
+	}
+	at := b.Bounds.Center()
+	tt.Press(at, 0)
+	for range 8 {
+		state.Refresh(composer.NoticePart)
+		tt.Frame()
+	}
+	tt.Release(at)
+	tt.Frame()
+	if mounts != 1 || clicks != 1 {
+		t.Fatalf("starter mounted %d times and received %d clicks", mounts, clicks)
+	}
+	ctx.Notice = &composer.TrayNotice{Text: "Waiting for permission"}
+	state.Refresh(composer.NoticePart)
+	settle(tt)
+	if tt.HasText("Starter") || !tt.HasText(ctx.Notice.Text) {
+		t.Fatal("notice did not replace starter")
+	}
+	ctx.Notice = nil
+	ctx.Welcome = &composer.WelcomeStrip{Height: 50, Draw: func(*ui.Context) { ui.Text("Another starter") }}
+	state.Refresh(composer.NoticePart)
+	settle(tt)
+	if !tt.HasText("Another starter") {
+		t.Fatal("starter did not reflect the new owner")
+	}
+}

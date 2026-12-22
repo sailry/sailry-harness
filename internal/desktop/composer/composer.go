@@ -419,9 +419,17 @@ func View(c *ui.Context, s *State, ctx *Context, actions Actions) {
 					return 0
 				}
 				ui.Column().Style(style.Width(style.Fill), style.MinHeight(height), style.Justify(style.End)).Children(func() {
-					ui.Dynamic(func() {
+					// A mounted draft keeps its starter strip across projections.
+					// Only the strip owner and actual notice visibility replace it.
+					starter := ui.NewMemo(func() *WelcomeStrip {
 						s.observe(NoticePart)
 						if strip := ctx.Welcome; strip != nil && strip.Draw != nil && (ctx.Notice == nil || ctx.inlineModelHint()) {
+							return strip
+						}
+						return nil
+					})
+					ui.Dynamic(func() {
+						if strip := starter.Get(); strip != nil {
 							strip.Draw(c)
 						}
 					})
