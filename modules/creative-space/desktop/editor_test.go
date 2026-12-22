@@ -46,6 +46,28 @@ func newEditorFixture(t *testing.T) *editorFixture {
 	return f
 }
 
+func TestEditorHoverKeepsWorld(t *testing.T) {
+	v := newEditorFixture(t).view
+	before := len(v.Remakes())
+	fill := v.Image().RGBAAt(250, 316)
+	for i := range 12 {
+		x := float32(220)
+		if i%2 == 1 {
+			x = 480
+		}
+		v.MoveTo(ui.Point{X: x, Y: 270})
+		v.Frame()
+		if tinted := v.Image().RGBAAt(250, 316) != fill; tinted != (i%2 == 0) {
+			t.Fatalf("wrong card tint after move %d", i)
+		}
+	}
+	for _, r := range v.Remakes()[before:] {
+		if r.Remade() {
+			t.Fatalf("hover replaced the world: %+v", r)
+		}
+	}
+}
+
 func TestEditorImagePreview(t *testing.T) {
 	f := newEditorFixture(t)
 	v := f.view

@@ -11,7 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/modules/creative-space/model"
 )
 
-func (e *editor) paint(c *ui.Context, stage ui.Element, p *theme.Palette, canvas *model.Canvas, hover string) {
+func (e *editor) paint(c *ui.Context, stage ui.Element, p *theme.Palette, canvas *model.Canvas, hovered func(string) bool) {
 	// Build UI only for visible nodes. Retain offscreen coordinates only
 	// for edge endpoints, since a line may cross the whole viewport.
 	var endpoints map[string]ui.Rect
@@ -100,7 +100,7 @@ func (e *editor) paint(c *ui.Context, stage ui.Element, p *theme.Palette, canvas
 				if editing && n.Kind == "text" {
 					continue
 				}
-				editorCard(c, p, *n, r, card.selected, hover == n.ID, preview, editing)
+				editorCard(c, p, *n, r, card.selected, hovered, preview, editing)
 			}
 		}
 	})
@@ -126,20 +126,27 @@ func (e *editor) paint(c *ui.Context, stage ui.Element, p *theme.Palette, canvas
 	})
 }
 
-func editorCard(c *ui.Context, p *theme.Palette, n model.Node, r ui.Rect, selected, hover bool, preview ui.ImageSource, editing bool) {
+func editorCard(c *ui.Context, p *theme.Palette, n model.Node, r ui.Rect, selected bool, hovered func(string) bool, preview ui.ImageSource, editing bool) {
 	// Borders affect layout. Tint the fill instead, even on dark themes where
 	// SelectionAccent can equal the card surface.
-	var tint float32
-	if selected {
-		tint = .11
-	} else if hover {
-		tint = .045
-	}
-	fill, border := p.Surface, p.Border
+	border := p.Border
 	if n.Kind == "frame" {
-		fill, border = p.Foreground.Alpha(.035+tint), p.Foreground.Alpha(.23)
-	} else if tint > 0 {
-		fill = fill.Mix(p.Foreground, tint)
+		border = p.Foreground.Alpha(.23)
+	}
+	fill := func() st.Color {
+		var tint float32
+		if selected {
+			tint = .11
+		} else if hovered(n.ID) {
+			tint = .045
+		}
+		if n.Kind == "frame" {
+			return p.Foreground.Alpha(.035 + tint)
+		}
+		if tint > 0 {
+			return p.Surface.Mix(p.Foreground, tint)
+		}
+		return p.Surface
 	}
 	card := ui.Column().Key("node:"+n.ID).IgnoreInput(true).Style(st.Position(st.Absolute), st.Left(r.X), st.Top(r.Y), st.Width(r.W), st.Height(r.H), st.Radius(min(p.RadiusLg, r.W/2, r.H/2)), st.Background(fill), st.BorderWidth(1), st.BorderColor(border), st.Overflow(st.Clip)).Label(n.Name).AccessSelected(selected)
 	if n.Kind == "text" && n.Text != "" && n.Name == annotationName(n.Text) {

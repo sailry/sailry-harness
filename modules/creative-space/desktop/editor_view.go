@@ -218,12 +218,13 @@ func (e *editor) render(c *ui.Context, canvas *model.Canvas, selected string, se
 	type hit struct {
 		id     string
 		resize bool
+		at     ui.Point
 	}
 	hover := ui.NewSignal(hit{})
 	stage.OnPointerMove(func(x, y float32) {
 		over, pointer = true, ui.Point{X: x, Y: y}
 		id, resize := e.hit(canvas.Nodes, x, y)
-		hover.Set(hit{id, resize})
+		hover.Set(hit{id, resize, pointer})
 	}).OnHover(func(in bool) {
 		over = in
 		if !in {
@@ -306,12 +307,19 @@ func (e *editor) render(c *ui.Context, canvas *model.Canvas, selected string, se
 					}
 				}
 			}
-			h := hover.Get().id
-			if over && e.drag == nil {
-				h, _ = e.hit(canvas.Nodes, pointer.X, pointer.Y)
-			}
+			// Recheck a stationary pointer after a camera change. Moving to
+			// another card then updates just the two background bindings.
+			initial := hover.Peek()
+			hovered := ui.NewSelector(ui.NewMemo(func() string {
+				h := hover.Get()
+				if h == initial && over && e.drag == nil {
+					id, _ := e.hit(canvas.Nodes, pointer.X, pointer.Y)
+					return id
+				}
+				return h.id
+			}))
 			layer := ui.Box().Key("world").Style(st.Position(st.Absolute), st.Left(0), st.Top(0), st.Right(0), st.Bottom(0)).IgnoreInput(true)
-			e.paint(c, layer, theme.Of(c), canvas, h)
+			e.paint(c, layer, theme.Of(c), canvas, hovered.Is)
 		})
 		if t := e.tab; t != nil {
 			ui.DynamicOn(func() *inlineEdit {

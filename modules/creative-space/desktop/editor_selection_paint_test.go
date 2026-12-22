@@ -26,7 +26,7 @@ func TestEditorSelectionPaint(t *testing.T) {
 					ui.Box().Style(st.Size(st.Fill), st.Background(p.Background)).Children(func() {
 						ui.Dynamic(func() {
 							updates.Get()
-							editorCard(c, p, n, ui.Rect{X: 10, Y: 10, W: 180, H: 120}, selected, hover, nil, false)
+							editorCard(c, p, n, ui.Rect{X: 10, Y: 10, W: 180, H: 120}, selected, func(string) bool { return hover }, nil, false)
 						})
 					})
 				}, 200, 140, 1, "en", uitest.Quiet)
