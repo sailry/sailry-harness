@@ -46,6 +46,8 @@ type textPresentation struct {
 	elapsed                                      time.Duration
 	reading, compact, notice, userExpanded       bool
 	hideMenus, hideChanges                       bool
+	editing                                      bool
+	edit                                         Editing
 }
 
 // A named reply draws its avatar and decorates inline links from the host
@@ -342,10 +344,15 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	}
 	t := &m.turns[i]
 	gen := host.TranscriptGeneration()
-	if gen == 0 || t.Editing != nil {
+	if gen == 0 {
 		return nil
 	}
 	key := m.presentation(i)
+	// Each delivery may allocate a fresh editor description. The field owns
+	// its draft until the host changes the edit or its submission state.
+	if t.Editing != nil {
+		key.editing, key.edit = true, *t.Editing
+	}
 	key.target, key.generation, key.resources = m.actions, gen, host.TranscriptResourceRevision()
 	key.catalog = host.TranscriptPageRevision()
 	if key.catalog == 0 {
