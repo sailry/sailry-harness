@@ -37,6 +37,7 @@ var unshown = map[string]string{
 	"conversation.Session.ResolveImage":         "the owning Node's image loader; the demo supplies its pictures directly",
 	"conversation.Session.ResolveViewerImage":   "loads an original on the owning Node; the demo already holds its full image",
 	"conversation.Block.RecoveryHint":           "only a live host restart produces an interrupted execution diagnostic",
+	"conversation.Retry.Progress":               "only the active request's draft reports progress, covered by TestRetryProgressKeepsDisclosure",
 	"conversation.Diagnostic.RecoveryHint":      "the localized explanation of a live interrupted execution",
 	"conversation.Image.Animation":              "owned by a visible live GIF tile; demo images are static",
 	"conversation.Image.OriginalRevision":       "the revision of a thumbnail's original on a live Node",
@@ -289,6 +290,9 @@ func TestDemo(t *testing.T) {
 	t.Run("fields", func(t *testing.T) {
 		if s.fields["conversation.Session.MarkdownBlocks"] {
 			t.Fatal("a demo transcript owns live reply actions")
+		}
+		if s.fields["conversation.Retry.Progress"] {
+			t.Fatal("a historical retry retained a live request's progress")
 		}
 		for key := range unshown {
 			if !fields[key] {
