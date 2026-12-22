@@ -117,16 +117,22 @@ func row(c *ui.Context, e Entry, queue *ui.Signal[*Queue], retry func(Entry)) {
 // The rail uses the theme's progress token and a thinner stroke than the row.
 func ring(c *ui.Context, queue *ui.Signal[*Queue]) {
 	box := ui.Box().Key("ring").IgnoreInput(true).Style(s.Position(s.Absolute), s.Left(0), s.Top(0), s.Right(0), s.Bottom(0))
-	var color s.Color
-	var value float64
-	var measured bool
-	var fps float32
-	ui.Effect(func() {
-		color, fps = theme.Of(c).Progress, kit.ActivityFrameRate(c)
-		value, measured = Overall(queue.Get().Entries)
+	type progress struct {
+		color    s.Color
+		value    float64
+		measured bool
+		fps      float32
+	}
+	var current progress
+	ui.Watch(func() progress {
+		value, measured := Overall(queue.Get().Entries)
+		return progress{theme.Of(c).Progress, value, measured, kit.ActivityFrameRate(c)}
+	}, func(p, _ progress) {
+		current = p
 		box.Repaint()
 	})
 	box.Draw(func(pt *ui.Painter, r ui.Rect) {
+		color, value, measured, fps := current.color, current.value, current.measured, current.fps
 		const width = 1.5
 		path := circle(r.X+r.W/2, r.Y+r.H/2, (min(r.W, r.H)-width)/2)
 		pt.StrokePath(path, width, color.Alpha(.25))

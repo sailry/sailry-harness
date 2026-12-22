@@ -9,6 +9,26 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 )
 
+func TestInstallationRingOnlyPaintsChangedProgress(t *testing.T) {
+	q := &Queue{Entries: []Entry{{Key: "a", Status: Running, Percent: 25, Connected: true}}}
+	queue := ui.NewSignal(q)
+	tt := transferTester(t, func(c *ui.Context) {
+		Button(c, queue, ui.NewSignal(false), nil)
+	})
+	before := tt.Stats().Frames
+	queue.Notify()
+	tt.Frame()
+	if tt.Stats().Frames != before {
+		t.Fatal("unchanged queue repainted the progress ring")
+	}
+	q.Entries[0].Percent = 45
+	queue.Notify()
+	tt.Frame()
+	if tt.Stats().Frames == before {
+		t.Fatal("changed progress failed to repaint the ring")
+	}
+}
+
 func TestInstallationsPopover(t *testing.T) {
 	e := Entry{Key: "a", Title: "Package A", Status: Failed, Error: "failure", Actionable: true, Retryable: true}
 	q := &Queue{Entries: []Entry{e}}
