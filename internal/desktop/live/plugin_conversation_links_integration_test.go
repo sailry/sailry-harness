@@ -424,8 +424,16 @@ export default class LinkFixture extends View {
 	}
 
 	root.OpenSession(remoteSession.ID.String())
+	// The paired Node mirrors installed plugins, so the same label can
+	// appear in both composers. Verify the owner and scope of the mount.
+	pairedMount := pluginMountKey{role: "contribution", name: legacyName, scope: pluginScopeKey{
+		node: remote.Target(), surface: "composer", worktree: remoteSession.Worktree.String(), session: remoteSession.ID.String(),
+	}}
 	wait("switching to the paired source releases the previous route", func() bool {
-		return !claim.Active() && root.App.Sidebar.Selected == remoteSession.ID.String() && !button("Legacy fixture")
+		mounted := root.pluginViews.mounts[pairedMount]
+		return !claim.Active() && root.App.Sidebar.Selected == remoteSession.ID.String() &&
+			root.pluginViews.mounts[localMountKey] == nil && root.pluginViews.mounts[localMount(legacyName)] == nil &&
+			mounted != nil && mounted.owner == root.bindings[remote.Target().String()] && button("Legacy fixture")
 	})
 	if navigation[0].Current() {
 		t.Fatal("deferred navigation from the hidden plugin source remained current")
@@ -436,7 +444,7 @@ export default class LinkFixture extends View {
 	root.OpenSession(localSession.ID.String())
 	wait("the visible source can claim the route again", func() bool {
 		mounted := root.pluginViews.mounts[localMountKey]
-		if mounted == nil || mounted.link == nil || mounted.link.registration == nil {
+		if root.pluginViews.mounts[pairedMount] != nil || mounted == nil || mounted.link == nil || mounted.link.registration == nil {
 			return false
 		}
 		claim = mounted.link.registration
