@@ -86,21 +86,33 @@ func (a *App) selectionDialog(c *ui.Context) {
 			ui.Text(func() string { a.Observe(); return s.text }).Style(style.FontSize(kit.RowFont)).Selectable()
 		})
 		kit.DialogFooter(c, func() {
-			ui.Dynamic(func() {
+			// Keep the pressed button mounted through unrelated window updates.
+			reader := ui.NewMemo(func() string {
 				a.Observe()
-				icon, label := icons.Volume, "reader_read"
+				if a.Demo() && (a.Preview || a.Hooks.ReadSelection == nil) {
+					return ""
+				}
 				if a.Hooks.ReaderActive != nil && a.Hooks.ReaderActive("selection/"+s.chat) {
-					icon, label = icons.Square, "reader_stop"
+					return "reader_stop"
 				}
-				if !a.Demo() || !a.Preview && a.Hooks.ReadSelection != nil {
-					kit.IconButton(c, icon, i18n.T(c, label), 32, false).Key("read").OnClick(a.action(func() {
-						if !a.Preview && a.Hooks.ReadSelection != nil {
-							a.Hooks.ReadSelection(s.chat, s.text)
-						} else {
-							a.notice(c)
-						}
-					}))
+				return "reader_read"
+			})
+			ui.Dynamic(func() {
+				label := reader.Get()
+				if label == "" {
+					return
 				}
+				icon := icons.Volume
+				if label == "reader_stop" {
+					icon = icons.Square
+				}
+				kit.IconButton(c, icon, i18n.T(c, label), 32, false).Key("read").OnClick(a.action(func() {
+					if !a.Preview && a.Hooks.ReadSelection != nil {
+						a.Hooks.ReadSelection(s.chat, s.text)
+					} else {
+						a.notice(c)
+					}
+				}))
 			})
 			kit.Secondary(c, i18n.T(c, "message_quote")).Key("quote").Disabled(func() bool {
 				a.Observe()

@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"slices"
+
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
@@ -41,7 +43,10 @@ func (a *App) searchOverlay(c *ui.Context) {
 			}
 			return out
 		}, nil)
-		kit.Command(c, "search", open, query, selected, func() []kit.CommandItem { return matches.Get().items }, kit.CommandProps{
+		// Keep pressed rows mounted across notifications with identical results.
+		// Only compare their presentation: choose still reads the latest actions.
+		items := ui.NewMemoFunc(func() []kit.CommandItem { return matches.Get().items }, slices.Equal[[]kit.CommandItem])
+		kit.Command(c, "search", open, query, selected, items.Get, kit.CommandProps{
 			Placeholder: i18n.T(c, "search"), Empty: i18n.T(c, "connection_search_empty"),
 			Back: func() bool {
 				if folder.Peek() == "" {
