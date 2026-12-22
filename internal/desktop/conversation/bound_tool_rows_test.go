@@ -82,3 +82,38 @@ func TestPublishedToolPagesSurviveLaterUpdates(t *testing.T) {
 		})
 	}
 }
+
+func TestApprovalRegroupKeepsFollowingTools(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &publishedFeed{resourceFeed: resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
+	calls := []Call{
+		{ID: "a", Name: "read", Label: "Read file", Detail: "first.go"},
+		{ID: "b", Name: "read", Label: "Read file", Detail: "pending.go", Pending: true},
+		{ID: "c", Name: "read", Label: "Read file", Detail: "third.go"},
+	}
+	for i := range 40 {
+		calls = append(calls, Call{ID: fmt.Sprintf("standalone-%d", i), Standalone: true, Label: "Run", Detail: fmt.Sprintf("following-%d", i), Output: &Output{Text: "content"}})
+	}
+	turns := []Turn{{ID: "active", Reply: Reply{Status: Running, Phase: ExecutingTool, Blocks: []Block{{Kind: ToolsBlock, Calls: calls}}}}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); View(c, s, "chat", turns, session, a) }, 980, 1950, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	for i := range 6 {
+		start := len(tt.Remakes())
+		calls[1].Pending = i%2 != 0
+		a.generation++
+		s.UpdateSession("chat", turns, session, a)
+		tt.Frame()
+		total := 0
+		for _, rec := range tt.Remakes()[start:] {
+			total += rec.Made
+		}
+		if total > 60 {
+			t.Fatalf("approval replaced unrelated tools (%d new nodes)", total)
+		}
+		if tt.HasText("pending.go") != calls[1].Pending || !tt.HasText("following-39") {
+			t.Fatalf("approval grouping is stale: %q", tt.Texts())
+		}
+	}
+}

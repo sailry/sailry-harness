@@ -111,15 +111,20 @@ func (s *State) liveTools(c *ui.Context, run *liveToolRun, shimmer bool) {
 
 // A single raw tool block can contain many independently clickable rows.
 // The row identity is its first call, including as the last group grows.
-// Use the position too because a replay can contain duplicate call IDs.
+// Count duplicate IDs within the replay. An approval can split or merge
+// an early group without changing the identity of every following row.
 func (s *State) boundTools(c *ui.Context, read func() []Call, shimmer bool) {
 	scope := s.contentScope()
 	compact := s.CompactDisplay
 	type key struct {
-		index int
-		first string
+		first      string
+		occurrence int
 	}
-	runs := ui.NewMemoFunc(func() [][]Call {
+	type runIndex struct {
+		keys []key
+		rows map[key][]Call
+	}
+	runs := ui.NewMemoFunc(func() runIndex {
 		calls := read()
 		if !shimmer {
 			calls = slices.Clone(calls)
@@ -127,35 +132,33 @@ func (s *State) boundTools(c *ui.Context, read func() []Call, shimmer bool) {
 				calls[i].Running, calls[i].AwaitingModel = false, false
 			}
 		}
+		segments := detailedSegments
 		if compact {
-			return conciseSegments(calls)
+			segments = conciseSegments
 		}
-		return detailedSegments(calls)
-	}, nil)
-	order := ui.NewMemoFunc(func() []key {
-		rows := runs.Get()
-		keys := make([]key, len(rows))
+		rows := segments(calls)
+		index := runIndex{keys: make([]key, len(rows)), rows: make(map[key][]Call, len(rows))}
+		count := make(map[string]int, len(rows))
 		for i, row := range rows {
-			keys[i] = key{i, row[0].ID}
+			id := row[0].ID
+			k := key{id, count[id]}
+			count[id]++
+			index.keys[i], index.rows[k] = k, row
 		}
-		return keys
-	}, slices.Equal[[]key])
+		return index
+	}, nil)
+	order := ui.NewMemoFunc(func() []key { return runs.Get().keys }, slices.Equal[[]key])
 	ui.Column().Style(st.Gap(railGap)).Children(func() {
 		ui.For(order.Get, func(k key) key { return k }, func(k key) {
-			calls := ui.NewMemoFunc(func() []Call {
-				rows := runs.Get()
-				if k.index >= len(rows) || rows[k.index][0].ID != k.first {
-					return nil
-				}
-				return rows[k.index]
-			}, func(a, b []Call) bool {
-				return slices.EqualFunc(a, b, sameCall)
-			})
+			calls := ui.NewMemoFunc(func() []Call { return runs.Get().rows[k] }, func(a, b []Call) bool { return slices.EqualFunc(a, b, sameCall) })
 			grouped := ui.NewMemo(func() bool { return len(calls.Get()) > 1 && !compact })
-			ui.Column().Key("link-" + k.first).Style(st.Shrink(0)).Children(func() {
-				if k.index > 0 {
-					ui.Dynamic(func() { connector(c) })
-				}
+			joined := ui.NewMemo(func() bool { keys := order.Get(); return len(keys) > 0 && keys[0] != k })
+			ui.Column().Key(k).Style(st.Shrink(0)).Children(func() {
+				ui.Dynamic(func() {
+					if joined.Get() {
+						connector(c)
+					}
+				})
 				ui.Dynamic(func() {
 					scope(func() {
 						if grouped.Get() {
