@@ -14,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -371,8 +372,7 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		i18n.Bind(c, cat)
-		ov := ctrl.contactOverview(c, botContact)
-		ov.Render(c, nil)
+		mountOverviewBody(c, func() *viewapi.ConversationOverview { return ctrl.contactOverview(c, botContact) })
 	}, 600, 500)
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -421,8 +421,7 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	ttGroup := ui.NewTester(func() {
 		c := ui.Current()
 		i18n.Bind(c, cat)
-		ov := ctrl.contactOverview(c, groupContact)
-		ov.Render(c, nil)
+		mountOverviewBody(c, func() *viewapi.ConversationOverview { return ctrl.contactOverview(c, groupContact) })
 	}, 600, 500)
 	t.Cleanup(ttGroup.Close)
 	ttGroup.Frame()
@@ -915,7 +914,7 @@ func TestWithSidebarEmbedDefaultsAndSlotProjection(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		i18n.Bind(c, cat)
-		sections = binding.SidebarSections(c)
+		ui.Dynamic(func() { sections = binding.SidebarSections(c) })
 	}, 400, 300)
 	t.Cleanup(tt.Close)
 	tt.Frame()
@@ -1058,6 +1057,7 @@ func TestBotWorkspacePaneRegistrationAndMultiSessionSplit(t *testing.T) {
 	app.OpenWorkspacePane(PaneKind, paneID1)
 	tt := ui.NewTester(func() { c := ui.Current(); app.View(c) }, 1280, 800)
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	tt.Frame()
 	if !tt.HasText("Overview " + sess1.String()) {
 		t.Fatalf("first pane has no overview: %v", tt.Texts())
@@ -1135,7 +1135,7 @@ func TestContactInspectorUsesMountedSession(t *testing.T) {
 	tt := ui.NewTester(func() {
 		c := ui.Current()
 		i18n.Bind(c, cat)
-		ctrl.contactOverviewFor(c, ctrl.slotContext(ct), mount).Render(c, nil)
+		mountOverviewBody(c, func() *viewapi.ConversationOverview { return ctrl.contactOverviewFor(c, ctrl.slotContext(ct), mount) })
 	}, 320, 480)
 	t.Cleanup(tt.Close)
 	tt.Frame()

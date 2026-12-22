@@ -63,7 +63,7 @@ func TestProductSlotProjections(t *testing.T) {
 			o := ctrl.contactOverview(c, contact)
 			badge, active = o.Badge, o.Active
 		})
-		ctrl.contactOverview(c, contact).Render(c, nil)
+		mountOverviewBody(c, func() *viewapi.ConversationOverview { return ctrl.contactOverview(c, contact) })
 		ctrl.renderContactProfile(c)
 	}, 680, 720, "en")
 	t.Cleanup(tt.Close)

@@ -167,7 +167,7 @@ func (h *botPaneHost) workspacePane() shell.WorkspacePane {
 			if ctrl == nil || ctrl.closed {
 				return
 			}
-			ctrl.sync()
+			// SyncNativePages already published this frame before any pane mounted.
 			_, contactKey, sessionID, ok := parseBotPaneID(id)
 			if !ok {
 				return

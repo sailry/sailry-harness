@@ -10,6 +10,13 @@ import (
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+// These tests mount a single overview body, independently of the host's
+// header. Read the initial metadata once. Render owns the live bindings and
+// must retain its disclosures as the underlying contributions change.
+func mountOverviewBody(c *ui.Context, overview func() *viewapi.ConversationOverview) {
+	ui.Untrack(overview).Render(c, nil)
+}
+
 func TestGroupOverviewHeader(t *testing.T) {
 	ctrl := newController(t.Context(), viewapi.Services{}, func() bool { return true }, defaultConfig(), nil)
 	defer ctrl.close()
@@ -62,7 +69,10 @@ func TestBotOverviewDisclosureScope(t *testing.T) {
 	contactKey := ui.NewSignal(ct.Key)
 	tt := uitest.Fast(func(c *ui.Context) {
 		i18n.Bind(c, cat)
-		ui.DynamicOn(contactKey.Get, func(key string) { ct.Key = key; ctrl.contactOverview(c, ct).Render(c, nil) })
+		ui.DynamicOn(contactKey.Get, func(key string) {
+			ct.Key = key
+			mountOverviewBody(c, func() *viewapi.ConversationOverview { return ctrl.contactOverview(c, ct) })
+		})
 	}, 280, 480, "en")
 	if !tt.HasText("Bot context") || !tt.HasText("Model A") || tt.HasText("Session context") || tt.HasText("Members") {
 		t.Fatalf("incorrect direct contact header: %v", tt.Texts())
@@ -111,7 +121,7 @@ func TestGroupOverviewActionsAndPinnedSettings(t *testing.T) {
 	cat := i18n.New(Locales)
 	tt := uitest.Fast(func(c *ui.Context) {
 		i18n.Bind(c, cat)
-		ctrl.contactOverviewFor(c, sctx, viewapi.Conversation{}).Render(c, nil)
+		mountOverviewBody(c, func() *viewapi.ConversationOverview { return ctrl.contactOverviewFor(c, sctx, viewapi.Conversation{}) })
 	}, 310, 520, "en")
 	t.Cleanup(tt.Close)
 	var actions []ui.Rect
@@ -181,9 +191,10 @@ func TestOverviewAppliesDefaultsToFirstSnapshot(t *testing.T) {
 	defer ctrl.close()
 	ct := ContactView{Key: "role:reviewer", Kind: "bot", Name: "Reviewer"}
 	tt := uitest.Fast(func(c *ui.Context) {
-		ctrl.contactOverview(c, ct).Render(c, nil)
+		mountOverviewBody(c, func() *viewapi.ConversationOverview { return ctrl.contactOverview(c, ct) })
 	}, 310, 620, "en")
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	if tt.HasText("Project details") || tt.HasText("Feedback details") {
 		t.Fatalf("empty groups expanded: %v", tt.Texts())
 	}
