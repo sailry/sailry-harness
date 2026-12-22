@@ -202,8 +202,19 @@ func (x *conversationActions) TranscriptResourceRevision() uint64 {
 // and inline links. Drafts and provisional projections have no stable feed.
 func (x *conversationActions) DockedTextGeneration() (uint64, uint64) {
 	p := x.r.conversationPresentations[x.cv]
-	if x.mounted == nil || x.mountedDraft != nil || p.preview || p.offline || p.overlay != nil {
+	if x.mountedDraft != nil || p.preview || p.offline || p.overlay != nil {
 		return 0, 0
+	}
+	// A plugin panel renders the ordinary session in a separate transcript
+	// slot without a windowDockedConversation. Retain rows only while that
+	// panel still owns a published feed for the displayed session.
+	if x.mounted == nil {
+		if x.transcriptSlot == "" || x.transcriptSlot == x.cv.ID || x.draft != nil || !x.owned() {
+			return 0, 0
+		}
+		if feed := x.transcriptFeed(); feed == nil || feed.bound == nil || feed.pageRevision == 0 {
+			return 0, 0
+		}
 	}
 	return p.generation, x.r.controller.Revision()
 }
