@@ -338,6 +338,52 @@ type publishedFeed struct{ resourceFeed }
 
 func (a *publishedFeed) TranscriptPageRevision() uint64 { return 1 }
 
+func TestPublishedCompactionRetainsItsClock(t *testing.T) {
+	s, session := New(), &Session{}
+	a := &publishedFeed{}
+	a.generation, a.revision = 1, 1
+	k := &Compaction{State: CompactionRunning}
+	turns := []Turn{{ID: "compact", Compaction: k, Reply: Reply{Status: Running}}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "chat", turns, session, a)
+	}, 960, 720)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Frame()
+	refresh := func() {
+		a.generation++
+		s.UpdateSession("chat", turns, session, a)
+	}
+	for j := 1; j <= 40; j++ {
+		k.Elapsed = time.Duration(j) * 50 * time.Millisecond
+		turns[0].Reply.Elapsed = k.Elapsed
+		checkRowRefresh(t, tt, false, refresh)
+	}
+	if !tt.HasText(i18n.In("en", "chat_compacting") + " 2s") {
+		t.Fatalf("clock was not updated: %q", tt.Texts())
+	}
+	k.State, k.Cause = CompactionFailed, "Check this cause"
+	turns[0].Reply.Status = Failed
+	checkRowRefresh(t, tt, true, refresh)
+	buttons := rowButtons(tt, i18n.In("en", "chat_compact_failed")+" 2s")
+	if len(buttons) == 0 {
+		t.Fatalf("missing failure: %q", tt.Texts())
+	}
+	tt.ClickAt(buttons[0].Bounds.Center())
+	tt.Frame()
+	checkRowRefresh(t, tt, false, refresh)
+	if !tt.HasText(k.Cause) {
+		t.Fatal("lost expanded cause")
+	}
+	turns[0] = Turn{ID: "compact", Reply: Reply{Status: Completed, Blocks: []Block{{Text: "Replacement"}}}}
+	checkRowRefresh(t, tt, true, refresh)
+	if !tt.HasText("Replacement") {
+		t.Fatal("compaction survived replacement")
+	}
+}
+
 func TestPublishedComplexRowsIgnoreIdleDeliveries(t *testing.T) {
 	s, session := New(), &Session{}
 	a := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}

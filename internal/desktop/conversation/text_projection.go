@@ -293,14 +293,15 @@ type publishedTranscript interface {
 }
 
 type publishedRow struct {
-	extras    inputExtras
-	history   bool
-	blocks    []Block
-	citations []Citation
-	bound     bool
-	status    RunStatus
-	input     projectedAttachments
-	guidance  guidanceSnapshot
+	compaction *Compaction
+	extras     inputExtras
+	history    bool
+	blocks     []Block
+	citations  []Citation
+	bound      bool
+	status     RunStatus
+	input      projectedAttachments
+	guidance   guidanceSnapshot
 
 	key      textPresentation
 	revision uint64
@@ -315,7 +316,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	}
 	t := &m.turns[i]
 	gen := host.TranscriptGeneration()
-	if gen == 0 || t.Compaction != nil || t.Editing != nil || t.Arriving || t.InputOnly || t.Delivery != NoDelivery {
+	if gen == 0 || t.Editing != nil || t.Arriving || t.InputOnly || t.Delivery != NoDelivery {
 		return nil
 	}
 	key := m.presentation(i)
@@ -327,6 +328,25 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	// The outer row owns the input, selection and session chrome. The
 	// individual blocks below subscribe to the live reply separately.
 	plain := !m.state.SearchOpenIn(m.id)
+	if t.Compaction != nil {
+		if !plain {
+			return nil
+		}
+		// This row renders only the compaction and session chrome. The
+		// running label owns the clock, even when the host updates in place.
+		k := *t.Compaction
+		key.elapsed, key.generation, key.catalog, key.resources = 0, 0, 0, 0
+		if k.State == CompactionRunning && k.Summary == "" && t.Reply.Status.Active() {
+			k.Elapsed = 0
+		}
+		if prev != nil && prev.compaction != nil && *prev.compaction == k && prev.status == t.Reply.Status && prev.key == key {
+			return prev
+		}
+		return &publishedRow{compaction: &k, key: key, status: t.Reply.Status, revision: revision}
+	}
+	if prev != nil && prev.compaction != nil {
+		prev = nil
+	}
 	sameInput := func() bool {
 		return prev.extras.matches(m, t.ID, t.ExternalSender, t.Origin, t.Marker) && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t)
 	}
