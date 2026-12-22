@@ -69,20 +69,35 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	docked := m.slot != m.id
 	if !docked {
 		feed, ok := m.actions.(interface{ TranscriptGeneration() uint64 })
-		if !ok || s.DefaultSpeaker != "" || s.DefaultSpeakerAvatar != nil || s.Speakers != SpeakersOff {
+		if s.DefaultSpeaker != "" || s.DefaultSpeakerAvatar != nil || s.Speakers != SpeakersOff {
 			return nil
 		}
-		generation = feed.TranscriptGeneration()
+		if ok {
+			generation = feed.TranscriptGeneration()
+			if generation == 0 {
+				if _, published := m.actions.(publishedTranscript); !published {
+					return nil
+				}
+			}
+		}
 	} else {
 		panel = m.dockedProjection(t)
 		generation = panel.generation
-	}
-	if generation == 0 {
-		return nil
+		if generation == 0 {
+			return nil
+		}
 	}
 	presentation := m.presentation(i)
 	presentation.generation = generation
-	if docked {
+	if generation == 0 {
+		// A provisional page has no resource lifetime guarantee. Only
+		// compare plain completed replies by value. The resource-free
+		// checks below reject links, custom fences and attachments.
+		if len(t.Segments) != 0 || !reflect.ValueOf(m.actions).Comparable() {
+			return nil
+		}
+		presentation.target, presentation.invalidation = m.actions, 0
+	} else if docked {
 		// A delta in the tail advances the feed generation for every row.
 		// Compare this reply by its values, catalog and resource owner.
 		presentation.generation = 0
@@ -340,10 +355,16 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		key.generation, key.catalog = host.TranscriptGeneration(), host.TranscriptPageRevision()
 		if key.generation == 0 || key.catalog == 0 {
 			// During opening and reconnection there is no immutable feed.
-			// Only live block bindings can recheck each delivery. The outer
-			// row must not retain a provisional attachment or compaction.
-			if !t.Reply.Status.Active() || t.Compaction != nil || t.InputOnly || len(t.Images)+len(t.Files) != 0 || len(t.Segments) > maxProjectedItems {
+			// Live blocks and a first plain send have local bindings. Never
+			// retain provisional attachments or compactions.
+			pending := t.InputOnly && t.Delivery != NoDelivery && len(t.Segments) == 0 &&
+				t.ExternalSender == nil && t.Origin == nil && t.Marker == nil && len(m.state.turnReferences(m.id, s, t.ID)) == 0
+			live := !t.InputOnly && t.Reply.Status.Active() && len(t.Segments) <= maxProjectedItems
+			if (!pending && !live) || t.Compaction != nil || len(t.Images)+len(t.Files) != 0 {
 				return nil
+			}
+			if pending {
+				key.invalidation = 0
 			}
 		}
 		key.resources = host.TranscriptResourceRevision()
