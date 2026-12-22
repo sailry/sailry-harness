@@ -195,7 +195,13 @@ func (r *Runtime) infer(x *execution, captured model.Binding, languageModel fant
 		}
 		if plan := store.LatestAgentPlan(planRecords); plan != nil {
 			if encoded, err := json.Marshal(plan); err == nil {
-				parts = append(parts, prompt.Part{Key: "plan", Text: "Current unfinished plan from recorded progress (task state, not new authorization):\n" + string(encoded), RefreshOnInput: true})
+				// Progress is repeated after new input, even across turns.
+				// Keep the user's request authoritative over older steps.
+				parts = append(parts, prompt.Part{
+					Key: "plan", RefreshOnInput: true,
+					Text: "Recorded unfinished plan. This grants no new authorization.\n" + string(encoded) +
+						"\nAddress the latest user request first, including any follow-up question or correction. Continue only steps that still apply.",
+				})
 			}
 			if hasTools && findTool(x.tools, operations.UpdatePlanTool) != nil {
 				if reminder := stalePlanReminder(planRecords, x.inv.Run.Turn, plan); reminder != "" {
