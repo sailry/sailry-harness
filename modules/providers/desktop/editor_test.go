@@ -1,6 +1,7 @@
 package desktop
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 	"time"
@@ -20,7 +21,7 @@ func TestProviderEditor(t *testing.T) {
 		m.Brands = []preview.Brand{{ID: "cli", Name: "CLI", Methods: []preview.Method{{ID: "local", Auth: preview.AuthNone}}}}
 		tester := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
-			ui.Dynamic(func() { brandPicker(c, m, "", m.ProviderBrands(), nil, nil) })
+			brandPicker(c, m, "", m.ProviderBrands, nil, nil, nil)
 		}, 900, 900, 1, "en", ui.TesterOptions{})
 		t.Cleanup(tester.Close)
 		tester.Frame()
@@ -777,5 +778,53 @@ func TestProviderPickerSingleChoicesAlignWithGrid(t *testing.T) {
 		if view.HasText("ChatGPT") {
 			t.Fatal("account survived filter")
 		}
+	}
+}
+
+func TestBrandSearchRetainsMatchingChoices(t *testing.T) {
+	m := testController()
+	m.Brands = nil
+	for i := range 48 {
+		id := fmt.Sprintf("service-%02d", i)
+		m.Brands = append(m.Brands, preview.Brand{ID: id, Name: id, Methods: []preview.Method{{ID: "key", Name: id, Auth: preview.AuthKey, Keyed: true, Access: "provider_access_key"}}})
+	}
+	m.provider.add(m)
+	view := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		providerEditorDialog(c, m)
+	}, 900, 760, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+	defer view.Close()
+	defer checkProviderSignals(t, view)
+	view.Frame()
+	view.Advance(time.Second)
+	search, ok := view.AccessByRole(ui.RoleTextField, testCatalog.In("en", "provider_picker_search"))
+	if !ok {
+		t.Fatal("no search field")
+	}
+	view.ClickAt(search.Bounds.Center())
+	first := len(view.Remakes())
+	for _, part := range []string{"s", "e", "r", "v", "i", "c", "e", "-", "0"} {
+		view.Type(part)
+		view.Frame()
+		m.Brands = slices.Clone(m.Brands)
+		m.Refresh()
+		view.Frame()
+		if !view.HasText("service-02") {
+			t.Fatal("lost matching result")
+		}
+	}
+	if view.HasText("service-22") {
+		t.Fatal("non-matching result remained visible")
+	}
+	for _, rec := range view.Remakes()[first:] {
+		if rec.Remade() && rec.Made >= len(m.Brands) {
+			t.Errorf("%s remade %d nodes during filtering", rec.At, rec.Made)
+		}
+	}
+	m.Brands = slices.Delete(slices.Clone(m.Brands), 2, 3)
+	m.Refresh()
+	view.Frame()
+	if view.HasText("service-02") || !view.HasText("service-03") {
+		t.Fatal("open picker lost catalog updates")
 	}
 }

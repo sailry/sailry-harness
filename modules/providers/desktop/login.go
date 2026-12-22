@@ -128,7 +128,7 @@ func (m *Controller) Picker(c *ui.Context, chosen, back func()) {
 	}, func(a, b catalog) bool { return a.node == b.node && reflect.DeepEqual(a.brands, b.brands) })
 	ui.Dynamic(func() {
 		v := choices.Get()
-		brandPicker(c, m, v.node, v.brands, func() { m.provider.addOn(m, v.node) }, func() {
+		brandPicker(c, m, v.node, func() []preview.Brand { return v.brands }, nil, func() { m.provider.addOn(m, v.node) }, func() {
 			m.ManagedNode = ""
 			m.provider.returnTo = back
 			chosen()

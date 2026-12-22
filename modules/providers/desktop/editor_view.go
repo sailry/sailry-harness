@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -107,7 +108,7 @@ func renderEditor(c *ui.Context, m *Controller) {
 				header()
 				ui.ScrollView().Key(e.step).Style(style.Width(style.Fill), style.MinHeight(0), style.Shrink(1), style.Padding(0, 20, 18, 20), style.Gap(8)).Children(func() {
 					if e.step == stepBrand {
-						ui.Dynamic(func() { brandQuery.Get(); brandPicker(c, m, e.owner, m.ProviderBrands(), nil, nil) })
+						brandPicker(c, m, e.owner, m.ProviderBrands, brandQuery.Get, nil, nil)
 					} else {
 						methodList(c, m)
 					}
@@ -186,7 +187,7 @@ func pickerMethods(b *preview.Brand, group string) []preview.Method {
 
 // brandPicker opens the selected brand's only method or asks which method
 // to use. The welcome guide wraps the selection with before and after.
-func brandPicker(c *ui.Context, m *Controller, node string, brands []preview.Brand, before, after func()) {
+func brandPicker(c *ui.Context, m *Controller, node string, catalog func() []preview.Brand, search func() string, before, after func()) {
 	p := theme.Of(c)
 	choiceButton := func(key, label, mark string, pick func()) {
 		choose := func() {
@@ -232,24 +233,17 @@ func brandPicker(c *ui.Context, m *Controller, node string, brands []preview.Bra
 		picker.Style(style.Gap(22), style.Padding(10, 12, 28, 12))
 	}
 	var width float32
-	query := ""
 	if before == nil {
 		width = min(providerPickerWidth, c.Size().Get().Width-48) - 2*kit.DialogInset
-		query = normalizeProviderQuery(m.provider.brandQuery)
 	}
-	shown := 0
-	group := func(key string, n int, fill func()) {
-		if n == 0 {
-			return
-		}
-		shown += n
+	group := func(key string, count func() int, fill func()) {
 		ui.Column().Key(key).Style(style.Gap(7), style.Width(style.Fill)).Children(func() {
-			title := i18n.T(c, key)
+			title := func() string { return i18n.T(c, key) }
 			ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
 				ui.Text(title).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 				if before == nil {
 					if key == "provider_access_key" {
-						kit.Tag(c, strconv.Itoa(n))
+						ui.DynamicOn(count, func(n int) { kit.Tag(c, strconv.Itoa(n)) })
 					}
 					ui.Box().Style(style.Height(1), style.Grow(1), style.Background(p.Separator()))
 				}
@@ -270,63 +264,99 @@ func brandPicker(c *ui.Context, m *Controller, node string, brands []preview.Bra
 		label   string
 		mark    string
 	}
+	// Search changes the membership of each grid. Keep the buttons that
+	// still match, along with their focus and pointer capture.
+	inventory := ui.NewMemoFunc(catalog, func(a, b []preview.Brand) bool { return reflect.DeepEqual(a, b) })
+	query := ui.NewMemo(func() string {
+		if search == nil {
+			return ""
+		}
+		return normalizeProviderQuery(search())
+	})
 	picker.Children(func() {
 		groups := []string{"provider_access_login", "provider_access_key", "provider_access_no_key"}
 		if before == nil {
 			groups = append(groups, "provider_picker_other")
 		}
+		var counts []func() int
 		for _, access := range groups {
-			var choices []choice
-			for i := range brands {
-				b := &brands[i]
-				if node != "" && b.Node != node {
-					continue
-				}
-				group := access
-				if before == nil && (b.ID == "openrouter" || b.ID == "ollama" || b.ID == "custom") {
-					if access == "provider_access_key" {
+			choices := ui.NewMemoFunc(func() []choice {
+				brands := inventory.Get()
+				var items []choice
+				for i := range brands {
+					b := &brands[i]
+					if node != "" && b.Node != node {
 						continue
 					}
-					if access == "provider_picker_other" {
-						group = "provider_access_key"
+					group := access
+					if before == nil && (b.ID == "openrouter" || b.ID == "ollama" || b.ID == "custom") {
+						if access == "provider_access_key" {
+							continue
+						}
+						if access == "provider_picker_other" {
+							group = "provider_access_key"
+						}
+					}
+					methods := pickerMethods(b, group)
+					if len(methods) == 0 {
+						continue
+					}
+					for j := range methods {
+						methods[j] = localizedMethod(c, b, methods[j])
+					}
+					x := choice{b, methods, providerLabel(c, b.Name, b.Locales), b.ID}
+					if x.mark == "moonshot" && x.label == "Kimi" {
+						x.mark = "kimi"
+					}
+					if access == "provider_picker_other" && b.ID == "custom" {
+						x.label = i18n.T(c, "provider_access_endpoint")
+					}
+					if access == "provider_access_login" && len(methods) == 1 {
+						x.label = loginLabel(c, methods[0])
+						if icons.Brand(methods[0].Icon) != nil {
+							x.mark = methods[0].Icon
+						}
+					}
+					items = append(items, x)
+				}
+				if access == "provider_access_login" {
+					slices.SortStableFunc(items, func(a, b choice) int { return strings.Compare(strings.ToLower(a.label), strings.ToLower(b.label)) })
+				}
+				return items
+			}, func(a, b []choice) bool { return reflect.DeepEqual(a, b) })
+			matches := ui.NewMemoFunc(func() []choice {
+				all, q := choices.Get(), query.Get()
+				if q == "" {
+					return all
+				}
+				var filtered []choice
+				for _, x := range all {
+					if matchesPicker(c, q, x.label, x.brand, x.methods) {
+						filtered = append(filtered, x)
 					}
 				}
-				methods := pickerMethods(b, group)
-				if len(methods) == 0 {
-					continue
-				}
-				for j := range methods {
-					methods[j] = localizedMethod(c, b, methods[j])
-				}
-				x := choice{b, methods, providerLabel(c, b.Name, b.Locales), b.ID}
-				if x.mark == "moonshot" && x.label == "Kimi" {
-					x.mark = "kimi"
-				}
-				if access == "provider_picker_other" && b.ID == "custom" {
-					x.label = i18n.T(c, "provider_access_endpoint")
-				}
-				if access == "provider_access_login" && len(methods) == 1 {
-					x.label = loginLabel(c, methods[0])
-					if icons.Brand(methods[0].Icon) != nil {
-						x.mark = methods[0].Icon
-					}
-				}
-				if query != "" && !matchesPicker(c, query, x.label, b, methods) {
-					continue
-				}
-				choices = append(choices, x)
-			}
-			if access == "provider_access_login" {
-				slices.SortStableFunc(choices, func(a, b choice) int { return strings.Compare(strings.ToLower(a.label), strings.ToLower(b.label)) })
-			}
-			group(access, len(choices), func() {
-				for _, x := range choices {
-					choiceButton(channelKey(x.brand.Node, x.brand.ID), x.label, x.mark, func() { m.chooseProvider(x.brand, x.methods) })
-				}
+				return filtered
+			}, func(a, b []choice) bool { return reflect.DeepEqual(a, b) })
+			count := func() int { return len(matches.Get()) }
+			counts = append(counts, count)
+			ui.Show(func() bool { return count() > 0 }, func() {
+				group(access, count, func() {
+					key := func(x choice) string { return channelKey(x.brand.Node, x.brand.ID) }
+					ui.For(matches, key, func(x choice) {
+						choiceButton(key(x), x.label, x.mark, func() { m.chooseProvider(x.brand, x.methods) })
+					})
+				})
 			})
 		}
-		if shown == 0 && before == nil {
-			kit.Result(c, kit.ResultProps{Title: i18n.T(c, "provider_empty_live")})
+		if before == nil {
+			ui.Show(func() bool {
+				for _, count := range counts {
+					if count() > 0 {
+						return false
+					}
+				}
+				return true
+			}, func() { ui.Dynamic(func() { kit.Result(c, kit.ResultProps{Title: i18n.T(c, "provider_empty_live")}) }) })
 		}
 	})
 }
