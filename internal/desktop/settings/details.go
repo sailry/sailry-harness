@@ -112,15 +112,12 @@ func DetailsPanel(c *ui.Context, s *State) {
 			return
 		}
 		p := theme.Of(c)
-		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 		// Stop listening to preview ticks on the same frame the skeleton
 		// disappears, so the next update cannot replace a pressed control.
 		loading := !s.Live && d.Load.Advance(c.Now())
 		if loading {
-			ui.OnCleanup(c.After(preview.Tick, s.Refresh))
-		}
-		if d.Kind != DetailPlugin || loading {
 			s.observe()
+			ui.OnCleanup(c.After(preview.Tick, s.Refresh))
 		}
 		ui.Column().Key("extension-details").Style(style.Width(style.Fill), style.Height(style.Fill), style.MinWidth(0)).Children(func() {
 			ui.ScrollView().Key(d.ID).Style(style.Grow(1), style.Shrink(1)).Children(func() {
@@ -136,21 +133,7 @@ func DetailsPanel(c *ui.Context, s *State) {
 					case DetailSkill:
 						skillDetails(c, s, d)
 					case DetailTheme:
-						if th := s.theme(d.ID); th != nil {
-							summary(c, th.Name, th.Description, func() { kit.Tile(c, th.Name, icons.Palette) }, func() { themeAction(c, s.Model, th) })
-							if d.Load.Loading {
-								detailsSkeleton(c)
-								return
-							}
-							modes := []string{}
-							if th.Light {
-								modes = append(modes, t("market_theme_light"))
-							}
-							if th.Dark {
-								modes = append(modes, t("market_theme_dark"))
-							}
-							facts(c, [][2]string{{t("market_details_source"), t("market_local")}, {t("market_details_formats"), join(modes)}})
-						}
+						marketThemeDetails(c, s, d)
 					case DetailBot:
 						botDetails(c, s, d)
 					}
@@ -160,66 +143,151 @@ func DetailsPanel(c *ui.Context, s *State) {
 	})
 }
 
-func botDetails(c *ui.Context, s *State, d *Detail) {
-	bot := s.marketBot(d.ID)
-	if bot == nil {
-		return
+func marketThemeDetails(c *ui.Context, s *State, d *Detail) {
+	type view struct {
+		theme         preview.MarketTheme
+		loading, busy bool
 	}
-	p := theme.Of(c)
-	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	busy := s.Busy[BusyPackage+"bot:"+bot.ID]
-	action := func() {
-		install := func(duplicate bool) {
-			if s.PackageActions != nil && s.PackageActions.MarketBot != nil {
-				s.PackageActions.MarketBot(bot.ID, duplicate)
-				return
-			}
-			kit.PreviewNotice(c)
+	current := ObserveValue(s.Model, func() view {
+		if th := s.theme(d.ID); th != nil {
+			return view{*th, d.Load.Loading, s.Busy[BusyPackage+d.ID]}
 		}
-		ui.Row().Key("bot-actions").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			switch {
-			case !bot.Installed:
-				kit.PrimaryBusy(c, t("market_bot_add"), busy, busy).Key("install").OnClick(func() { install(false) })
-			case bot.Update:
-				kit.PrimaryBusy(c, t("market_update"), busy, busy).Key("update").OnClick(func() { install(false) })
-				kit.Secondary(c, t("market_bot_add_copy")).Key("copy").Disabled(busy).OnClick(func() { install(true) })
-			default:
-				kit.Secondary(c, t("market_bot_add_copy")).Key("copy").Disabled(busy).OnClick(func() { install(true) })
-			}
-		})
-	}
-	summary(c, bot.Name, bot.Description, func() { kit.RoleAvatar(c, bot.ID, bot.Avatar, 44) }, action)
-	if d.Load.Loading {
-		detailsSkeleton(c)
-		return
-	}
-	facts(c, [][2]string{
-		{t("appearance_identifier"), bot.ID},
-		{t("market_details_version"), "v" + bot.Version},
-		{t("market_bot_private_skills"), fmt.Sprintf("%d", len(bot.Skills))},
+		return view{}
 	})
-	if bot.Instructions != "" {
-		ui.Column().Key("instructions-section").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
-			ui.Text(t("market_bot_prompt")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
-			kit.Markdown(c, bot.Instructions, kit.MarkdownProps{}).Key("instructions")
-		})
+	ui.Dynamic(func() {
+		v := current()
+		if v.theme.ID == "" {
+			return
+		}
+		th := &v.theme
+		t := func(k string) string { return i18n.T(c, k) }
+		summary(c, th.Name, th.Description, func() { kit.Tile(c, th.Name, icons.Palette) }, func() { themeAction(c, s.Model, th) })
+		if v.loading {
+			detailsSkeleton(c)
+			return
+		}
+		modes := []string{}
+		if th.Light {
+			modes = append(modes, t("market_theme_light"))
+		}
+		if th.Dark {
+			modes = append(modes, t("market_theme_dark"))
+		}
+		facts(c, [][2]string{{t("market_details_source"), t("market_local")}, {t("market_details_formats"), join(modes)}})
+	})
+}
+
+func botDetails(c *ui.Context, s *State, d *Detail) {
+	type heading struct {
+		id, name, description, avatar string
+		installed, update, busy       bool
 	}
-	if len(bot.Skills) > 0 {
-		ui.Column().Key("skills-section").Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
-			ui.Text(t("market_bot_private_skills")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
-			for _, sk := range bot.Skills {
-				ui.Column().Key(sk.ID).Style(style.Width(style.Fill), style.Padding(12), style.Gap(6), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Surface)).Children(func() {
-					ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
-						ui.Icon(icons.BookOpen).Style(style.FontSize(14), style.TextColor(p.MutedForeground))
-						ui.Text(sk.Name).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
-					})
-					if sk.Description != "" {
-						ui.Text(sk.Description).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.Width(style.Fill))
-					}
-				})
+	header := ObserveValue(s.Model, func() heading {
+		if bot := s.marketBot(d.ID); bot != nil {
+			return heading{bot.ID, bot.Name, bot.Description, bot.Avatar, bot.Installed, bot.Update, s.Busy[BusyPackage+"bot:"+bot.ID]}
+		}
+		return heading{}
+	})
+	ui.Dynamic(func() {
+		bot := header()
+		if bot.id == "" {
+			return
+		}
+		t := func(k string) string { return i18n.T(c, k) }
+		busy := bot.busy
+		action := func() {
+			install := func(duplicate bool) {
+				if s.PackageActions != nil && s.PackageActions.MarketBot != nil {
+					s.PackageActions.MarketBot(bot.id, duplicate)
+					return
+				}
+				kit.PreviewNotice(c)
 			}
-		})
+			ui.Row().Key("bot-actions").Style(style.Gap(8), style.Align(style.Center)).Children(func() {
+				switch {
+				case !bot.installed:
+					kit.PrimaryBusy(c, t("market_bot_add"), busy, busy).Key("install").OnClick(func() { install(false) })
+				case bot.update:
+					kit.PrimaryBusy(c, t("market_update"), busy, busy).Key("update").OnClick(func() { install(false) })
+					kit.Secondary(c, t("market_bot_add_copy")).Key("copy").Disabled(busy).OnClick(func() { install(true) })
+				default:
+					kit.Secondary(c, t("market_bot_add_copy")).Key("copy").Disabled(busy).OnClick(func() { install(true) })
+				}
+			})
+		}
+		summary(c, bot.name, bot.description, func() { kit.RoleAvatar(c, bot.id, bot.avatar, 44) }, action)
+	})
+	type info struct {
+		id, version string
+		count       int
+		loading     bool
 	}
+	factsKey := ObserveValue(s.Model, func() info {
+		if bot := s.marketBot(d.ID); bot != nil {
+			return info{bot.ID, bot.Version, len(bot.Skills), d.Load.Loading}
+		}
+		return info{}
+	})
+	ui.Dynamic(func() {
+		v := factsKey()
+		if v.id == "" {
+			return
+		}
+		if v.loading {
+			detailsSkeleton(c)
+			return
+		}
+		t := func(k string) string { return i18n.T(c, k) }
+		facts(c, [][2]string{
+			{t("appearance_identifier"), v.id},
+			{t("market_details_version"), "v" + v.version},
+			{t("market_bot_private_skills"), fmt.Sprintf("%d", v.count)},
+		})
+	})
+	instructions := ObserveValue(s.Model, func() string {
+		if bot := s.marketBot(d.ID); bot != nil && !d.Load.Loading {
+			return bot.Instructions
+		}
+		return ""
+	})
+	ui.Dynamic(func() {
+		if text := instructions(); text != "" {
+			ui.Column().Key("instructions-section").Style(style.Width(style.Fill), style.Gap(8)).Children(func() {
+				ui.Text(i18n.T(c, "market_bot_prompt")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+				kit.Markdown(c, text, kit.MarkdownProps{}).Key("instructions")
+			})
+		}
+	})
+	skills := ObserveRowsBy(s.Model, func() []preview.MarketBotSkill {
+		if bot := s.marketBot(d.ID); bot != nil && !d.Load.Loading {
+			return bot.Skills
+		}
+		return nil
+	}, func(sk preview.MarketBotSkill) preview.MarketBotSkill { sk.Content = ""; return sk })
+	ui.Dynamic(func() {
+		if rows := skills(); len(rows) > 0 {
+			privateSkills(c, rows)
+		}
+	})
+}
+
+func privateSkills(c *ui.Context, skills []preview.MarketBotSkill) {
+	p := theme.Of(c)
+	t := func(k string) string { return i18n.T(c, k) }
+	ui.Column().Key("skills-section").Style(style.Width(style.Fill), style.Gap(10)).Children(func() {
+		ui.Text(t("market_bot_private_skills")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+		for _, sk := range skills {
+			ui.Column().Key(sk.ID).Style(style.Width(style.Fill), style.Padding(12), style.Gap(6), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Border), style.Background(p.Surface)).Children(func() {
+				ui.Row().Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
+					ui.Icon(icons.BookOpen).Style(style.FontSize(14), style.TextColor(p.MutedForeground))
+					ui.Text(sk.Name).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+				})
+				if sk.Description != "" {
+					ui.Text(sk.Description).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground), style.Width(style.Fill))
+				}
+			})
+		}
+	})
 }
 
 // compactCount is a count in the locale's short compact notation with at
@@ -230,43 +298,97 @@ func compactCount(locale string, n uint64) string {
 }
 
 func skillDetails(c *ui.Context, s *State, d *Detail) {
-	skill := s.Skill(d.ID)
-	if skill != nil {
-		summaryClamped(c, skill.Name, skill.Description, true, func() { kit.Tile(c, skill.Name, icons.Bot) }, nil)
+	type summary struct {
+		name, description string
+		exists, loading   bool
 	}
-	if d.Load.Loading {
-		detailsSkeleton(c)
-		return
+	header := ObserveValue(s.Model, func() summary {
+		if skill := s.Skill(d.ID); skill != nil {
+			return summary{skill.Name, skill.Description, true, d.Load.Loading}
+		}
+		return summary{loading: d.Load.Loading}
+	})
+	ui.Dynamic(func() {
+		v := header()
+		if v.exists {
+			summaryClamped(c, v.name, v.description, true, func() { kit.Tile(c, v.name, icons.Bot) }, nil)
+		}
+		if v.loading {
+			detailsSkeleton(c)
+		}
+	})
+	type metadata struct {
+		hasSkill, hasInstalls, hasStars bool
+		source                          string
+		installs, stars                 uint64
 	}
-	if skill != nil {
-		rows := [][2]string{{i18n.T(c, "market_details_source"), SkillSource(c, skill)}}
+	current := ObserveValue(s.Model, func() metadata {
+		skill := s.Skill(d.ID)
+		if skill == nil || d.Load.Loading {
+			return metadata{}
+		}
+		v := metadata{hasSkill: true, source: SkillSource(c, skill)}
 		// Installed skills may not carry the catalog's optional counts.
 		for _, entry := range s.MarketSkills {
-			if entry.ID != skill.ID {
+			if entry.ID != d.ID {
 				continue
 			}
-			for _, stat := range []struct {
-				key   string
-				count *uint64
-			}{{"market_installs", entry.Installs}, {"market_stars", entry.Stars}} {
-				if stat.count != nil {
-					if label, ok := i18n.Lookup(c, stat.key); ok {
-						rows = append(rows, [2]string{label, compactCount(c.Locale(), *stat.count)})
-					}
-				}
+			if entry.Installs != nil {
+				v.hasInstalls, v.installs = true, *entry.Installs
+			}
+			if entry.Stars != nil {
+				v.hasStars, v.stars = true, *entry.Stars
 			}
 			break
 		}
+		return v
+	})
+	ui.Dynamic(func() {
+		v := current()
+		if !v.hasSkill {
+			return
+		}
+		rows := [][2]string{{i18n.T(c, "market_details_source"), v.source}}
+		for _, stat := range []struct {
+			key     string
+			present bool
+			count   uint64
+		}{
+			{"market_installs", v.hasInstalls, v.installs}, {"market_stars", v.hasStars, v.stars},
+		} {
+			if stat.present {
+				if label, ok := i18n.Lookup(c, stat.key); ok {
+					rows = append(rows, [2]string{label, compactCount(c.Locale(), stat.count)})
+				}
+			}
+		}
 		facts(c, rows)
-	}
-	if d.failure != "" {
-		kit.Result(c, kit.ResultProps{Status: kit.ResultError, Title: i18n.T(c, d.failure), SubTitle: d.reason, Card: true, Extra: func() {
-			kit.Secondary(c, i18n.T(c, "settings_retry")).Key("retry").OnClick(func() { s.ShowDetails(DetailSkill, d.ID) })
-		}}).Key("document-failed")
-	}
-	if skill != nil && skill.Content != "" {
-		kit.Markdown(c, skill.Content, kit.MarkdownProps{}).Key("document")
-	}
+	})
+	type loadError struct{ failure, reason string }
+	failed := ObserveValue(s.Model, func() loadError {
+		if d.Load.Loading {
+			return loadError{}
+		}
+		return loadError{d.failure, d.reason}
+	})
+	ui.Dynamic(func() {
+		if err := failed(); err.failure != "" {
+			kit.Result(c, kit.ResultProps{Status: kit.ResultError, Title: i18n.T(c, err.failure), SubTitle: err.reason, Card: true, Extra: func() {
+				kit.Secondary(c, i18n.T(c, "settings_retry")).Key("retry").OnClick(func() { s.ShowDetails(DetailSkill, d.ID) })
+			}}).Key("document-failed")
+		}
+	})
+	document := ObserveValue(s.Model, func() string {
+		if skill := s.Skill(d.ID); skill != nil && !d.Load.Loading {
+			return skill.Content
+		}
+		return ""
+	})
+	ui.Dynamic(func() {
+		if text := document(); text != "" {
+			kit.Markdown(c, text, kit.MarkdownProps{}).Key("document")
+		}
+	})
 }
 
 // detailsSkeleton holds the details' content while they load: a two-thirds
