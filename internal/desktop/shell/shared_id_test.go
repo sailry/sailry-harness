@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/panes"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -50,6 +51,48 @@ func TestSidebarClickKeepsTheMountedHostUntilAnotherHostIsChosen(t *testing.T) {
 	}
 	if editor.Draft != "local draft" {
 		t.Fatal("returning to the local conversation lost the draft")
+	}
+}
+
+func TestSidebarSharedHostSplitClick(t *testing.T) {
+	chat := func(id, host, title string) *viewmodel.Conversation {
+		return &viewmodel.Conversation{Node: host, ID: id, Title: title, Turns: []conversation.Turn{{
+			ID: "turn-" + title, User: title + " message", Reply: conversation.Reply{Status: conversation.Completed},
+		}}}
+	}
+	local, remote, other := chat("shared", "local", "Local"), chat("shared", "remote", "Remote"), chat("other", "local", "Other")
+	a := NewLive(&viewmodel.Data{Workspace: &viewmodel.Workspace{}, Projects: []*viewmodel.Project{
+		{ID: "one", Host: "local", Name: "One", Conversations: []*viewmodel.Conversation{local, other}},
+		{ID: "two", Host: "remote", Name: "Two", Conversations: []*viewmodel.Conversation{remote}},
+	}})
+	a.Sidebar.SelectOn(other.Node, other.ID)
+	tt := uitest.Fast(a.View, 1680, 820, "en")
+	defer tt.Close()
+	still(tt)
+	a.dropPane(a.context, session(other.ID), session(local.ID), local.Node, panes.Right)
+	a.Notify()
+	still(tt)
+	neighbor := *a.panes.handle(session(other.ID))
+	if !neighbor.Valid() || !tt.HasText("Local message") {
+		t.Fatal("split did not mount both conversations")
+	}
+	for _, cv := range []*viewmodel.Conversation{remote, local} {
+		tt.ClickAt(sidebarRow(t, tt, cv.Title).Bounds.Center())
+		still(tt)
+		if a.SelectedConversation() != cv || !tt.HasText(cv.Title+" message") || a.DraftComposerOn(cv.Node, cv.ID) == nil {
+			t.Fatalf("pane still showed the previous host after selecting %q", cv.Title)
+		}
+		if !tt.HasText("Other message") || *a.panes.handle(session(other.ID)) != neighbor {
+			t.Fatal("switching hosts replaced the neighboring pane")
+		}
+	}
+	a.toggleEnlarged(a.context, session(local.ID))
+	still(tt)
+	a.Sidebar.Show(remote)
+	a.Notify()
+	still(tt)
+	if !tt.HasText("Remote message") || a.SelectedConversation() != remote {
+		t.Fatal("enlarged pane did not follow its selected host")
 	}
 }
 

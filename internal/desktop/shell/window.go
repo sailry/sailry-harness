@@ -224,7 +224,7 @@ func (a *App) View(c *ui.Context) {
 				a.nav(c)
 				ui.DynamicOn(a.route, func(route pageRoute) { a.mountPage(c, route) })
 				a.details(c)
-				ui.DynamicOn(func() panes.Target { a.Observe(); return a.panes.enlargedFrame }, func(panes.Target) { a.enlargedPane(c) })
+				ui.DynamicOn(func() paneSource { return a.paneSource(a.panes.enlargedFrame) }, func(paneSource) { a.enlargedPane(c) })
 			})
 		})
 	})
