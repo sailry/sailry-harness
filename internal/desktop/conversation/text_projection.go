@@ -364,6 +364,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	key := m.presentation(i)
 	key.target = m.actions
 	var imageSources []any
+	var direct bool
 	if m.slot != m.id && t.InputOnly && t.Delivery != NoDelivery {
 		// A draft can precede its first published feed. A plain outgoing
 		// message only needs the action owner, text and live delivery label.
@@ -428,7 +429,10 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 			}
 		}
 	} else if !m.dataReply(t) {
-		return nil
+		if !m.directHistory(t, prev) {
+			return nil
+		}
+		direct = true
 	}
 	// A fresh description of the same edit leaves the field mounted.
 	// The editor follows its submission state separately.
@@ -510,13 +514,13 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if t.Reply.Status.Active() {
 		key.elapsed = t.Reply.PhaseElapsed.Truncate(time.Second)
 	}
-	if prev != nil && !prev.bound && prev.status == t.Reply.Status && prev.key == key && (!prev.history || sameInput()) {
+	if !direct && prev != nil && !prev.bound && prev.status == t.Reply.Status && prev.key == key && (!prev.history || sameInput()) {
 		return prev
 	}
 	// Expanded and long histories can outlive many publications from a
 	// sibling. Compare the visible payload before retiring their controls.
 	r := &t.Reply
-	history := key.resources != 0 && !r.Status.Active() && r.Phase == PhaseNone
+	history := (direct || key.resources != 0) && !r.Status.Active() && r.Phase == PhaseNone
 	if history && prev != nil && prev.history && prev.status == r.Status {
 		old := prev.key
 		// A notification requires checking the snapshot, even if the feed
@@ -537,6 +541,8 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		next.history = true
 		next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
 		next.citations = slices.Clone(r.Citations)
+	} else if direct {
+		return nil
 	}
 	return next
 }

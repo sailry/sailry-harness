@@ -87,6 +87,48 @@ func TestPreviewResourceBindingsBeforeLiveFeed(t *testing.T) {
 	checkRowRefresh(t, tt, false, notify)
 }
 
+func TestDirectHistoryDuringLongStream(t *testing.T) {
+	turns := transcriptHistory(2000)
+	fail, cited, tail := &turns[len(turns)-3], &turns[len(turns)-2], &turns[len(turns)-1]
+	fail.Reply = Reply{Status: Failed, Blocks: []Block{
+		{Kind: RetryBlock, Retry: &Retry{Attempt: 2, Limit: 3, Exhausted: true}},
+		{Kind: ErrorBlock, Text: "Connection closed"},
+	}}
+	cited.Reply = Reply{Blocks: []Block{{Kind: SearchBlock, Sources: []Citation{{URI: "https://example.test/"}}},
+		{Text: "Prior result"}}, Citations: []Citation{{URI: "https://example.test/", Title: "Source"}}}
+	tail.Reply = Reply{Status: Running, Phase: Generating, Blocks: []Block{{Kind: ToolsBlock,
+		Calls: []Call{{ID: "check", Label: "Read"}}}, {Text: "Streaming"}}}
+	s, session := New(), &Session{}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Dark)
+		View(c, s, "chat", turns, session, still{})
+	}, 1100, 1400, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	tt.Frame()
+	if !tt.HasText("Prior result") || !tt.HasText("Connection closed") {
+		t.Fatal("both historical rows must be visible")
+	}
+	notify := func() { s.NotifySession("chat") }
+	update := func() { s.UpdateSession("chat", turns, session, still{}) }
+	for range 15 {
+		tail.Reply.Blocks[1].Text += "!"
+		checkRowRefresh(t, tt, false, notify)
+		checkRowRefresh(t, tt, false, update)
+	}
+	fail.Reply.Blocks[0].Retry.Attempt++
+	checkRowRefresh(t, tt, true, update)
+	cited.Reply.Citations[0].Title = "Corrected source"
+	checkRowRefresh(t, tt, true, notify)
+	cited.Reply.Blocks[1].Text = "Corrected result"
+	checkRowRefresh(t, tt, true, update)
+	if !tt.HasText("Corrected result") {
+		t.Fatal("missed an in-place history edit")
+	}
+	checkRowRefresh(t, tt, false, notify)
+}
+
 func TestPendingInputBeforeFirstFeedPublication(t *testing.T) {
 	s, session, feed := New(), &Session{}, &movingFeed{}
 	turns := []Turn{{ID: "pending", User: "Send this", InputOnly: true, Arriving: true, Delivery: Sending}}
