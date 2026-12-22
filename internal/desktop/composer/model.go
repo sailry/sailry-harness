@@ -138,6 +138,9 @@ type Context struct {
 	// and not the native worktree menu, so there is one such control.
 	PackageBranch   bool
 	CheckoutControl func(*ui.Context, bool)
+	// CheckoutKey returns the comparable owner and permissions captured
+	// by CheckoutControl. The repository binds its own branch and refs.
+	CheckoutKey func() any
 	// NoWorktreeCreate leaves New worktree out of the worktree menu: the
 	// window assembles no worktree actions.
 	NoWorktreeCreate bool

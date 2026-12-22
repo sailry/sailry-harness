@@ -14,8 +14,14 @@ func TestComposerToolbarKeepsHostAndPluginControls(t *testing.T) {
 	uitest.Parallel(t)
 	s := New("")
 	permission := ui.NewSignal("Ask")
+	worktree := "main"
 	mounts, clicks := 0, 0
 	ctx := &Context{
+		CheckoutKey: func() any { return worktree },
+		CheckoutControl: func(*ui.Context, bool) {
+			mounts++
+			ui.Button(worktree).OnClick(func() { clicks++ })
+		},
 		ToolbarSlot:        func(c *ui.Context) { mounts++; ui.Button(permission.Get).OnClick(func() { clicks++ }) },
 		ToolbarCompactSlot: func(c *ui.Context) { ui.Button("Compact") },
 	}
@@ -36,7 +42,7 @@ func TestComposerToolbarKeepsHostAndPluginControls(t *testing.T) {
 	defer tt.Close()
 	defer uitest.CheckSignals(t, tt)
 	tt.Frame()
-	for i, label := range []string{"Ask", "composer0", "composer1", "model0", "context0"} {
+	for i, label := range []string{"Ask", "composer0", "composer1", "model0", "context0", "main"} {
 		button, ok := tt.Find(label)
 		if !ok {
 			t.Fatalf("missing %q: %v", label, tt.Texts())
@@ -51,6 +57,12 @@ func TestComposerToolbarKeepsHostAndPluginControls(t *testing.T) {
 		if mounts != before || clicks != i+1 {
 			t.Fatalf("%s: extra mounts=%d, clicks=%d", label, mounts-before, clicks)
 		}
+	}
+	worktree = "topic"
+	s.Refresh(LocationPart)
+	tt.Frame()
+	if !tt.HasExactText("topic") || tt.HasExactText("main") {
+		t.Fatal("checkout kept its previous worktree")
 	}
 	permission.Set("Always ask")
 	tt.Frame()

@@ -126,6 +126,15 @@ func (r *Runtime) projectWorkspaceComposer(cv *viewmodel.Conversation, comp *com
 		if kind == composer.Git && p.git.Checkout != nil && session.Project != nil {
 			if ctx.NoWorktreeCreate {
 				ctx.PackageBranch = true
+				ctx.CheckoutKey = func() any {
+					git := r.gitComposerContext(cv.ID, comp, session, p, !ctx.Readonly)
+					return struct {
+						workspace            *workspaceProject
+						composer             *composer.State
+						id, base             string
+						draft, enabled, fork bool
+					}{p, comp, cv.ID, git.Base, git.Draft, git.Enabled, git.ForkBase != nil}
+				}
 				ctx.CheckoutControl = func(c *ui.Context, inMenu bool) {
 					p.git.Checkout(c, inMenu, r.gitComposerContext(cv.ID, comp, session, p, !ctx.Readonly))
 				}

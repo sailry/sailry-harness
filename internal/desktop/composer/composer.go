@@ -1268,8 +1268,17 @@ func (s *State) contextBar(c *ui.Context, ctx *Context, actions Actions) {
 					s.projectMenu(c, ctx, actions)
 					ui.Dynamic(func() { s.observe(LocationPart); s.hostButton(c, ctx, toolbarForm) })
 					s.worktreeMenu(c, ctx, actions, toolbarForm)
-					ui.Dynamic(func() {
+					checkout := ui.NewMemo(func() any {
 						s.observe(LocationPart)
+						if ctx.CheckoutControl == nil || ctx.CheckoutKey == nil {
+							return nil
+						}
+						return ctx.CheckoutKey()
+					})
+					ui.Dynamic(func() {
+						if checkout.Get() == nil {
+							s.observe(LocationPart)
+						}
 						if ctx.CheckoutControl != nil {
 							ctx.CheckoutControl(c, false)
 						}
