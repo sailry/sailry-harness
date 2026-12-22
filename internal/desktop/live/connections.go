@@ -388,6 +388,7 @@ func (r *Runtime) revokeNode(node string, finished func()) {
 				r.report(c, err, "pairing_failed")
 			} else if r.Preferences.Data.Devices != nil {
 				delete(*r.Preferences.Data.Devices, node)
+				r.hostNamesRevision++
 			}
 		})
 	})
@@ -506,6 +507,7 @@ func (r *Runtime) projectPeerDevices(peers []networkPeer) []viewmodel.Device {
 		}
 		if !found || remembered != old {
 			known[device.ID] = remembered
+			r.hostNamesRevision++
 		}
 		if !device.Local && device.Execution && remembered.Alias != "" {
 			devices[i].Name = remembered.Alias

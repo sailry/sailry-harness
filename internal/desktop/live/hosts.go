@@ -366,6 +366,7 @@ func (r *Runtime) projectHosts(d *viewmodel.Data) {
 	key.hostPage, key.devices = r.App.Host, r.Preferences.Data.Devices
 	key.hostsLen, key.projectedHostsLen = len(r.hosts), len(d.Hosts)
 	r.hostsProjection = key
+	r.hostNamesRevision++
 }
 
 // hostLinkError is what the host's page says of a Link failure: the copy

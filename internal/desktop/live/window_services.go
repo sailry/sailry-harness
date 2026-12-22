@@ -58,6 +58,8 @@ type windowViewHost struct {
 	locale          string
 	syncedNodes     map[protocol.NodeID]syncedNodeEntry
 	rememberedNames map[protocol.NodeID]string
+	namesRevision   uint64
+	namesPrefs      uint64
 	network         *Network
 	demoOn          bool
 	demoUsage       *preview.Usage
@@ -238,6 +240,8 @@ func (h *windowViewHost) syncState(initial bool) {
 
 	h.mu.Lock()
 	prevNodes := h.syncedNodes
+	previousNames := h.rememberedNames
+	refreshNames := !h.synced || h.namesRevision != root.hostNamesRevision || h.namesPrefs != root.prefsRevision
 	h.mu.Unlock()
 
 	for _, entry := range root.canonicalHosts() {
@@ -284,7 +288,13 @@ func (h *windowViewHost) syncState(initial bool) {
 			presetCount:    presetCount,
 		}
 	}
-	remembered := root.rememberedHostNames()
+	// The directory includes all historical devices. Rebuild only when the
+	// live hosts or shared profile change, outside the lock used by NodeLabel.
+	var remembered map[protocol.NodeID]string
+	if refreshNames {
+		remembered = root.rememberedHostNames()
+	}
+	namesChanged := refreshNames && !maps.Equal(previousNames, remembered)
 	network := root.network
 
 	demoOn := root.App != nil && root.App.DemoOn()
@@ -320,7 +330,8 @@ func (h *windowViewHost) syncState(initial bool) {
 				}
 			}
 		}
-		if !maps.Equal(h.rememberedNames, remembered) {
+		h.namesRevision, h.namesPrefs = root.hostNamesRevision, root.prefsRevision
+		if namesChanged {
 			h.rememberedNames = remembered
 			changed = true
 		}

@@ -61,6 +61,7 @@ type composerController struct {
 type hostController struct {
 	hosts                map[string]*liveHost
 	hostsProjection      hostsProjectionKey
+	hostNamesRevision    uint64
 	localHostID          string
 	localHostIDNode      protocol.NodeID
 	connections          *connectionState

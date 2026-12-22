@@ -115,3 +115,49 @@ func BenchmarkProjectHostsHistory(b *testing.B) {
 		})
 	}
 }
+
+func TestWindowHostNamesTrackDirectoryChanges(t *testing.T) {
+	r, _, id := newHostProjectionFixture(t, 512)
+	h := &windowViewHost{runtime: r}
+	h.syncState(true)
+	offline := protocol.NodeID{31: 1}
+	if got := h.nodeLabel(offline); got != "remembered" {
+		t.Fatalf("offline label = %q", got)
+	}
+	r.project()
+	r.delivered++
+	if allocs := testing.AllocsPerRun(5, func() { h.syncState(false) }); allocs >= 512 {
+		t.Fatalf("unchanged frame allocated %.0f times for 512 historical devices", allocs)
+	}
+	if !r.renameHost(id.String(), "Build lab") {
+		t.Fatal("rename failed")
+	}
+	delete(r.network.peers, id)
+	r.network.revision++
+	r.project()
+	h.syncState(false)
+	if got := h.nodeLabel(id); got != "Build lab" {
+		t.Fatalf("disconnected host lost alias: %q", got)
+	}
+	// The shared profile may change while neither window has this host online.
+	delete(*r.Preferences.Data.Devices, offline.String())
+	r.prefsRevision++
+	h.syncState(false)
+	if got := h.nodeLabel(offline); got != shortNodeID(offline.String()) {
+		t.Fatalf("forgotten host retained its old label: %q", got)
+	}
+}
+
+func BenchmarkWindowHostNamesHistory(b *testing.B) {
+	for _, history := range []int{0, 1024, 16384} {
+		b.Run(fmt.Sprint(history), func(b *testing.B) {
+			r, _, _ := newHostProjectionFixture(b, history)
+			h := &windowViewHost{runtime: r}
+			h.syncState(true)
+			b.ReportAllocs()
+			for b.Loop() {
+				h.syncState(false)
+			}
+		})
+	}
+}
