@@ -78,13 +78,45 @@ func sameTranscriptSources(a, b protocol.ConversationPage) bool {
 	return true
 }
 
+// An entry append changes the page and control facts, but the client shares
+// existing immutable parts. Keep lazy Markdown registrations for that prefix.
+// A replacement, page eviction, new image reference or worktree change still
+// invalidates them. Do not use this weaker check to cache page contents.
+func retainsTranscriptSources(a, b protocol.ConversationPage, parts []attachmentPart) bool {
+	if sameTranscriptSources(a, b) {
+		return true
+	}
+	if a.Session != b.Session || len(b.Entries) < len(a.Entries) || len(a.Runs) != len(b.Runs) {
+		return false
+	}
+	for i, run := range a.Runs {
+		next := b.Runs[i]
+		if run.Turn != next.Turn || run.Worktree != next.Worktree || !sameAttachmentFact(run.Joined, next.Joined) ||
+			(run.Input == nil) != (next.Input == nil) || run.Input != nil && !slices.Equal(run.Input.Attachments, next.Input.Attachments) {
+			return false
+		}
+	}
+	for i, old := range a.Entries {
+		next := b.Entries[i]
+		if old.ID != next.ID || old.Turn != next.Turn || len(old.Parts) != len(next.Parts) || len(old.Parts) > 0 && &old.Parts[0] != &next.Parts[0] {
+			return false
+		}
+	}
+	for _, part := range parts {
+		if part.entry >= len(a.Entries) {
+			return false
+		}
+	}
+	return true
+}
+
 func (r *Runtime) bindTranscriptPage(id protocol.SessionID, p *preparedConversation) {
 	if feed := r.conversationFeeds[id]; feed != nil {
 		if p.controls != nil && feed.bound == p.controls {
 			return
 		}
 		page := p.state.Snapshot.Page
-		if feed.bound == nil || !sameTranscriptSources(feed.boundPage, page) {
+		if feed.bound == nil || !retainsTranscriptSources(feed.boundPage, page, p.attachments) {
 			r.replaceTranscriptAttachmentSources(id)
 			feed.resourceRevision++
 			feed.roots = nil

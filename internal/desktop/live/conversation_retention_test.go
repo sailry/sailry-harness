@@ -106,8 +106,8 @@ func TestConversationFeedRetainsMountedResources(t *testing.T) {
 	publish("entry", entry)
 	r.App.NotifySession(cv.ID)
 	tt.Frame()
-	if actions.TranscriptResourceRevision() == revision || embeds == n || !tt.HasText("Accepted reply") {
-		t.Fatalf("actual page replacement did not rebind resources: %q", tt.Texts())
+	if actions.TranscriptResourceRevision() != revision || embeds != n || !tt.HasText("Accepted reply") {
+		t.Fatalf("appending another turn disturbed history or dropped text: revision=%d embeds=%d %q", actions.TranscriptResourceRevision(), embeds, tt.Texts())
 	}
 	key := attachmentKey(cv.ID, "remote/"+url)
 	cache.failed[key] = true
@@ -159,5 +159,28 @@ func TestTranscriptQueueAttachmentBinding(t *testing.T) {
 	input.Attachments = nil
 	if samePageMetadata(page, protocol.ConversationPage{Session: id, Runs: copyPage.Runs, Queue: page.Queue, Revision: page.Revision}) {
 		t.Fatal("replacement input was ignored")
+	}
+}
+
+func TestTranscriptAppendRetainsOnlyUnchangedSources(t *testing.T) {
+	page := cacheTestPage(protocol.SessionID{1}, 1, "Original")
+	next := page
+	next.Runs = append([]protocol.ConversationRun(nil), page.Runs...)
+	next.Runs[0].Revision++
+	next.Entries = append(append([]protocol.ConversationEntry(nil), page.Entries...), protocol.ConversationEntry{ID: "tool", Parts: []protocol.ConversationPart{{Kind: "tool_call"}}})
+	if !retainsTranscriptSources(page, next, nil) || samePageMetadata(page, next) {
+		t.Fatal("tool append should only invalidate page metadata")
+	}
+	if retainsTranscriptSources(page, next, []attachmentPart{{entry: len(page.Entries)}}) {
+		t.Fatal("new resource ignored")
+	}
+	next.Runs[0].Worktree[0]++
+	if retainsTranscriptSources(page, next, nil) {
+		t.Fatal("worktree change ignored")
+	}
+	next.Runs[0] = page.Runs[0]
+	next.Entries[0].Parts = []protocol.ConversationPart{{Kind: "text", Data: "Correction"}}
+	if retainsTranscriptSources(page, next, nil) {
+		t.Fatal("replacement ignored")
 	}
 }
