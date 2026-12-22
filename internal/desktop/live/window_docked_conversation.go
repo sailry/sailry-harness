@@ -676,6 +676,7 @@ func (mounted *windowDockedConversation) projectDockedComposer(c *ui.Context, ta
 	context, actions := r.scopedConversation(c, target, comp, draftScope, mounted)
 	if r.App.LongTasks && (context.DiscussionOnly || mounted.spec.ProjectMentions) {
 		context.LongTaskMode = &r.App.LongTaskMode
+		context.LongTaskModeChanged = r.App.Notify
 	}
 	if profile := mounted.spec.Profile; profile != nil {
 		context.SingleModel, context.HideDevelopment = true, profile.HideDevelopment

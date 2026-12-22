@@ -25,6 +25,7 @@ type Context struct {
 	// LongTaskMode is the profile preference shared by all eligible composers.
 	// A nil binding hides the feature and never opts a turn in.
 	LongTaskMode                                  *bool
+	LongTaskModeChanged                           func()
 	ModelPicker                                   func(*ui.Context, kit.ModelSelectProps)
 	ModelControl                                  func(c *ui.Context, label, draft string, compact bool, open *bool, width float32, hint *TrayNotice, controls func(*ui.Context))
 	ModelControlHint                              *TrayNotice

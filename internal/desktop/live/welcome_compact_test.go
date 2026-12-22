@@ -147,7 +147,6 @@ func TestLongTaskPreferenceSurvivesRelaunch(t *testing.T) {
 		t.Fatal("the new session lost the saved long task toggle")
 	}
 	click(t, window, ui.RoleButton, label)
-	notifyWindow(r.App)
 	window.Frame()
 	r.workers.Wait()
 	if r.App.LongTaskMode || preferences.Open(path).Data.LongTaskMode {

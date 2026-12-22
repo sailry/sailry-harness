@@ -921,9 +921,18 @@ func (s *State) longTaskButton(c *ui.Context, ctx *Context) longTaskButton {
 
 func (s *State) longTaskControl(c *ui.Context, ctx *Context, v longTaskButton) {
 	label := i18n.T(c, "composer_long_task")
+	setMode := func(on bool) {
+		*ctx.LongTaskMode = on
+		s.Refresh(ToolbarPart)
+		// This preference also belongs to sibling composers and the
+		// profile. Publish it with the click that changes the toolbar.
+		if ctx.LongTaskModeChanged != nil {
+			ctx.LongTaskModeChanged()
+		}
+	}
 	if !v.selected && !v.active {
 		kit.IconButtonHint(c, icons.Clock, label, v.hint, 32, false).Style(style.Radius(16)).Disabled(!v.available).
-			Style(style.NoShrink(true)).OnClick(func() { *ctx.LongTaskMode = true; s.Refresh(ToolbarPart) })
+			Style(style.NoShrink(true)).OnClick(func() { setMode(true) })
 		return
 	}
 	// The submitted status and the idle toggle share geometry and ink.
@@ -932,7 +941,7 @@ func (s *State) longTaskControl(c *ui.Context, ctx *Context, v longTaskButton) {
 	if v.active {
 		base = ui.Row().Role(ui.RoleStatus)
 	} else {
-		base = ui.ButtonBase().AccessSelected(true).OnClick(func() { *ctx.LongTaskMode = false; s.Refresh(ToolbarPart) })
+		base = ui.ButtonBase().AccessSelected(true).OnClick(func() { setMode(false) })
 	}
 	chip := kit.Subtle(c, base, kit.SubtleProps{Text: label, Icon: icons.Clock, Color: theme.Of(c).Info, Selected: true}).Style(style.NoShrink(true))
 	if v.active {

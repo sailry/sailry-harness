@@ -1145,6 +1145,7 @@ func (a *App) projectSession(c *ui.Context, cv *preview.Conversation, comp *comp
 	}
 	if a.LongTasks {
 		ctx.LongTaskMode = &a.LongTaskMode
+		ctx.LongTaskModeChanged = a.Notify
 	}
 	ctx.EnterQueuesWhenRunning = a.Settings.MessageSendMode == 1
 	if ctx.Placeholder == "" && a.ComposerPlaceholder != nil {
