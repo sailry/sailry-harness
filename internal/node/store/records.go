@@ -7,6 +7,7 @@ import (
 	"errors"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
+	"github.com/sailry/sailry-harness/internal/turso"
 	"lukechampine.com/blake3"
 )
 
@@ -56,8 +57,7 @@ func PutBlob(ctx context.Context, connection *sql.Conn, data []byte) (string, er
 }
 
 func GetBlob(ctx context.Context, connection *sql.Conn, digest string) ([]byte, error) {
-	var data []byte
-	err := connection.QueryRowContext(ctx, "SELECT bytes FROM agent_blobs WHERE digest=?1", digest).Scan(&data)
+	data, err := turso.QueryBlob(ctx, connection, "SELECT bytes FROM agent_blobs WHERE digest=?1", digest)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "conversation asset is unavailable"}
 	}

@@ -175,3 +175,102 @@ func TestStoredJSONFixtures(t *testing.T) {
 		})
 	}
 }
+
+// A query may release its statement before a media request consumes the
+// bytes. Subsequent reads and connection reuse must never overwrite them.
+func TestBlobOwnershipAcrossStatements(t *testing.T) {
+	t.Parallel()
+	_, _, storage := schemaFixture(t)
+	ctx := t.Context()
+	payload := bytes.Repeat([]byte("owned media"), 100000)
+	var first, other, empty string
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		var err error
+		if first, err = PutBlob(ctx, db, payload); err != nil {
+			return err
+		}
+		if other, err = PutBlob(ctx, db, bytes.Repeat([]byte{42}, len(payload))); err != nil {
+			return err
+		}
+		empty, err = PutBlob(ctx, db, nil)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var keep []byte
+	if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+		var err error
+		if keep, err = GetBlob(ctx, db, first); err != nil {
+			return err
+		}
+		mutated, err := GetBlob(ctx, db, first)
+		if err != nil {
+			return err
+		}
+		mutated[0] ^= 0xff
+		for range 3 {
+			sibling, err := GetBlob(ctx, db, other)
+			if err != nil {
+				return err
+			}
+			if len(sibling) != len(payload) || sibling[0] != 42 {
+				return errors.New("wrong sibling blob")
+			}
+		}
+		if got, err := GetBlob(ctx, db, empty); err != nil || len(got) != 0 {
+			return errors.New("empty blob was lost")
+		}
+		var f *protocol.Fault
+		if _, err = GetBlob(ctx, db, "absent"); !errors.As(err, &f) || f.Code != protocol.ErrorCodeNotFound {
+			return errors.New("missing blob did not report not found")
+		}
+		cancelled, cancel := context.WithCancel(ctx)
+		cancel()
+		if _, err = GetBlob(cancelled, db, first); !errors.Is(err, context.Canceled) {
+			return errors.New("ignored cancelled read")
+		}
+		got, err := GetBlob(ctx, db, first)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(got, payload) {
+			return errors.New("writes to a result reached storage")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(keep, payload) {
+		t.Fatal("blob aliased a later result")
+	}
+}
+
+func BenchmarkReadMediaBlob(b *testing.B) {
+	_, _, storage := schemaFixture(b)
+	ctx := b.Context()
+	data := make([]byte, 1<<20)
+	var id string
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		var err error
+		id, err = PutBlob(ctx, db, data)
+		return err
+	}); err != nil {
+		b.Fatal(err)
+	}
+	if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+		b.SetBytes(int64(len(data)))
+		b.ReportAllocs()
+		for b.Loop() {
+			v, err := GetBlob(ctx, db, id)
+			if err != nil {
+				return err
+			}
+			if len(v) != len(data) {
+				return errors.New("wrong blob length")
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatal(err)
+	}
+}
