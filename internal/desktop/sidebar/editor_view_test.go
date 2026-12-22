@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	st "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -26,6 +27,37 @@ func renderEditorDialog(t *testing.T, s *State) *ui.Tester {
 	tester.SetLocale("en")
 	tester.Frame()
 	return tester
+}
+
+func TestProjectAppearanceSurvivesThemeChanges(t *testing.T) {
+	s := New(preview.Load(), preview.Big)
+	s.OpenEditor(nil)
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.System)
+		Dialogs(c, s)
+	}, 800, 760)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Advance(time.Second)
+	for _, key := range []string{"project_appearance", "project_color_blue", "project_icon_terminal"} {
+		if err := tt.Click(i18n.In("en", key)); err != nil {
+			t.Fatal(err)
+		}
+		tt.Advance(time.Second)
+	}
+	for _, dark := range []bool{true, false} {
+		tt.SetDark(dark)
+		tt.Advance(time.Second)
+		if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "project_icon_terminal")); !ok {
+			t.Fatal("theme change dismissed the appearance picker")
+		}
+	}
+	tt.Key(0, ui.KeyEscape)
+	tt.Advance(time.Second)
+	if draft := s.Draft(); !draft.Open || draft.Icon != "terminal" || draft.Color != "blue" {
+		t.Fatal("Escape should dismiss only the picker and retain the draft")
+	}
 }
 
 func TestProjectEditorDirectoryCard(t *testing.T) {

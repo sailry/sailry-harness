@@ -59,9 +59,12 @@ func (s *State) editorDialog(c *ui.Context) {
 			}, nil)
 			ui.Dynamic(func() {
 				f := fields.Get()
-				p := theme.Of(c)
+				placeholder := func() st.Color { return theme.Of(c).HeadingInk() }
 				frame := func(start, end float32) ui.Element {
-					return ui.Row().Key("box").Style(st.Height(32), st.PaddingStart(start), st.PaddingEnd(end), st.Gap(4), st.Radius(p.Radius), st.BorderWidth(1), st.BorderColor(p.Input), st.FocusWithin(st.BorderColor(p.Ring)), st.Align(st.Center))
+					return ui.Row().Key("box").Style(st.Height(32), st.PaddingStart(start), st.PaddingEnd(end), st.Gap(4), st.BorderWidth(1), st.Align(st.Center), st.Dynamic(func() st.Attr {
+						p := theme.Of(c)
+						return st.Of(st.Radius(p.Radius), st.BorderColor(p.Input), st.FocusWithin(st.BorderColor(p.Ring)))
+					}))
 				}
 				bind := func(target *string) *ui.Signal[string] {
 					v := ui.NewSignal(*target)
@@ -83,7 +86,7 @@ func (s *State) editorDialog(c *ui.Context) {
 						frame(2, 8).Children(func() {
 							kit.AppearancePicker(c, bind(&e.Icon), bind(&e.Color), e.Pending).Key("appearance")
 							in := ui.TextInputBase(name).Placeholder(i18n.T(c, "project_name_placeholder")).OnChange(func() { e.Name = name.Peek() })
-							in.Key("input").Label(i18n.T(c, "project_name")).Disabled(e.Pending).Style(st.Grow(1), st.FontSize(kit.RowFont), st.PlaceholderColor(p.HeadingInk()))
+							in.Key("input").Label(i18n.T(c, "project_name")).Disabled(e.Pending).Style(st.Grow(1), st.FontSize(kit.RowFont), st.PlaceholderColor(placeholder))
 						})
 					})
 					if !s.HideHosts {
@@ -129,12 +132,12 @@ func (s *State) editorDialog(c *ui.Context) {
 						}
 						frame(10, 2).Children(func() {
 							in := ui.TextInputBase(path).Placeholder(i18n.T(c, "project_path_placeholder")).OnChange(func() { e.Path = path.Peek(); e.suggestName(); name.Set(e.Name) })
-							in.Key("input").Label(label).Disabled(e.Pending).Style(st.Grow(1), st.FontSize(kit.RowFont), st.PlaceholderColor(p.HeadingInk()))
+							in.Key("input").Label(label).Disabled(e.Pending).Style(st.Grow(1), st.FontSize(kit.RowFont), st.PlaceholderColor(placeholder))
 							kit.IconButton(c, icons.FolderOpen, i18n.T(c, "directory_title"), 28, false).Key("browse").Disabled(e.Pending || f.offline).OnClick(func() { s.browse(c, false) })
 						})
 						if e.cloning() {
 							ui.Show(func() bool { return CheckClone(name.Get(), repo.Get(), path.Get()) == "" }, func() {
-								ui.Text(func() string { return Destination(path.Get(), name.Get()) }).Style(st.TextColor(p.Description()), st.FontSize(kit.RowFont), st.LineHeight(1.4))
+								ui.Text(func() string { return Destination(path.Get(), name.Get()) }).Style(st.TextColor(func() st.Color { return theme.Of(c).Description() }), st.FontSize(kit.RowFont), st.LineHeight(1.4))
 							})
 						}
 					})
@@ -155,11 +158,17 @@ func (s *State) editorDialog(c *ui.Context) {
 }
 
 func (s *State) projectDirectoryCard(c *ui.Context, path *ui.Signal[string], disabled bool) {
-	p := theme.Of(c)
+	muted := func() st.Color { return theme.Of(c).MutedForeground }
 	over := ui.NewSignal(false)
-	card := ui.ButtonBase().Key("browse").Disabled(disabled).Style(st.Width(st.Fill), st.Height(76), st.Padding(12), st.Gap(8), st.Align(st.Center), st.Justify(st.Center), st.Radius(p.RadiusLg), st.BorderWidth(1), st.BorderColor(kit.DashedBorder(p)), st.BorderStyle(st.Dashed))
+	card := ui.ButtonBase().Key("browse").Disabled(disabled).Style(st.Width(st.Fill), st.Height(76), st.Padding(12), st.Gap(8), st.Align(st.Center), st.Justify(st.Center), st.BorderWidth(1), st.BorderStyle(st.Dashed), st.Dynamic(func() st.Attr {
+		p := theme.Of(c)
+		return st.Of(st.Radius(p.RadiusLg), st.BorderColor(kit.DashedBorder(p)))
+	}))
 	if !disabled {
-		card.Style(st.Cursor(st.CursorPointer), st.Hover(st.Background(p.Hover)), st.FocusWithin(st.BorderColor(p.Ring)), st.When(over, st.Background(p.Hover), st.BorderColor(p.Ring))).OnClick(func() { s.browse(c, false) }).OnFileDragOver(over.Set).OnFileDrop(func(paths []string) {
+		card.Style(st.Cursor(st.CursorPointer), st.Dynamic(func() st.Attr {
+			p := theme.Of(c)
+			return st.Of(st.Hover(st.Background(p.Hover)), st.FocusWithin(st.BorderColor(p.Ring)), st.When(over.Get(), st.Background(p.Hover), st.BorderColor(p.Ring)))
+		})).OnClick(func() { s.browse(c, false) }).OnFileDragOver(over.Set).OnFileDrop(func(paths []string) {
 			over.Set(false)
 			if !singleLocalDirectory(paths) {
 				kit.Toast(c, kit.Failed, i18n.T(c, "project_path_invalid_drop"))
@@ -176,7 +185,7 @@ func (s *State) projectDirectoryCard(c *ui.Context, path *ui.Signal[string], dis
 		return i18n.T(c, "directory_title")
 	}
 	card.Label(label).Description(path.Get).Children(func() {
-		ui.Icon(icons.FolderOpen).Style(st.FontSize(20), st.TextColor(p.MutedForeground), st.Shrink(0))
+		ui.Icon(icons.FolderOpen).Style(st.FontSize(20), st.TextColor(muted), st.Shrink(0))
 		ui.Show(func() bool { return path.Get() != "" && !over.Get() }, func() {
 			ui.Text(path.Get).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.Ellipsis("…"), st.Grow(1), st.Shrink(1), st.MinWidth(0))
 		})
@@ -188,7 +197,7 @@ func (s *State) projectDirectoryCard(c *ui.Context, path *ui.Signal[string], dis
 				return label()
 			}
 			return i18n.T(c, "project_path_drop")
-		}).Style(st.FontSize(kit.RowFont), st.TextColor(p.MutedForeground))
+		}).Style(st.FontSize(kit.RowFont), st.TextColor(muted))
 	})
 	ui.DynamicOn(path.Get, func(value string) {
 		if value != "" {
