@@ -170,88 +170,112 @@ func IconTile(c *ui.Context, name, icon, tint string, fallback *ui.SVG, size flo
 
 func plugins(c *ui.Context, s *State) {
 	m := s.Model
-	ui.DynamicOn(m.observe, func(uint64) {
-		if m.packageTargetOffline() {
+	type target struct {
+		node    string
+		offline bool
+	}
+	host := ui.NewMemo(func() target { m.observe(); return target{m.managedNodeID(), m.packageTargetOffline()} })
+	ui.Dynamic(func() {
+		if host.Get().offline {
 			settingsTargetStatus(c, "connections_offline")
 			return
 		}
 		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-		installed := Classified(m.Packages, preview.KindPlugin)
-		updates := 0
-		for _, i := range installed {
-			if p := &m.Packages[i]; Update(p) {
-				updates++
-			}
+		type toolbarState struct {
+			filter                             EnabledFilter
+			empty, checking, checked, updating bool
+			updates                            int
 		}
-		// The header: Check updates, Download and Install; after a check found
-		// updates, Update all and Review updates for their changes.
+		toolbar := ui.NewMemo(func() toolbarState {
+			m.observe()
+			state := toolbarState{filter: m.pluginFilter, empty: true, checking: m.Busy[BusyPluginUpdates], checked: m.checked}
+			for _, i := range Classified(m.Packages, preview.KindPlugin) {
+				state.empty = false
+				if Update(&m.Packages[i]) {
+					state.updates++
+				}
+				if m.checked && m.Busy[BusyPackage+m.Packages[i].ID] {
+					state.updating = true
+				}
+			}
+			return state
+		})
 		body := ui.Column().Key("installed").Style(style.Width(style.Fill), style.Gap(16))
-
 		body.Children(func() {
-			CatalogToolbar(c, func() {
-				m.pluginFilter.Tabs(c, t("plugins_installed"), m.Refresh)
-			}, func() {
-				kit.SecondaryBusy(c, t("plugins_check_updates"), m.Busy[BusyPluginUpdates]).Key("check").Disabled(len(installed) == 0 || m.Busy[BusyPluginUpdates]).OnClick(func() {
-					if m.PackageActions != nil && m.PackageActions.CheckUpdates != nil {
-						m.PackageActions.CheckUpdates(preview.KindPlugin)
-						return
-					}
-					m.checked = true
-					m.Refresh()
-					switch {
-					case updates == 0:
-						kit.Toast(c, kit.Done, t("plugins_up_to_date"))
-					default:
-						kit.Toast(c, kit.Done, t("plugins_updates_found", "count", updates))
-					}
-				})
-				if m.checked && updates > 0 {
-					updating := false
-					for _, index := range installed {
-						updating = updating || m.Busy[BusyPackage+m.Packages[index].ID]
-					}
-					kit.SecondaryBusy(c, t("plugins_update_all"), updating).Key("update-all").OnClick(func() {
-						if m.PackageActions != nil && m.PackageActions.Update != nil {
-							var names []string
-							for _, index := range installed {
-								if p := m.Packages[index]; Update(&p) {
-									names = append(names, p.ID)
-								}
-							}
-							m.PackageActions.Update(names)
+			ui.Dynamic(func() {
+				state := toolbar.Get()
+				updates := state.updates
+				CatalogToolbar(c, func() {
+					m.pluginFilter.Tabs(c, t("plugins_installed"), m.Refresh)
+				}, func() {
+					kit.SecondaryBusy(c, t("plugins_check_updates"), state.checking).Key("check").Disabled(state.empty || state.checking).OnClick(func() {
+						if m.PackageActions != nil && m.PackageActions.CheckUpdates != nil {
+							m.PackageActions.CheckUpdates(preview.KindPlugin)
 							return
 						}
-						notice(c)
+						m.checked = true
+						m.Refresh()
+						switch {
+						case updates == 0:
+							kit.Toast(c, kit.Done, t("plugins_up_to_date"))
+						default:
+							kit.Toast(c, kit.Done, t("plugins_updates_found", "count", updates))
+						}
 					})
-				}
-				if m.checked && updates > 0 {
-					kit.Secondary(c, t("plugins_review_updates")).Key("review").OnClick(func() {
-						m.updates = pluginUpdates{open: true, chosen: map[string]bool{}}
+					if state.checked && updates > 0 {
+						kit.SecondaryBusy(c, t("plugins_update_all"), state.updating).Key("update-all").OnClick(func() {
+							if m.PackageActions != nil && m.PackageActions.Update != nil {
+								var names []string
+								for _, index := range Classified(m.Packages, preview.KindPlugin) {
+									if p := m.Packages[index]; Update(&p) {
+										names = append(names, p.ID)
+									}
+								}
+								m.PackageActions.Update(names)
+								return
+							}
+							notice(c)
+						})
+					}
+					if state.checked && updates > 0 {
+						kit.Secondary(c, t("plugins_review_updates")).Key("review").OnClick(func() {
+							m.updates = pluginUpdates{open: true, chosen: map[string]bool{}}
+							m.Refresh()
+						})
+					}
+					kit.Secondary(c, t("plugins_download")).Key("download").OnClick(func() {
+						m.download = pluginDownload{open: true, generation: m.download.generation + 1}
 						m.Refresh()
 					})
-				}
-				kit.Secondary(c, t("plugins_download")).Key("download").OnClick(func() {
-					m.download = pluginDownload{open: true, generation: m.download.generation + 1}
-					m.Refresh()
+					kit.Primary(c, t("plugins_install"), false).Key("install").Children(func() { ui.Text(t("plugins_install")).Style(style.FontSize(kit.RowFont)) }).
+						OnClick(func() { m.install = pluginInstall{open: true, generation: m.install.generation + 1}; m.Refresh() })
 				})
-				kit.Primary(c, t("plugins_install"), false).Key("install").Children(func() { ui.Text(t("plugins_install")).Style(style.FontSize(kit.RowFont)) }).
-					OnClick(func() { m.install = pluginInstall{open: true, generation: m.install.generation + 1}; m.Refresh() })
 			})
-			var shown []int
-			for _, i := range installed {
-				if m.pluginFilter.Matches(m.Packages[i].Enabled) {
-					shown = append(shown, i)
-				}
-			}
-			if len(shown) == 0 {
-				kit.Result(c, kit.ResultProps{Icon: icons.Puzzle, Title: t("plugins_empty"), Card: true})
-				return
-			}
-			ui.Dynamic(func() {
-				kit.CatalogGrid(c, kit.CatalogWidth(c, body), func() {
-					for _, i := range shown {
-						pluginCard(c, s, &m.Packages[i])
+			// Keep adjacent switches and menus mounted when another package
+			// changes, even if the controller replaces the whole catalog.
+			cards := ui.NewMemoFunc(func() []pluginTile {
+				m.observe()
+				var rows []pluginTile
+				for i := range m.Packages {
+					p := &m.Packages[i]
+					if !p.Installed || p.Kind != preview.KindPlugin || !m.pluginFilter.Matches(p.Enabled) {
+						continue
 					}
+					description := p.Description
+					if msg := compatibility(c, p); msg != "" && Update(p) {
+						description = msg
+					}
+					rows = append(rows, pluginTile{id: p.ID, name: p.Name, description: description, version: p.Version, icon: p.Icon, tint: p.Tint, enabled: p.Enabled, update: Update(p), busy: m.Busy[BusyPackage+p.ID]})
+				}
+				return rows
+			}, slices.Equal)
+			ui.Show(func() bool { return len(cards.Get()) == 0 }, func() {
+				kit.Result(c, kit.ResultProps{Icon: icons.Puzzle, Title: t("plugins_empty"), Card: true})
+			}, func() {
+				kit.ResponsiveCatalogGrid(c, body, func() {
+					ui.For(cards.Get, func(p pluginTile) string { return p.id }, func(p pluginTile) {
+						ui.Dynamic(func() { pluginCard(c, s, p) })
+					})
 				})
 			})
 		})
@@ -303,42 +327,49 @@ func plugins(c *ui.Context, s *State) {
 	})
 }
 
+type pluginTile struct {
+	id, name, description, version, icon, tint string
+	enabled, update, busy                      bool
+}
+
 // pluginCard is the plugin's card opening its details, its update, switch and
 // menu (information, configure, update, uninstall).
-func pluginCard(c *ui.Context, s *State, p *preview.Package) {
+func pluginCard(c *ui.Context, s *State, p pluginTile) {
 	m := s.Model
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	desc := p.Description
-	if msg := compatibility(c, p); msg != "" && Update(p) {
-		desc = msg
-	}
-	busy := m.Busy[BusyPackage+p.ID]
-	kit.CatalogResource(c, p.ID, p.Name, desc, p.Version, func() { IconTile(c, p.Name, p.Icon, p.Tint, icons.Puzzle, kit.TileSize) }, func() { s.ShowDetails(DetailPlugin, p.ID) }, func() {
+	busy := p.busy
+	kit.CatalogResource(c, p.id, p.name, p.description, p.version, func() { IconTile(c, p.name, p.icon, p.tint, icons.Puzzle, kit.TileSize) }, func() { s.ShowDetails(DetailPlugin, p.id) }, func() {
 		if busy {
 			// Its update, switch or removal runs: the spinner, and no press.
-			kit.BusyAction(c, p.Name).Key("busy")
-		} else if Update(p) {
+			kit.BusyAction(c, p.name).Key("busy")
+		} else if p.update {
 			kit.Action(c, icons.Download, t("plugins_update_available"), false).Key("update").OnClick(func() {
 				if m.PackageActions != nil && m.PackageActions.Update != nil {
-					m.PackageActions.Update([]string{p.ID})
+					m.PackageActions.Update([]string{p.id})
 					return
 				}
 				notice(c)
 			})
 		}
-		enabled := ui.NewSignal(p.Enabled)
-		ui.Switch(enabled, "").Key("enabled").Label(t("plugins_enabled") + " " + p.Name).Disabled(busy).OnChange(func() {
-			p.Enabled = enabled.Peek()
-			if m.pluginFilter.tab != 0 {
-				defer m.Refresh()
+		enabled := ui.NewSignal(p.enabled)
+		ui.Switch(enabled, "").Key("enabled").Label(t("plugins_enabled") + " " + p.name).Disabled(busy).OnChange(func() {
+			current := m.pkg(p.id)
+			if current == nil || !current.Installed {
+				return
 			}
+			current.Enabled = enabled.Peek()
+			defer m.Refresh()
 			if m.PackageActions != nil && m.PackageActions.Toggle != nil {
-				m.PackageActions.Toggle(p.ID, p.Enabled)
+				m.PackageActions.Toggle(p.id, current.Enabled)
 			}
 		})
-		kit.MenuButton(c, "plugin-menu-"+p.ID, func(b ui.Element) {
+		kit.MenuButton(c, "plugin-menu-"+p.id, func(b ui.Element) {
 			kit.IconLook(c, b, icons.EllipsisVertical, t("more"), "", 28, false)
 		}, func(menu *kit.Menu) {
+			p := m.pkg(p.id)
+			if p == nil || !p.Installed {
+				return
+			}
 			if menu.Item(t("plugins_information")).Icon(icons.Info).Chosen() {
 				s.ShowDetails(DetailPlugin, p.ID)
 			}

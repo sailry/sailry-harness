@@ -111,22 +111,44 @@ func backupLast(c *ui.Context, last BackupLast) {
 func backup(c *ui.Context, m *Model) {
 	d := &m.backups
 	t := func(k string) string { return i18n.T(c, k) }
-	ui.Dynamic(func() {
+	type availability struct {
+		status      string
+		unavailable bool
+	}
+	scope := ui.NewMemo(func() availability {
 		m.observe()
-		a := m.BackupActions
+		if a := m.BackupActions; a != nil {
+			return availability{a.Status, a.ArchiveUnavailable}
+		}
+		return availability{}
+	})
+	ui.Dynamic(func() {
+		scope := scope.Get()
 		kit.Group(c, "backup", "", "", nil, func() {
-			if a != nil && a.Status != "" {
-				settingsTargetStatus(c, a.Status)
-				if a.ArchiveUnavailable {
+			if scope.status != "" {
+				settingsTargetStatus(c, scope.status)
+				if scope.unavailable {
 					return
 				}
 			}
 			kit.Card(c, func() {
-				if a == nil || a.Status == "" {
-					backupStorageRows(c, m)
-					configurationRows(c, m)
+				if scope.status == "" {
+					backupControls(c, m)
 				}
-				backupArchiveRows(c, m)
+				type archiveKey struct {
+					actions                                                 *BackupActions
+					locked, blocked, empty, noSessions, archiving, deleting bool
+				}
+				archive := ui.NewMemo(func() archiveKey {
+					m.observe()
+					a := m.BackupActions
+					return archiveKey{
+						actions: a, locked: a != nil && (a.ArchiveUnavailable || a.ArchiveBusy), blocked: a != nil && a.ArchiveBlocked,
+						empty: m.Sessions == 0, noSessions: m.Live && m.Sessions == 0 && len(m.Archived) == 0,
+						archiving: m.Busy[BusyBackup+"archive"], deleting: m.Busy[BusyBackup+"delete"],
+					}
+				})
+				ui.Dynamic(func() { archive.Get(); backupArchiveRows(c, m) })
 			})
 		})
 	})
@@ -208,10 +230,46 @@ func backup(c *ui.Context, m *Model) {
 	})
 }
 
+// Storage drafts and archive selections are published on the same model.
+// Only rebind controls when their displayed values or owning Node change.
+func backupControls(c *ui.Context, m *Model) {
+	type storage struct {
+		actions                                *BackupActions
+		pending, scheduled, passphrase, target bool
+		keep                                   int
+		last                                   BackupLast
+		busy                                   [5]bool
+	}
+	state := ui.NewMemo(func() storage {
+		m.observe()
+		b := &m.Backup
+		k := storage{actions: m.BackupActions, pending: b.Pending, scheduled: b.Draft.Schedule,
+			passphrase: b.Saved.PassphraseSet, target: backupConfigured(b.Saved), keep: b.Saved.Keep, last: b.Saved.Last}
+		for i, action := range [...]string{"storage", "export", "now", "import", "clean-storage"} {
+			k.busy[i] = m.Busy[BusyBackup+action]
+		}
+		return k
+	})
+	ui.Dynamic(func() { state.Get(); backupStorageRows(c, m) })
+	type config struct {
+		actions                       *ConfigurationActions
+		pending, exporting, importing bool
+	}
+	configuration := ui.NewMemo(func() config {
+		m.observe()
+		return config{m.ConfigurationActions, m.Backup.Pending, m.Busy[BusyBackup+"configuration-export"], m.Busy[BusyBackup+"configuration-import"]}
+	})
+	ui.Dynamic(func() { configuration.Get(); configurationRows(c, m) })
+}
+
+func backupConfigured(t BackupTarget) bool {
+	return t.PassphraseSet && (t.Tab == 2 && t.Directory != "" || t.Tab < 2 && t.Endpoint != "")
+}
+
 func backupStorageRows(c *ui.Context, m *Model) {
 	b, d, a := &m.Backup, &m.backups, m.BackupActions
 	t := func(k string) string { return i18n.T(c, k) }
-	target := b.Saved.PassphraseSet && (b.Saved.Tab == 2 && b.Saved.Directory != "" || b.Saved.Tab < 2 && b.Saved.Endpoint != "")
+	target := backupConfigured(b.Saved)
 	entry := func(key, title, action string, run func()) {
 		kit.Entry(c, key, func() { ui.Text(title).Style(style.FontSize(kit.RowFont)) }, nil, func() {
 			kit.TextActionBusy(c, action, b.Pending, m.Busy[BusyBackup+key]).Key("action").OnClick(run)
@@ -245,27 +303,36 @@ func backupStorageRows(c *ui.Context, m *Model) {
 	if b.Draft.Schedule {
 		kit.Row(c, "time", t("backup_schedule_time"), "", func() {
 			value := ui.NewSignal(b.Draft.Time)
+			ui.Watch(func() time.Time { m.observe(); return b.Draft.Time }, func(t, _ time.Time) { value.Set(t) })
 			ui.TimeInput(value).Key("time").Label(t("backup_schedule_time")).Disabled(b.Pending).OnChange(func() {
 				b.Draft.Time = value.Peek()
 				changed(false)
 			})
 		})
 		kit.Row(c, "timezone", t("backup_timezone"), "", func() {
-			textInput(&b.Draft.Timezone).Key("input").Label(t("backup_timezone")).Style(style.Width(192)).Disabled(b.Pending).OnChange(func() { changed(false) })
+			value := ui.NewSignal(b.Draft.Timezone)
+			ui.Watch(func() string { m.observe(); return b.Draft.Timezone }, func(t, _ string) { value.Set(t) })
+			ui.TextInput(value).Key("input").Label(t("backup_timezone")).Style(style.Width(192)).Disabled(b.Pending).OnChange(func() { b.Draft.Timezone = value.Peek(); changed(false) })
 		})
 	}
-	counts, labels := backupKeepOptions(c, b.Saved.Keep)
-	chosen := slices.Index(counts, b.Saved.Keep)
-	kit.Row(c, "keep", t("backup_keep"), "", func() {
-		Pick(c, "keep", t("backup_keep"), &chosen, labels, b.Pending).Style(style.Width(160)).OnChange(func() {
-			defer m.Refresh()
-			// Keeping fewer deletes stored backups: confirmed first.
-			// Keeping all deletes nothing and is saved at once.
-			if d.keep = counts[chosen]; d.keep > 0 {
-				d.keeping = true
-				return
-			}
-			m.keepBackups(c, 0)
+	// The picker is optimistic. Reset its local choice to the saved value
+	// when confirmation is opened or cancelled, leaving the form mounted.
+	keeping := ui.NewMemo(func() bool { m.observe(); return d.keeping })
+	ui.Dynamic(func() {
+		keeping.Get()
+		counts, labels := backupKeepOptions(c, b.Saved.Keep)
+		chosen := slices.Index(counts, b.Saved.Keep)
+		kit.Row(c, "keep", t("backup_keep"), "", func() {
+			Pick(c, "keep", t("backup_keep"), &chosen, labels, b.Pending).Style(style.Width(160)).OnChange(func() {
+				defer m.Refresh()
+				// Keeping fewer deletes stored backups: confirmed first.
+				// Keeping all deletes nothing and is saved at once.
+				if d.keep = counts[chosen]; d.keep > 0 {
+					d.keeping = true
+					return
+				}
+				m.keepBackups(c, 0)
+			})
 		})
 	})
 	export := t("backup_configure")
