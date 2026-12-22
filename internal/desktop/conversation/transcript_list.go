@@ -3,6 +3,7 @@ package conversation
 import (
 	"context"
 	"reflect"
+	"slices"
 	"strings"
 	"time"
 
@@ -64,6 +65,9 @@ type mountedStream struct {
 	phaseElapsed *ui.Signal[time.Duration]
 	input        projectedAttachments
 	prefix       []Block
+	tools        *liveToolRun
+	guidance     guidanceSnapshot
+	citations    []Citation
 }
 
 // Keep the shape by value: the host may reuse the very same pointers and
@@ -90,13 +94,13 @@ func (m *sessionMount) streamTail() (streamShape, string) {
 	}
 	t := &m.turns[len(m.turns)-1]
 	r := &t.Reply
-	if !r.Status.Active() || len(r.Citations) > 0 || len(t.Segments) > 0 || t.Editing != nil || t.InputOnly || t.Arriving || t.Marker != nil || t.Compaction != nil || t.ExternalSender != nil || t.Origin != nil || t.Delivery != NoDelivery {
+	if !r.Status.Active() || len(r.Citations) > maxProjectedItems || len(t.Segments) > maxProjectedItems || t.Editing != nil || t.InputOnly || t.Arriving || t.Marker != nil || t.Compaction != nil || t.ExternalSender != nil || t.Origin != nil || t.Delivery != NoDelivery {
 		return streamShape{}, ""
 	}
 	var b Block
 	prefix := r.Blocks
 	if n := len(prefix); n != 0 && prefix[n-1].Kind == TextBlock && prefix[n-1].Text != "" {
-		b, prefix = prefix[n-1], prefix[:n-1]
+		b, prefix = cited(prefix, r.Citations)[n-1], prefix[:n-1]
 	}
 	open, chosen := m.state.work["work-"+t.ID]
 	shape := streamShape{id: t.ID, user: t.User, sent: t.Sent, controls: t.Controls,
@@ -152,7 +156,15 @@ func (m *sessionMount) appendText() bool {
 	if prior.resource == 0 && appendOnly && v.shape.blocks == 1 && len(v.input.images)+len(v.input.files) == 0 && !strings.ContainsAny(previous, "[<") && !strings.Contains(previous, "://") {
 		prior.resource = shape.resource
 	}
-	if prior != shape || !v.matchesPrefix(m.turns[v.row].Reply.Blocks) {
+	turn := &m.turns[v.row]
+	if !slices.Equal(v.citations, turn.Reply.Citations) || !v.guidance.matches(m, turn) {
+		return false
+	}
+	if v.tools != nil {
+		if !v.refreshTools(prior, shape, turn.Reply.Blocks) {
+			return false
+		}
+	} else if prior != shape || !v.matchesPrefix(turn.Reply.Blocks) {
 		return false
 	}
 	v.shape = shape
@@ -519,7 +531,10 @@ func (l *transcriptList) view() ui.Element {
 		}
 		return order{fallback: rev}
 	})
-	keys := func() []string {
+	// A host without page revisions may notify on each clock tick too.
+	// Compare the IDs before waking the list: even a keyed reconciliation
+	// invalidates the list layer while a selection or menu is active.
+	keys := ui.NewMemoFunc(func() []string {
 		orderKey.Get()
 		l.frame = m.transcriptFrame
 		ids := make([]string, len(m.turns))
@@ -527,8 +542,8 @@ func (l *transcriptList) view() ui.Element {
 			ids[i] = m.turns[i].ID
 		}
 		return ids
-	}
-	list := ui.List(keys, func(id string) string { return id }, func(id string, row ui.ListRow) {
+	}, slices.Equal)
+	list := ui.List(keys.Get, func(id string) string { return id }, func(id string, row ui.ListRow) {
 		cache := turnCache{parts: make(map[string]*replyPartitionCache), previews: make(map[string]*streamPreview)}
 		type projection struct {
 			revision uint64
@@ -581,7 +596,8 @@ func (l *transcriptList) view() ui.Element {
 					if shape, src := m.streamTail(); shape.id != "" {
 						v := &mountedStream{row: i, revision: pos.revision, shape: shape, text: ui.NewSignal(src),
 							elapsed: ui.NewSignal(displayElapsed(t.Reply.Elapsed)), phaseElapsed: ui.NewSignal(t.Reply.PhaseElapsed.Truncate(time.Second))}
-						if v.input.capture(t.Images, t.Files) && v.capturePrefix(t.Reply.Blocks) {
+						if v.input.capture(t.Images, t.Files) && v.guidance.capture(m, &t) && v.capturePrefix(t.Reply.Blocks) {
+							v.citations = slices.Clone(t.Reply.Citations)
 							cache.stream = v
 						}
 						ui.OnCleanup(func() {

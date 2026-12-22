@@ -30,7 +30,7 @@ func TestCompletedResourceSelectionDuringStream(t *testing.T) {
 	a := &resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}
 	turns := []Turn{
 		{ID: "done", User: "Show me", Images: []Image{{ID: "input", Name: "Input image", Width: 32, Height: 24}}, Reply: Reply{Blocks: []Block{
-			{Text: selected + "\n\nRead the [guide](guide.md).\n\n![Plot](plot.png)\n\n| Data | Value |\n| --- | --- |\n| Sample | 17 |"},
+			{Text: selected + "\n\n```go\nvar answer = 42\n```\n\nRead the [guide](guide.md).\n\n![Plot](plot.png)\n\n| Data | Value |\n| --- | --- |\n| Sample | 17 |"},
 			{Kind: ImagesBlock, Images: []Image{{ID: "output", Name: "Output image", Source: bitmap}}},
 		}}},
 		{ID: "stream", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: "Streaming"}}}},
@@ -76,6 +76,14 @@ func TestCompletedResourceSelectionDuringStream(t *testing.T) {
 	end := ui.Point{X: line.X + line.W - 1, Y: line.Y + line.H/2}
 	tt.Press(ui.Point{X: line.X + 1, Y: end.Y}, 0)
 	tt.MoveTo(line.Center())
+	// Deliver while the pointer is still held. Replacing the row here
+	// loses the drag even if the same words come back on the next frame.
+	for range 3 {
+		a.generation++
+		turns[1].Reply.Blocks[0].Text += " step"
+		s.UpdateSession("session", turns, session, a)
+		tt.Frame()
+	}
 	tt.MoveTo(end)
 	tt.Frame()
 	tt.Release(end)

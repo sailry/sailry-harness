@@ -18,9 +18,20 @@ func (v *mountedStream) capturePrefix(blocks []Block) bool {
 	v.prefix = slices.Clone(blocks)
 	for i := range v.prefix {
 		b := &v.prefix[i]
-		if b.Question != nil || b.Visual != nil || b.Retry != nil || len(b.Fields)+len(b.Sources)+len(b.Suggestions) != 0 {
-			return false
+		if b.Question != nil {
+			q := *b.Question
+			q.Answers, q.Options = slices.Clone(q.Answers), slices.Clone(q.Options)
+			b.Question = &q
 		}
+		if b.Retry != nil {
+			retry := *b.Retry
+			b.Retry = &retry
+		}
+		if b.Visual != nil {
+			visual := *b.Visual
+			b.Visual = &visual
+		}
+		b.Fields, b.Sources, b.Suggestions = slices.Clone(b.Fields), slices.Clone(b.Sources), slices.Clone(b.Suggestions)
 		b.Steps, b.Children = slices.Clone(b.Steps), slices.Clone(b.Children)
 		var group projectedAttachments
 		if !group.capture(b.Images, b.Files) {
@@ -43,9 +54,30 @@ func (v *mountedStream) capturePrefix(blocks []Block) bool {
 			}
 			if call.Output != nil {
 				out := *call.Output
-				// Large expanded details and custom callbacks have their own lifecycle.
-				if out.Diff != nil || out.Table != nil || out.Copy != nil || out.AttachCards != nil {
+				if out.Copy != nil || out.AttachCards != nil {
 					return false
+				}
+				if out.Diff != nil {
+					d := *out.Diff
+					if len(d.Lines) > maxProjectedItems {
+						return false
+					}
+					d.Lines = slices.Clone(d.Lines)
+					out.Diff = &d
+				}
+				if out.Table != nil {
+					table := *out.Table
+					if len(table.Rows) > maxProjectedItems || len(table.Columns) > maxProjectedItems {
+						return false
+					}
+					table.Columns, table.Rows = slices.Clone(table.Columns), slices.Clone(table.Rows)
+					for k, row := range table.Rows {
+						if len(row) > maxProjectedItems {
+							return false
+						}
+						table.Rows[k] = slices.Clone(row)
+					}
+					out.Table = &table
 				}
 				out.Paths, out.Notices = slices.Clone(out.Paths), slices.Clone(out.Notices)
 				var assets projectedAttachments
@@ -69,7 +101,8 @@ func (v *mountedStream) matchesPrefix(blocks []Block) bool {
 	}
 	for i, b := range blocks {
 		p := v.prefix[i]
-		if projectBlock(&b) != projectBlock(&p) || b.RecoveryHint != p.RecoveryHint || b.Question != nil || b.Visual != nil || b.Retry != nil || len(b.Fields)+len(b.Sources)+len(b.Suggestions) != 0 ||
+		if projectBlock(&b) != projectBlock(&p) || b.RecoveryHint != p.RecoveryHint || !reflect.DeepEqual(p.Question, b.Question) || !reflect.DeepEqual(p.Retry, b.Retry) || !reflect.DeepEqual(p.Visual, b.Visual) ||
+			!slices.Equal(p.Fields, b.Fields) || !slices.Equal(p.Sources, b.Sources) || !slices.Equal(p.Suggestions, b.Suggestions) ||
 			!slices.Equal(p.Steps, b.Steps) || !slices.Equal(p.Children, b.Children) || len(p.Calls) != len(b.Calls) {
 			return false
 		}

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/egoist/mygo/ui/markdown/parser"
 )
 
 // Only mounted rows retain a snapshot. The memo compares its identity, not
@@ -147,10 +149,11 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 				return nil
 			}
 		case TextBlock:
-			// Fences can install arbitrary host-provided renderers.
+			// A plain code fence has no host actions. Keep its editor mounted
+			// when another row streams, but never freeze an opaque renderer.
 			if resources {
 				usesResources = usesResources || strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://")
-				if strings.Contains(b.Text, "```") || strings.Contains(b.Text, "~~~") {
+				if m.customFence(b.Text) {
 					return nil
 				}
 				continue
@@ -187,6 +190,24 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		next.changes = &Changes{Files: slices.Clone(ch.Files), Undone: maps.Clone(ch.Undone)}
 	}
 	return next
+}
+
+// Check the parsed language, including fences nested in quotes or lists.
+// This runs on a projection miss only, not on each incoming token.
+func (m *sessionMount) customFence(text string) bool {
+	if !strings.Contains(text, "```") && !strings.Contains(text, "~~~") {
+		return false
+	}
+	d := parser.Parse(text)
+	for i := range d.Len() {
+		if b := d.Block(i); b.Kind == parser.CodeBlock {
+			lang := b.Language()
+			if lang == "card" || lang == "mermaid" || m.state.MarkdownBlocks[lang] != nil || m.session.MarkdownBlocks[lang] != nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (p *textProjection) sameChanges(ch *Changes) bool {

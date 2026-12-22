@@ -737,7 +737,6 @@ func (s *State) mountList(l *transcriptList, reserve *ui.Signal[float32]) {
 		ui.Effect(func() {
 			m.revision.Get()
 			size.Get()
-			atTop := !scrolled.Get()
 			h := reserve.Get()
 			r := list.Bounds()
 			r.H = max(0, r.H-h)
@@ -754,9 +753,21 @@ func (s *State) mountList(l *transcriptList, reserve *ui.Signal[float32]) {
 					source.ReturnToLatest(ctx)
 				}
 			}
-
-			if h > 0 || theme.Of(c).Variant != nil {
-				fadeUnder(c, list, r, h, !atTop)
+		})
+		// Cache marks the entire source dirty. Install it only when the
+		// mask becomes necessary, never on a feed or clock notification.
+		var masked bool
+		ui.Effect(func() {
+			h, moved := reserve.Get(), scrolled.Get()
+			if h > 0 || moved && theme.Of(c).Variant != nil {
+				if !masked {
+					list.Cache()
+				}
+				fadeUnder(c, list, h, moved)
+				masked = true
+			} else if masked {
+				list.Effect(nil)
+				masked = false
 			}
 		})
 		ui.AfterFrame(func() {
@@ -794,16 +805,16 @@ func (s *State) mountList(l *transcriptList, reserve *ui.Signal[float32]) {
 // list's end, so nothing fades at the end.
 const dockFade = 24
 
-// fadeUnder masks the list, laid out at area, so its turns fade out as they
+// fadeUnder masks the list using live paint bounds so its turns fade out as they
 // pass under what floats over its last reserve DIPs, and do not show behind
 // the rest of it.
 // The strip at the trailing edge stays whole: the scroll bar runs the pane's
 // height, beside the dock.
-func fadeUnder(c *ui.Context, list ui.Element, area ui.Rect, reserve float32, scrolled bool) {
+func fadeUnder(c *ui.Context, list ui.Element, reserve float32, scrolled bool) {
 	// Bounds are from the previous frame and empty on remount. Use the
 	// effect's live paint bounds immediately, so turns do not flash under
 	// the dock before the first measurement arrives.
-	if (reserve <= 0 && !scrolled) || area.H > 0 && (area.H <= reserve || area.W <= scrollStrip) {
+	if reserve <= 0 && !scrolled {
 		return
 	}
 	// A plain history or child pane only needs the top strip. Avoid copying
@@ -816,9 +827,7 @@ func fadeUnder(c *ui.Context, list ui.Element, area ui.Rect, reserve float32, sc
 			return
 		}
 	}
-	// Keep the source layer when only the controls over the transcript change.
-	// MyGo redraws it when the list's scene changes, including scroll and animation.
-	list.Effect(dockFadeEffect{reserve: reserve, scrolled: scrolled}).Cache()
+	list.Effect(dockFadeEffect{reserve: reserve, scrolled: scrolled})
 }
 
 // scrollStrip is the width at the list's trailing edge the fade leaves
@@ -1319,6 +1328,10 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 		workText, answerText := replyTextKeys(key, blocks, stripSpeaker)
 		active := r.Status.Active()
 		live := latest && active && r.Status != Unsynced
+		if live && workOpen && len(parts.answer)+len(parts.failures) == 0 && s.cache != nil && s.cache.stream != nil {
+			_, calls := toolTail(parts.work)
+			s.cache.stream.bindTools(calls)
+		}
 		phaseVisible := live && showPhase(r, parts)
 		// Once a reply has started, model work can continue between visible tool
 		// calls. Keep that state at the end of the answer instead of leaving the
@@ -1348,7 +1361,10 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, mark string, a
 							row.Style(st.TextColor(p.Danger))
 						}
 						row.Children(func() {
-							if live && r.Phase == ExecutingTool && !parts.runningToolVisible() {
+							if live && r.Phase == ExecutingTool && s.cache != nil && s.cache.stream != nil && s.cache.stream.tools != nil {
+								busy := s.cache.stream.tools.running
+								ui.Show(busy, func() { ui.Text(label).Style(st.FontSize(size), st.SingleLine(true)) }, func() { kit.Shimmer(c, label, size, p.MutedForeground) })
+							} else if live && r.Phase == ExecutingTool && !parts.runningToolVisible() {
 								kit.Shimmer(c, label, size, p.MutedForeground)
 							} else {
 								ui.Text(label).Style(st.FontSize(size), st.SingleLine(true))
@@ -1664,6 +1680,12 @@ func (s *State) blocks(c *ui.Context, turn string, blocks []Block, continuing, s
 					})
 				})
 			case ToolsBlock:
+				if continuing && last && s.cache != nil && s.cache.stream != nil {
+					if run := s.cache.stream.tools; run != nil && len(b.Calls) > 0 && b.Calls[0].ID == run.first {
+						s.liveTools(c, run, shimmerTools)
+						return
+					}
+				}
 				s.tools(c, b.Calls, shimmerTools)
 			case QuestionBlock:
 				s.question(c, b.Question)

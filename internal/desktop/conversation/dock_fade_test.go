@@ -16,7 +16,7 @@ func TestDockFade(t *testing.T) {
 		c := ui.Current()
 		ui.Box().Style(st.Size(st.Fill), st.Background(st.RGB(255, 255, 255))).Children(func() {
 			list := ui.Box().Style(st.Width(func() float32 { return dims.Get()[0] }), st.Height(func() float32 { return dims.Get()[1] }), st.Background(st.RGB(255, 0, 0)))
-			fadeUnder(c, list, list.Bounds(), reserve, true)
+			fadeUnder(c, list, reserve, true)
 		})
 	}, 440, 360)
 	tester.Frame()
@@ -62,7 +62,7 @@ func TestDockFade(t *testing.T) {
 							}
 						})
 						if masked {
-							fadeUnder(c, list, list.Bounds(), reserve, true)
+							fadeUnder(c, list, reserve, true)
 						}
 					})
 				}, 440, 360)
@@ -103,7 +103,7 @@ func TestHistoryHeaderFade(t *testing.T) {
 								ui.Dynamic(func() {
 									scrolled := motion.Get()
 									row := ui.Box().Style(st.Size(width, 120), st.Background(palette.Foreground))
-									fadeUnder(c, row, row.Bounds(), reserve, scrolled)
+									fadeUnder(c, row, reserve, scrolled)
 								})
 							}
 						})

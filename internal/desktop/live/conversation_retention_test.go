@@ -18,7 +18,7 @@ func TestConversationFeedRetainsMountedResources(t *testing.T) {
 	snapshot.Node, snapshot.Sequence = protocol.NodeID{1}, 10
 	snapshot.Page = cacheTestPage(id, 1, "History")
 	const url = "https://example.test/fixture.png"
-	snapshot.Page.Entries[1].Parts[0].Data = "Previous answer\n\n![Plot](" + url + ")\n\n| Check | State |\n| --- | --- |\n| Chart | Visible |"
+	snapshot.Page.Entries[1].Parts[0].Data = "Previous answer\n\n```go\nvar chartReady = true\n```\n\n![Plot](" + url + ")\n\n| Check | State |\n| --- | --- |\n| Chart | Visible |"
 	next := cacheTestPage(id, 2, "New question")
 	run := next.Runs[0]
 	run.Status, run.FinishedMs = protocol.ConversationStatusRunning, nil

@@ -294,36 +294,40 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 		s.wrapping(c, "tool-run-"+run[0].ID, false, func(hovered, open bool, sw *kit.Sweep) {
 			summary(c, head, hovered, true, open, sw)
 		}, 8, 8, func(rail ui.Element) {
-			// Only expanded summaries need their per-tool rows.
-			kinds := toolKindRuns(run)
-			// When a single-tool run grows to multiple tools while expanded,
-			// preserve any already-expanded call by opening its new kind group.
-			if len(kinds) > 1 && len(kinds[0]) > 1 {
-				for _, call := range kinds[0] {
-					if s.opened("tools-" + call.ID) {
-						s.setOpen(s.renderSession, "tool-kind-"+kinds[0][0].ID, true)
-						break
-					}
-				}
-			}
-			if len(kinds) == 1 {
-				s.callRows(c, rail, kinds[0])
-				return
-			}
-			kindKey := func(j int) string {
-				if len(kinds[j]) == 1 {
-					return "tools-" + kinds[j][0].ID
-				}
-				return "tool-kind-" + kinds[j][0].ID
-			}
-			s.rows(c, rail, len(kinds), kindKey, func(j int) {
-				if kindRun := kinds[j]; len(kindRun) == 1 {
-					s.row(c, *kindRun[0])
-				} else {
-					s.kindGroup(c, kindRun)
-				}
-			})
+			s.toolRunBody(c, rail, run)
 		})
+	})
+}
+
+func (s *State) toolRunBody(c *ui.Context, rail ui.Element, run []Call) {
+	// Only expanded summaries need their per-tool rows.
+	kinds := toolKindRuns(run)
+	// When a single-tool run grows to multiple tools while expanded,
+	// preserve any already-expanded call by opening its new kind group.
+	if len(kinds) > 1 && len(kinds[0]) > 1 {
+		for _, call := range kinds[0] {
+			if s.opened("tools-" + call.ID) {
+				s.setOpen(s.renderSession, "tool-kind-"+kinds[0][0].ID, true)
+				break
+			}
+		}
+	}
+	if len(kinds) == 1 {
+		s.callRows(c, rail, kinds[0])
+		return
+	}
+	kindKey := func(j int) string {
+		if len(kinds[j]) == 1 {
+			return "tools-" + kinds[j][0].ID
+		}
+		return "tool-kind-" + kinds[j][0].ID
+	}
+	s.rows(c, rail, len(kinds), kindKey, func(j int) {
+		if kindRun := kinds[j]; len(kindRun) == 1 {
+			s.row(c, *kindRun[0])
+		} else {
+			s.kindGroup(c, kindRun)
+		}
 	})
 }
 
