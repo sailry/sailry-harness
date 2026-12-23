@@ -140,3 +140,60 @@ func TestBoundToolStreamRefreshesWithoutANewPublication(t *testing.T) {
 		})
 	}
 }
+
+func TestPagingKeepsInputAndCompactionBesideStreamingTail(t *testing.T) {
+	for _, row := range []Turn{
+		{ID: "note", InputOnly: true, User: "Input only"},
+		{ID: "compact", Compaction: &Compaction{State: Compacted, Summary: "Summary"}},
+		{ID: "pending", User: "Sending files", InputOnly: true, Delivery: Sending, Arriving: true},
+	} {
+		t.Run(row.ID, func(t *testing.T) {
+			s, session, a := New(), &Session{}, &movingFeed{}
+			a.generation, a.revision = 1, 1
+			if row.InputOnly {
+				for i := range 12 {
+					row.Files = append(row.Files, File{ID: fmt.Sprint(i), Path: fmt.Sprintf("project-%d.go", i)})
+				}
+			}
+			turns := []Turn{row, {ID: "tail", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: "Writing"}}}}}
+			tt := uitest.Fast(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Light)
+				View(c, s, "chat", turns, session, a)
+			}, 1060, 2200, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			label := row.User
+			if row.Compaction != nil {
+				label = i18n.In("en", "chat_compacted")
+			}
+			for i := range 6 {
+				if i < 3 {
+					turns = append([]Turn{{ID: fmt.Sprintf("prior-%d", i), User: "Earlier"}}, turns...)
+				} else {
+					turns = turns[1:]
+				}
+				line := fmt.Sprintf("Writing %d", i)
+				turns[len(turns)-1].Reply.Blocks[0].Text = line
+				a.generation++
+				checkRowRefresh(t, tt, false, func() { s.UpdateSession("chat", turns, session, a) })
+				if !tt.HasText(label) || !tt.HasText(line) {
+					t.Fatalf("missing row or stream after move %d: %q", i, tt.Texts())
+				}
+			}
+			want := "Edited after paging"
+			if row.Compaction != nil {
+				turns[0].Compaction.State = CompactionFailed
+				want = i18n.In("en", "chat_compact_failed")
+			} else {
+				turns[0].User = want
+			}
+			a.generation++
+			s.UpdateSession("chat", turns, session, a)
+			tt.Frame()
+			if tt.HasText(label) || !tt.HasText(want) {
+				t.Fatalf("stale row after paging: %q", tt.Texts())
+			}
+		})
+	}
+}

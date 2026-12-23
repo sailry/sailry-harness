@@ -644,9 +644,10 @@ func (r *rowSnapshot) position(m *sessionMount, id string, i int, revision uint6
 	r.published = next
 	if next != nil {
 		revision = next.revision
-		// A page can move this turn while its reply streams. Both the
-		// block bindings and the clock follow the keyed row's live index.
-		if next.history || next.bound {
+		// The block, clock, delivery and position bindings follow the
+		// keyed row's live index. Paging must not replace input tiles
+		// or a compaction disclosure solely because their index moved.
+		if next.history || next.bound || next.outgoing || next.staticInput || next.directInput || next.compaction != nil {
 			return rowPosition{revision: revision, bound: next.bound}
 		}
 	}
