@@ -1590,9 +1590,9 @@ func botSkillInstallDialog(c *ui.Context, m *page) {
 	if st.tab == 1 {
 		syncBotSkillMarket(c, m, activeSource, false)
 	}
-	kit.Dialog(c, draftSignal(&st.open, func() { st.stop(); m.changed() }), func(panel ui.Element) {
-		panel.Key("bot-skill-install").Style(style.Width(func() float32 { return settings.DialogWidth(c, 560) })).Label(t("bot_skill_install_title"))
-		kit.DialogHeader(c, t("bot_skill_install_title"))
+	title := t("bot_skill_install_title")
+	content := func() {
+		kit.DialogHeader(c, title)
 		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(12)).Children(func() {
 			query := draftSignal(&st.query)
 			ui.Row().Key("controls").Style(style.Width(style.Fill), style.Gap(8), style.Align(style.Center)).Children(func() {
@@ -1718,8 +1718,11 @@ func botSkillInstallDialog(c *ui.Context, m *page) {
 				}
 			})
 		})
+	}
+	kit.Dialog(c, draftSignal(&st.open, func() { st.stop(); m.changed() }), func(panel ui.Element) {
+		panel.Key("bot-skill-install").Style(style.Width(func() float32 { return settings.DialogWidth(c, 560) })).Label(title)
+		ui.Dynamic(content)
 	})
-
 }
 
 func (m *page) submitRole(c *ui.Context) {

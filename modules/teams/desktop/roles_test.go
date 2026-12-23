@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -186,5 +187,34 @@ func TestEmptyRosterShowsCleanActionsWithoutGroupTemplates(t *testing.T) {
 	}
 	if _, ok := tt.AccessByRole(ui.RoleMenuButton, "Templates"); ok {
 		t.Fatal("Groups tab should not render a Templates menu button")
+	}
+}
+
+func TestRolePrivateSkillPickerBindings(t *testing.T) {
+	m := pageFor(settings.New().Model)
+	m.roleEdit = roleEditor{open: true, role: viewmodel.Role{ID: "fixture", Name: "Writer"}}
+	tt := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		ui.Dynamic(func() { m.observe(); roleDialog(c, m) })
+	}, 900, 1200, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	if err := tt.Click(testCatalog.In("en", "bot_skill_add")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !m.botSkillInstall.open {
+		t.Fatal("missing skill picker")
+	}
+	field, ok := tt.AccessByRole(ui.RoleTextField, testCatalog.In("en", "search"))
+	if !ok {
+		t.Fatalf("missing skill search: %q", tt.Texts())
+	}
+	tt.ClickAt(field.Bounds.Center())
+	tt.Type("demo")
+	tt.Frame()
+	if m.botSkillInstall.query != "demo" {
+		t.Fatal("skill search lost text")
 	}
 }
