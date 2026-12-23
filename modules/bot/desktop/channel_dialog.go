@@ -112,9 +112,8 @@ func (d *channelDialogState) openEdit(ch bot.ChannelConfig) {
 }
 
 func channelStackField(c *ui.Context, key, label string, body func()) {
-	pal := theme.Of(c)
 	ui.Column().Key(key).Style(style.Width(style.Fill), style.Gap(kit.FormLabelGap)).Children(func() {
-		ui.Text(label).Key("lbl").Style(style.FontSize(kit.RowFont), style.TextColor(pal.HeadingInk()))
+		ui.Text(label).Key("lbl").Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).HeadingInk() }))
 		body()
 	})
 }
@@ -270,8 +269,8 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 
 		// Delete confirmation dialog.
 		if src != nil {
-			name := cmp.Or(strings.TrimSpace(src.Name), i18n.T(c, "bot_channel_driver_"+src.Driver))
 			kit.Confirm(c, ui.NewSignal(true), func() kit.Confirmation {
+				name := cmp.Or(strings.TrimSpace(src.Name), i18n.T(c, "bot_channel_driver_"+src.Driver))
 				return kit.Confirmation{
 					Title:       i18n.T(c, "bot_channel_delete_title"),
 					Message:     i18n.T(c, "bot_channel_delete_message", "source", name),
@@ -303,16 +302,22 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 		open, busy, connected, confirmed bool
 		id, driver                       string
 	}
-	ui.DynamicOn(func() form {
+	// Only form changes and localized copy should rebuild the editor.
+	// Keep controller publications and QR polling out of the dialog binding.
+	editor := ui.NewMemo(func() form {
 		p.observe()
 		d.revision.Get()
-		return form{d.open, d.busy, p.connected(), d.qrStatus == "confirmed", d.id, d.driver}
-	}, func(state form) {
 		if !d.open {
+			return form{}
+		}
+		return form{d.open, d.busy, p.connected(), d.qrStatus == "confirmed", d.id, d.driver}
+	})
+	ui.Dynamic(func() {
+		state := editor.Get()
+		if !state.open {
 			return
 		}
-		pal := theme.Of(c)
-		locked := !p.connected() || d.busy
+		locked := !state.connected || state.busy
 		heading := i18n.T(c, "bot_channel_add")
 		if d.id != "" {
 			heading = i18n.T(c, "bot_channel_edit")
@@ -400,93 +405,100 @@ func (p *controller) renderChannelDialog(c *ui.Context) {
 			})
 		}
 
+		// The dialog mounts its children in a separate scope. Bind the
+		// translated field labels there and keep colors on the controls.
+		fields := func() {
+			driverLabel := i18n.T(c, "bot_channel_driver")
+			channelStackField(c, "driver", driverLabel, func() {
+				el := kit.SelectField(c, "bot-channel-driver", draftSignal(&d.driver, func() {
+					d.config = map[string]string{}
+					d.configuredSecrets = nil
+					d.problem = ""
+					d.resetQR()
+					d.changed()
+				}), kit.SelectProps{
+					Options:  opts,
+					Label:    driverLabel,
+					Disabled: locked || d.id != "",
+				}).Key("driver-sel")
+				el.Style(style.Width(style.Fill))
+
+			})
+
+			if drv, ok := bot.BuiltinChannelDriver(d.driver); ok {
+				kit.Alert(c, "guide", kit.Info, i18n.T(c, "bot_channel_guide_"+drv.ID), nil)
+				if drv.QRLogin {
+					ui.Dynamic(func() { d.revision.Get(); p.renderChannelQRLogin(c, d, locked) })
+				}
+			}
+
+			nameReqLabel := nameFieldLabel + " *"
+			channelStackField(c, "name", nameReqLabel, func() {
+				ui.TextInput(draftSignal(&d.name)).OnSubmit(submit).Key("name-in").
+					Label(nameReqLabel).
+					Placeholder(i18n.T(c, "bot_channel_name_placeholder")).Style(style.Width(style.Fill)).Disabled(locked)
+			})
+
+			if drv, ok := bot.BuiltinChannelDriver(d.driver); ok {
+				for _, fieldKey := range drv.Fields {
+					fk := fieldKey
+					retained := bot.ChannelSecretField(fk) && slices.Contains(d.configuredSecrets, fk)
+					fldLabel := i18n.T(c, "bot_channel_field_"+fk)
+					if !retained {
+						fldLabel += " *"
+					}
+					placeholder := i18n.T(c, "bot_channel_field_"+fk+"_placeholder")
+					if retained {
+						placeholder = i18n.T(c, "bot_channel_keep_secret")
+					}
+					val := d.config[fk]
+					channelStackField(c, "fld-"+fk, fldLabel, func() {
+						ui.TextInput(draftSignal(&val, func() { d.config[fk] = val })).Password(bot.ChannelSecretField(fk)).OnSubmit(submit).Key("in").
+							Label(fldLabel).
+							Placeholder(placeholder).Style(style.Width(style.Fill)).Disabled(locked)
+					})
+				}
+			}
+
+			targetLabel := i18n.T(c, "bot_channel_target")
+			channelStackField(c, "target", targetLabel, func() {
+				ui.TextInput(draftSignal(&d.target)).OnSubmit(submit).Key("target-in").
+					Label(targetLabel).
+					Placeholder(i18n.T(c, "bot_channel_target_placeholder")).Style(style.Width(style.Fill)).Disabled(locked)
+			})
+
+			ownerLabel := i18n.T(c, "bot_channel_owner_id")
+			channelStackField(c, "owner", ownerLabel, func() {
+				ui.TextInput(draftSignal(&d.ownerExternalID)).OnSubmit(submit).Key("owner-in").
+					Label(ownerLabel).
+					Placeholder(i18n.T(c, "bot_channel_owner_id_placeholder")).Style(style.Width(style.Fill)).Disabled(locked)
+			})
+
+			kit.FormSwitch(c, "enabled", i18n.T(c, "bot_channel_enabled"), "", draftSignal(&d.enabled), locked)
+			kit.FormSwitch(c, "allow-owner", i18n.T(c, "bot_channel_allow_owner"), "", draftSignal(&d.allowOwnerCommands), locked)
+		}
+		cancelLabel := i18n.T(c, "bot_channel_cancel")
+		saveLabel := i18n.T(c, "bot_channel_save")
 		size := c.Size()
 		kit.Dialog(c, ui.NewSignal(true), func(panel ui.Element) {
 			panel.Key("bot-channel-dialog").Style(style.Width(func() float32 { return min(max(size.Get().Width-64, 320), 540) })).Label(heading)
 			kit.DialogHeader(c, heading)
 			ui.ScrollView().Key("scroll").Style(style.Width(style.Fill), style.MaxHeight(func() float32 { return max(size.Get().Height-220, 220) })).Children(func() {
 				ui.Column().Key("fields").Style(style.Width(style.Fill), style.Gap(kit.FormFieldGap)).Children(func() {
-					driverLabel := i18n.T(c, "bot_channel_driver")
-					channelStackField(c, "driver", driverLabel, func() {
-						el := kit.SelectField(c, "bot-channel-driver", draftSignal(&d.driver, func() {
-							d.config = map[string]string{}
-							d.configuredSecrets = nil
-							d.problem = ""
-							d.resetQR()
-							d.changed()
-						}), kit.SelectProps{
-							Options:  opts,
-							Label:    driverLabel,
-							Disabled: locked || d.id != "",
-						}).Key("driver-sel")
-						el.Style(style.Width(style.Fill))
-
-					})
-
-					if drv, ok := bot.BuiltinChannelDriver(d.driver); ok {
-						kit.Alert(c, "guide", kit.Info, i18n.T(c, "bot_channel_guide_"+drv.ID), nil)
-						if drv.QRLogin {
-							ui.Dynamic(func() { d.revision.Get(); p.renderChannelQRLogin(c, d, locked) })
-						}
-					}
-
-					nameReqLabel := nameFieldLabel + " *"
-					channelStackField(c, "name", nameReqLabel, func() {
-						ui.TextInput(draftSignal(&d.name)).OnSubmit(submit).Key("name-in").
-							Label(nameReqLabel).
-							Placeholder(i18n.T(c, "bot_channel_name_placeholder")).Style(style.Width(style.Fill)).Disabled(locked)
-					})
-
-					if drv, ok := bot.BuiltinChannelDriver(d.driver); ok {
-						for _, fieldKey := range drv.Fields {
-							fk := fieldKey
-							retained := bot.ChannelSecretField(fk) && slices.Contains(d.configuredSecrets, fk)
-							fldLabel := i18n.T(c, "bot_channel_field_"+fk)
-							if !retained {
-								fldLabel += " *"
-							}
-							placeholder := i18n.T(c, "bot_channel_field_"+fk+"_placeholder")
-							if retained {
-								placeholder = i18n.T(c, "bot_channel_keep_secret")
-							}
-							val := d.config[fk]
-							channelStackField(c, "fld-"+fk, fldLabel, func() {
-								ui.TextInput(draftSignal(&val, func() { d.config[fk] = val })).Password(bot.ChannelSecretField(fk)).OnSubmit(submit).Key("in").
-									Label(fldLabel).
-									Placeholder(placeholder).Style(style.Width(style.Fill)).Disabled(locked)
-							})
-						}
-					}
-
-					targetLabel := i18n.T(c, "bot_channel_target")
-					channelStackField(c, "target", targetLabel, func() {
-						ui.TextInput(draftSignal(&d.target)).OnSubmit(submit).Key("target-in").
-							Label(targetLabel).
-							Placeholder(i18n.T(c, "bot_channel_target_placeholder")).Style(style.Width(style.Fill)).Disabled(locked)
-					})
-
-					ownerLabel := i18n.T(c, "bot_channel_owner_id")
-					channelStackField(c, "owner", ownerLabel, func() {
-						ui.TextInput(draftSignal(&d.ownerExternalID)).OnSubmit(submit).Key("owner-in").
-							Label(ownerLabel).
-							Placeholder(i18n.T(c, "bot_channel_owner_id_placeholder")).Style(style.Width(style.Fill)).Disabled(locked)
-					})
-
-					kit.FormSwitch(c, "enabled", i18n.T(c, "bot_channel_enabled"), "", draftSignal(&d.enabled), locked)
-					kit.FormSwitch(c, "allow-owner", i18n.T(c, "bot_channel_allow_owner"), "", draftSignal(&d.allowOwnerCommands), locked)
+					ui.Dynamic(fields)
 				})
 			})
+			problem := ui.NewMemo(func() string { d.revision.Get(); return d.problem })
 			ui.Dynamic(func() {
-				d.revision.Get()
-				if d.problem != "" {
-					ui.Text(d.problem).Key("error").Style(style.FontSize(kit.RowFont), style.TextColor(pal.Danger))
+				if message := problem.Get(); message != "" {
+					ui.Text(message).Key("error").Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).Danger }))
 				}
 			})
 			kit.DialogFooter(c, func() {
-				kit.Secondary(c, i18n.T(c, "bot_channel_cancel")).Key("cancel").Disabled(d.busy).OnClick(func() {
+				kit.Secondary(c, cancelLabel).Key("cancel").Disabled(d.busy).OnClick(func() {
 					d.close()
 				})
-				kit.PrimaryBusy(c, i18n.T(c, "bot_channel_save"), locked, d.busy).Key("save").OnClick(submit)
+				kit.PrimaryBusy(c, saveLabel, locked, d.busy).Key("save").OnClick(submit)
 			})
 		}, kit.DialogOptions{Close: func() {
 			if !d.busy {

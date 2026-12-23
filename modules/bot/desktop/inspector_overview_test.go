@@ -1,6 +1,7 @@
 package botdesktop
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/egoist/mygo/ui"
@@ -455,5 +456,61 @@ func TestInspectorUnkeyedActionsAndManualFold(t *testing.T) {
 	}
 	if err := tt.Click("Jobs"); err != nil || !tt.HasText("Second") {
 		t.Fatalf("stale body %v: %v", tt.Texts(), err)
+	}
+}
+
+func TestGroupOverviewConnectChannelDialog(t *testing.T) {
+	node, team := protocol.NodeID{1}, protocol.TeamID{2}
+	cfg := defaultConfig()
+	WithInspectorChannels(true)(&cfg)
+	ctrl := newController(t.Context(), viewapi.Services{Node: node, Connected: func() bool { return true }}, func() bool { return true }, cfg, nil)
+	defer ctrl.close()
+	ct := ContactView{Node: node, Key: "team:" + team.String(), ID: team.String(), Name: "Core", Kind: "group"}
+	ctrl.contactByKey[ct.Key] = ct
+	cat := i18n.New(Locales)
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		mountOverviewBody(c, func() *viewapi.ConversationOverview { return ctrl.contactOverview(c, ct) })
+		ctrl.renderChannelDialog(c)
+	}, 900, 820, "zh-CN")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	for _, key := range []string{"bot_channel_add", "bot_channel_connect"} {
+		if err := tt.Click(cat.In("zh-CN", key)); err != nil {
+			t.Fatalf("%s: %v %q", key, err, tt.Texts())
+		}
+		tt.Frame()
+	}
+	if !ctrl.channel.open || ctrl.channel.targetRecipient != ct.Key || !tt.HasText(cat.In("zh-CN", "bot_channel_save")) {
+		t.Fatalf("missing group channel editor: %q", tt.Texts())
+	}
+	if err := tt.Click(cat.In("zh-CN", "bot_channel_name") + " *"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Core")
+	tt.Frame()
+	before := len(tt.Remakes())
+	for range 4 {
+		ctrl.publish()
+		ctrl.channel.changed()
+		tt.Frame()
+	}
+	tt.SetDark(true)
+	tt.Frame()
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && strings.Contains(r.At, "channel_dialog.go:") {
+			t.Fatalf("channel form replaced: %+v", r)
+		}
+	}
+	tt.Type(" team")
+	tt.Frame()
+	if ctrl.channel.name != "Core team" {
+		t.Fatalf("channel draft lost focus or text: %q", ctrl.channel.name)
+	}
+	tt.SetLocale("en")
+	tt.Frame()
+	if !tt.HasText(cat.In("en", "bot_channel_save")) || ctrl.channel.name != "Core team" {
+		t.Fatal("locale change lost the draft or retained the old label")
 	}
 }
