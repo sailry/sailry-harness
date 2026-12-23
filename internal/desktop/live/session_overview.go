@@ -211,9 +211,6 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	if len(read.groups) != 0 {
 		delivery = overviewDeliveryFor(runs, session.Activity.Run, cv.Turns, current)
 	}
-	if len(read.thumbnails) > 0 && r.attachments != nil {
-		read.pruneThumbnails(r.attachments.imageSessions[cv.ID])
-	}
 	projection := read.projectAssets(delivery)
 	view.Output, view.Sources = projection.output, projection.sources
 	view.Loading, view.Failed, view.More = read.loading && !read.refreshing, read.failed, read.loaded && read.before != nil && !read.loading
@@ -650,12 +647,12 @@ func (b overviewThumbnailBinding) release() {
 	}
 }
 
-// Gallery cards have fixed dimensions. Once the shared image cache has
-// evicted a card, its private descriptor and layout facts can go too.
+// Scrolls can change mounted cards without publishing a new overview.
+// Retire descriptors, including failed reads, with their last visible reader.
 func (o *overviewRead) pruneThumbnails(cache *attachmentImageState) {
 	for id, binding := range o.thumbnails {
 		key := binding.key
-		if cache == nil || cache.images[key] == nil && cache.loading[key] == nil && !cache.failed[key] && !cache.missing[key] && !cache.visible[key] {
+		if cache == nil || !cache.visible[key] {
 			binding.release()
 			delete(o.thumbnails, id)
 		}

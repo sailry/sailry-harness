@@ -54,7 +54,6 @@ func TestOverviewPreviewChurn(t *testing.T) {
 				}
 				rows := overviewAssets(groups)
 				for i := 0; i < len(rows); i += 2 {
-					read.pruneThumbnails(r.attachments.imageSessions[id.String()])
 					r.overviewThumbnail(read, id, &rows[i], false)
 					settle()
 					img := r.overviewThumbnail(read, id, &rows[i], false)
@@ -297,5 +296,65 @@ func TestOverviewLeavesRoomForHistoricalPictures(t *testing.T) {
 			t.Fatal("pixels survived unmount")
 		}
 		t.Logf("%d square gallery tiles and 8 visible transcript images", loaded)
+	})
+}
+
+// Scrolling only changes tile visibility. No host publication or panel
+// close should be needed to retire successful, missing and failed rows.
+func TestOverviewScrollReleasesTileState(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, settle := readRecoveryFixture(t)
+		id := protocol.SessionID{1}
+		r.conversationSeen = map[protocol.SessionID]bool{id: true}
+		read := r.overviewReadFor(id)
+		read.open = true
+		const count = 300
+		for i := range count {
+			read.groups = append(read.groups, overviewFixtureAsset(uint64(i+1), fmt.Sprintf("tile-%d.png", i)))
+		}
+		p := read.projectAssets(overviewDelivery{})
+		source.image = cardPNG(t, 64, 32)
+		requests := 0
+		respond := source.handle
+		source.handle = func(req protocol.Request) (link.Response, bool) {
+			if req.Command.Kind != "download_file" {
+				return respond(req)
+			}
+			requests++
+			if code := []protocol.ErrorCode{protocol.ErrorCodeInternal, protocol.ErrorCodeNotFound, ""}[requests%3]; requests <= count && code != "" {
+				return link.Response{Fault: &protocol.Fault{Code: code, Message: "tile unavailable"}}, true
+			}
+			in, _ := detail[protocol.CommandDownloadFilePayload](req.Command.Data)
+			d := cardThumbnailDownload(in.Worktree, in.Path, protocol.StreamID{1}, source.image)
+			return link.Response{Output: protocol.Output{Kind: "file_download", Data: d}}, true
+		}
+		initial := len(r.attachments.files)
+		for _, a := range p.output {
+			row := p.byID[a.ID]
+			r.overviewThumbnail(read, id, row, false)
+			settle()
+			r.pruneAttachmentImages()
+			r.overviewThumbnail(read, id, row, false)
+			settle()
+			r.pruneAttachmentImages()
+			if len(read.thumbnails) != 1 || len(r.attachments.files) != initial+1 {
+				t.Fatalf("tile %d: %d bindings and %d descriptors", requests, len(read.thumbnails), len(r.attachments.files)-initial)
+			}
+		}
+		if requests != count {
+			t.Fatalf("visible tiles reloaded: %d requests", requests)
+		}
+		r.pruneAttachmentImages()
+		cache := r.attachments.imageSessions[id.String()]
+		if len(read.thumbnails) != 0 || len(r.attachments.files) != initial || len(cache.sources)+len(cache.facts)+len(cache.failed)+len(cache.missing) != 0 || r.retainedThumbnailPixels() != 0 {
+			t.Fatalf("after scrolling past %d tiles: bindings=%d files=%d sources=%d facts=%d failed=%d missing=%d pixels=%d", count, len(read.thumbnails), len(r.attachments.files)-initial, len(cache.sources), len(cache.facts), len(cache.failed), len(cache.missing), r.retainedThumbnailPixels())
+		}
+		// A previously missing tile can recover when scrolled back into view.
+		row := p.byID[p.output[0].ID]
+		r.overviewThumbnail(read, id, row, false)
+		settle()
+		if img := r.overviewThumbnail(read, id, row, false); img == nil || img.Source == nil {
+			t.Fatal("missing tile did not reload on re-entry")
+		}
 	})
 }

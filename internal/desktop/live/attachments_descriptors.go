@@ -1014,6 +1014,9 @@ func (r *Runtime) pruneAttachmentImages() {
 					delete(cache.loading, key)
 				}
 			}
+			if read := r.overviews[id]; read != nil {
+				read.pruneThumbnails(cache)
+			}
 			for key := range cache.sources {
 				if _, exists := state.files[key]; !exists {
 					delete(cache.layout, key)
