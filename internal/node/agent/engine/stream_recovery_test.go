@@ -190,3 +190,58 @@ func TestStreamRecoveryExhaustionKeepsOnlyFinalPartialAndStructuredFailure(t *te
 		t.Fatalf("terminal history: texts=%v errors=%d retries=%d", texts, errors, retries)
 	}
 }
+
+func TestUpstreamHTTP2RetryReplacesProgressAfterCompletedTool(t *testing.T) {
+	t.Parallel()
+	for _, stop := range []bool{false, true} {
+		t.Run(fmt.Sprintf("stop=%t", stop), func(t *testing.T) {
+			const progress = "Checking latest changes"
+			var executed atomic.Int32
+			probe := objectTool("probe", true, true, func(context.Context, canonical.ToolRequest) ToolResult {
+				executed.Add(1)
+				return ToolResult{Value: "ok"}
+			})
+			failure := &fantasy.ProviderError{StatusCode: 200, ResponseBody: []byte(`{"type":"error","message":"Upstream HTTP/2 stream failed"}`)}
+			m := &scriptedModel{scripts: []script{
+				response(call("committed", "probe", `{}`), finish()),
+				response(text(progress), call("discarded", "probe", `{}`), fantasy.StreamPart{Type: fantasy.StreamPartTypeError, Error: failure}),
+				response(text(progress), finish()),
+			}}
+			f := newFixture(t, m, probe)
+			f.start()
+			turn := f.submit("Read once")
+			status, calls, want := protocol.ConversationStatusCompleted, 3, 1
+			select {
+			case wait := <-f.r.clock.(*manualClock).waits:
+				reservation := f.r.feed.Reserve(f.session.ID, make(chan struct{}))
+				drafts := len(reservation.Drafts)
+				reservation.Close()
+				if drafts != 0 || executed.Load() != 1 || m.count() != 2 {
+					t.Fatalf("drafts=%d executions=%d requests=%d", drafts, executed.Load(), m.count())
+				}
+				if stop {
+					f.command("stop_turn", &protocol.CommandStopTurnPayload{Turn: turn})
+					status, calls, want = protocol.ConversationStatusCancelled, 2, 0
+				} else {
+					close(wait.advance)
+				}
+			case <-f.ctx.Done():
+				t.Fatal("the interrupted step did not enter retry")
+			}
+			f.waitRun(turn, status)
+			texts := 0
+			for _, record := range f.state().Records {
+				if msg := record.Message(); msg != nil {
+					for _, part := range msg.Content {
+						if v, ok := part.Data.(*canonical.TextContent); ok {
+							texts += strings.Count(v.Text, progress)
+						}
+					}
+				}
+			}
+			if m.count() != calls || texts != want || executed.Load() != 1 {
+				t.Fatalf("texts=%d executions=%d requests=%d", texts, executed.Load(), m.count())
+			}
+		})
+	}
+}

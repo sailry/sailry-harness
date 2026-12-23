@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"testing"
@@ -87,6 +88,9 @@ func TestBadRequestRetryBudget(t *testing.T) {
 		{"generic rejection", `{"error":{"message":"Bad Request"}}`, false},
 		{"upstream timeout", `{"error":{"code":"upstream_stream_timeout","message":"Bad Request"}}`, true},
 		{"upstream interruption", `{"error":{"message":"Upstream response stream was interrupted"}}`, true},
+		{"HTTP/2 interruption", `{"error":{"message":"UPSTREAM http/2 STREAM failed"}}`, true},
+		{"HTTP/2 in user input", `{"error":{"message":"Invalid option"},"input":"Upstream HTTP/2 stream failed"}`, false},
+		{"quoted diagnostic", `{"error":{"message":"Invalid option: Upstream HTTP/2 stream failed"}}`, false},
 		{"invalid argument", `{"error":{"message":"Invalid option"}}`, false},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
@@ -323,5 +327,35 @@ func TestAccountQuotaReset(t *testing.T) {
 				t.Fatalf("resume: err=%v calls=%d", err, fake.calls)
 			}
 		})
+	}
+}
+
+func TestUpstreamHTTP2Diagnostics(t *testing.T) {
+	t.Parallel()
+	const diagnostic = "Upstream HTTP/2 stream failed"
+	for _, err := range []error{
+		errors.New(diagnostic),
+		&fantasy.ProviderError{StatusCode: 200, Message: diagnostic},
+		&fantasy.ProviderError{StatusCode: 400, ResponseBody: []byte("  upstream HTTP/2 STREAM FAILED\n")},
+		&fantasy.ProviderError{StatusCode: 200, ResponseBody: []byte(`{"error":{"code":"unavailable","message":"Upstream HTTP/2 stream failed"}}`)},
+	} {
+		f := Classify(err)
+		if f.Kind != Unavailable || !f.Retryable() || f.UpstreamClass() != UpstreamErrorStreamInterrupted || http2ProtocolFailure(err) {
+			t.Fatalf("wrong upstream recovery for %v: %+v", err, f)
+		}
+	}
+	for _, tc := range []struct {
+		err  error
+		want FailureKind
+	}{
+		{&fantasy.ProviderError{StatusCode: 200, Message: diagnostic, Cause: context.Canceled}, Cancelled},
+		{&fantasy.ProviderError{StatusCode: 401, Message: diagnostic}, Authentication},
+		{&fantasy.ProviderError{StatusCode: 422, Message: diagnostic}, InvalidRequest},
+		{&fantasy.ProviderError{StatusCode: 400, Message: diagnostic, ResponseBody: []byte(`{"error":{"message":"invalid argument"}}`)}, InvalidRequest},
+		{&Failure{Kind: InvalidRequest, Message: diagnostic}, InvalidRequest},
+	} {
+		if f := Classify(tc.err); f.Kind != tc.want || f.Retryable() || f.UpstreamClass() == UpstreamErrorStreamInterrupted {
+			t.Fatalf("upstream message overrode a terminal failure: %+v", f)
+		}
 	}
 }

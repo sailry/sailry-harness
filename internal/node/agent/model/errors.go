@@ -274,6 +274,12 @@ func overloadedCode(code string) bool {
 	return containsCode(code, "server_is_overloaded", "overloaded_error", "server_overloaded", "overloaded", "model_overloaded", "server_busy", "model_busy", "busy")
 }
 
+// This diagnostic describes the gateway's upstream connection. It does
+// not indicate a local protocol failure or justify switching to HTTP/1.1.
+func upstreamHTTP2Failure(message string) bool {
+	return strings.EqualFold(strings.TrimSpace(message), "Upstream HTTP/2 stream failed")
+}
+
 func Classify(err error, secrets ...protocol.Secret) *Failure {
 	if err == nil {
 		return nil
@@ -392,6 +398,7 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 		// A stream can fail inside a successful HTTP response. Some gateways
 		// send only the diagnostic instead of a typed error event.
 		streamInterrupted := anyCode(codes, "upstream_stream_interrupted", "upstream_stream_timeout") ||
+			upstreamHTTP2Failure(diagnostic) || len(provider.ResponseBody) == 0 && upstreamHTTP2Failure(provider.Message) ||
 			strings.EqualFold(strings.TrimSpace(diagnostic), "Upstream response stream was interrupted") ||
 			strings.EqualFold(strings.TrimSpace(diagnostic), "Upstream response stream timed out")
 		switch {
@@ -468,11 +475,13 @@ func Classify(err error, secrets ...protocol.Secret) *Failure {
 			f.upstreamClass = UpstreamErrorUsageMissing
 		case f.overloaded:
 			f.upstreamClass = UpstreamErrorOverloaded
-		case streamInterrupted:
+		case streamInterrupted && f.Kind == Unavailable:
 			f.upstreamClass = UpstreamErrorStreamInterrupted
 		}
 	case errors.Is(err, io.ErrUnexpectedEOF) || errors.As(err, &malformed):
 		f.Kind = InvalidResponse
+	case upstreamHTTP2Failure(err.Error()):
+		f.Kind, f.upstreamClass = Unavailable, UpstreamErrorStreamInterrupted
 	case http2Interrupted(err) || errors.As(err, &network) || errors.Is(err, context.DeadlineExceeded):
 		f.Kind = Network
 	}

@@ -82,6 +82,14 @@ func (model *sdkModel) streamGoogle(ctx context.Context, body map[string]any, ca
 	finish := fantasy.FinishReasonStop
 	for chunk, err := range client.Models.GenerateContentStream(ctx, model.config.Model, contents, config) {
 		if err != nil {
+			// The SDK consumes the SSE error envelope and returns its fields
+			// as a value. Preserve the upstream diagnostic without stringifying
+			// the SDK's details or replacing the observed HTTP status.
+			if api, ok := err.(genai.APIError); ok && emitter.facts.status == http.StatusOK && len(emitter.facts.body) == 0 &&
+				(api.Code == 0 || api.Code == http.StatusBadRequest || api.Code >= 500 && api.Code <= 599) {
+				api.Details = nil
+				emitter.facts.body, _ = json.Marshal(api)
+			}
 			emitter.fail(err)
 			return
 		}
