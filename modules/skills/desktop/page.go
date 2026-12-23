@@ -76,7 +76,9 @@ func render(c *ui.Context, s *settings.State) {
 		}
 		return editor{e.open, e.pending, e.generation, e.source, path}
 	})
-	ui.Dynamic(func() { dialog.Get(); m.skillInstallDialog(c) })
+	ui.Show(func() bool { return dialog.Get().open }, func() {
+		m.skillInstallDialog(c, func() { dialog.Get() })
+	})
 }
 
 // The Skills page (settings/skills): status tabs, Check updates and
@@ -147,8 +149,9 @@ func (m *page) render(c *ui.Context, s *settings.State, body ui.Element) {
 		}
 		return rows
 	}, slices.Equal)
+	empty := t("skills_no_matches")
 	ui.Show(func() bool { return len(cards.Get()) == 0 }, func() {
-		kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: t("skills_no_matches"), Card: true})
+		kit.Result(c, kit.ResultProps{Icon: icons.Bot, Title: empty, Card: true})
 	}, func() {
 		kit.ResponsiveCatalogGrid(c, body, func() {
 			ui.For(cards.Get, func(sk skillTile) string { return sk.id }, func(sk skillTile) {
@@ -255,13 +258,13 @@ func (m *page) skillCard(c *ui.Context, s *settings.State, sk skillTile) {
 
 // skillInstallDialog is the source as segments, then its fields; the preview
 // fetches nothing.
-func (m *page) skillInstallDialog(c *ui.Context) {
+func (m *page) skillInstallDialog(c *ui.Context, observe func()) {
 	e := &m.install
 	if !e.open {
 		return
 	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	title := t("skills_install")
+	title := func() string { return t("skills_install") }
 	input := func(key, label, hint string, v *string) {
 		kit.Field(c, key, t(label), "", func() {
 			value := ui.NewSignal(*v)
@@ -278,10 +281,9 @@ func (m *page) skillInstallDialog(c *ui.Context) {
 			m.Refresh()
 		}
 	})
-	kit.Dialog(c, open, func(dialog ui.Element) {
-		dialog.Key("skill-install").Style(style.Width(func() float32 { return settings.DialogWidth(c, 640) })).Label(title)
-
-		kit.DialogHeader(c, title)
+	content := func() {
+		observe()
+		kit.DialogHeader(c, title())
 		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.MinHeight(0), style.Gap(16)).Children(func() {
 			source := ui.NewSignal(e.source)
 			ui.Watch(source.Get, func(index, _ int) {
@@ -360,5 +362,9 @@ func (m *page) skillInstallDialog(c *ui.Context) {
 			e.open = false
 			settings.PreviewNotice(c)
 		}, e.pending)
+	}
+	kit.Dialog(c, open, func(dialog ui.Element) {
+		dialog.Key("skill-install").Style(style.Width(func() float32 { return settings.DialogWidth(c, 640) })).Label(title)
+		ui.Dynamic(content)
 	})
 }

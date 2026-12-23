@@ -39,7 +39,7 @@ func TestSkillInstallCompletionAfterNodeChange(t *testing.T) {
 	}}
 	tester := ui.NewTesterWith(func() {
 		c := ui.Current()
-		i18n.BindAssembly(c, testCatalog)
+		i18n.Bind(c, testCatalog)
 		settings.Page(c, s, nil, settings.Look{})
 	}, 960, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tester.Close)
@@ -55,6 +55,14 @@ func TestSkillInstallCompletionAfterNodeChange(t *testing.T) {
 	tester.Frame()
 	p := pageFor(s.Model)
 	press("skills_install")
+	before := len(tester.Remakes())
+	press("skill_source_skills")
+	press("skill_source_git")
+	for _, r := range tester.Remakes()[before:] {
+		if r.Remade() && r.Made == 0 && r.Retired == 0 {
+			t.Fatalf("changing the source remounted the install dialog: %+v", r)
+		}
+	}
 	if sites := tester.Untracked(); len(sites) != 0 {
 		t.Fatalf("untracked reads opening skill installation: %v", sites)
 	}
