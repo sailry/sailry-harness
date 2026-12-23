@@ -203,6 +203,7 @@ func sessionPerfSeed(t *testing.T, profile string, turns int) (targets [2]sessio
 // The native view mounts once. Measure each frame that delivers a publication
 // or advances the test clock, not the lifetime of the mounted window.
 type sessionPerfUI struct {
+	idleSince                  time.Time
 	rt                         *Runtime
 	link                       *sessionPerfLink
 	tester                     *ui.Tester
@@ -251,6 +252,7 @@ func (p *sessionPerfUI) open(t *testing.T, target sessionPerfTarget) sessionPerf
 		p.observe(time.Now())
 		if !p.visible.IsZero() {
 			s := sessionPerfSample{p.visible.Sub(p.start), p.first, p.frame, p.requests - before}
+			p.idleSince = time.Now()
 			p.start = time.Time{}
 			return s
 		}
@@ -269,21 +271,66 @@ func (p *sessionPerfUI) open(t *testing.T, target sessionPerfTarget) sessionPerf
 	}
 }
 
-// Service real invalidations and the test clock, without forcing idle redraws.
+// Poll posted work without manufacturing a paint on every poll. The tester
+// advances its clock by another 16 ms at the end of Advance. Keep unspent
+// time across short waits so a longer timer can still become due.
 func (p *sessionPerfUI) idle(d time.Duration) {
 	started := time.Now()
-	last := started
+	if p.idleSince.IsZero() {
+		p.idleSince = started
+	}
 	tick := time.NewTicker(time.Second / 60)
 	defer tick.Stop()
 	for time.Since(started) < d {
 		select {
 		case <-p.wake:
-			p.tester.Frame()
 		case <-tick.C:
-			now := time.Now()
-			p.tester.Advance(now.Sub(last))
-			last = now
+			if !p.tester.FrameRequested() {
+				if delay, ok := p.tester.NextTimer(); !ok || delay > time.Since(p.idleSince) {
+					continue
+				}
+			}
 		}
+		now := time.Now()
+		const frame = 16 * time.Millisecond
+		p.tester.Advance(max(0, now.Sub(p.idleSince)-frame))
+		p.idleSince = now
+	}
+}
+
+func TestSessionIdleServicesOnlyRequestedFrames(t *testing.T) {
+	var fired bool
+	tt := uitest.Fast(func(c *ui.Context) {
+		ui.Text("Idle")
+		c.After(80*time.Millisecond, func() { fired = true })
+		c.After(time.Hour, func() {})
+	}, 250, 140, "en")
+	defer tt.Close()
+	tt.Frame()
+	p := sessionPerfUI{tester: tt, wake: make(chan struct{}, 1)}
+	for range 10 {
+		if fired {
+			break
+		}
+		p.idle(time.Millisecond)
+	}
+	if !fired {
+		t.Fatal("short waits starved a scheduled callback")
+	}
+	// A clean frame still advances the clock, even when the painter
+	// reuses every node. Measure elapsed tester time via the pending timer.
+	before, ok := tt.NextTimer()
+	if !ok {
+		t.Fatal("missing timer")
+	}
+	p.idle(40 * time.Millisecond)
+	if after, _ := tt.NextTimer(); after != before {
+		t.Fatal("idle poll advanced the frame clock")
+	}
+	p.wake <- struct{}{}
+	p.idle(time.Millisecond)
+	if after, _ := tt.NextTimer(); after >= before {
+		t.Fatal("missed a runtime invalidation")
 	}
 }
 
@@ -356,11 +403,13 @@ func TestPerfSessionLifecycle(t *testing.T) {
 	var a, b runtime.MemStats
 	runtime.ReadMemStats(&a)
 	cpu0, ok0 := sessionPerfCPU()
+	frames := p.tester.Stats().Frames
 	idleStart := time.Now()
 	p.idle(time.Second)
 	elapsed := time.Since(idleStart)
 	cpu1, ok1 := sessionPerfCPU()
 	runtime.ReadMemStats(&b)
+	log("idle_frames_count", float64(p.tester.Stats().Frames-frames))
 	log("idle_alloc_bytes_per_sec", float64(b.TotalAlloc-a.TotalAlloc)/elapsed.Seconds())
 	if ok0 && ok1 {
 		log("idle_cpu_percent", 100*float64(cpu1-cpu0)/float64(elapsed))
