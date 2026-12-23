@@ -26,8 +26,11 @@ func TestLoadingMarksRetainThemeBindings(t *testing.T) {
 			Loader(c, 20)
 			BusySized(c, 20)
 			Busy(c)
+			for _, phase := range []Thinking{Searching, Composing, Waiting, Working, Breathing} {
+				Indicator(c, phase, 20)
+			}
 		})
-	}, 64, 24, 1, "en", uitest.Quiet)
+	}, 168, 24, 1, "en", uitest.Quiet)
 	defer tt.Close()
 	tt.Frame()
 	before := len(tt.Remakes())

@@ -49,11 +49,11 @@ func Indicator(c *ui.Context, st Thinking, size float32) ui.Element {
 	}
 	switch st {
 	case Searching:
-		return Loop(c, size, theme.Of(c).MutedForeground)
+		return loopMark(c, size, nil)
 	case Composing:
-		return Chevrons(c, size, theme.Of(c).MutedForeground)
+		return chevronsMark(c, size, nil)
 	case Waiting:
-		return waitingTrace(c, size, theme.Of(c).MutedForeground)
+		return waitingMark(c, size, nil)
 	}
 	// A stationary mark has no animation clock or pause state to watch.
 	if size <= 0 {

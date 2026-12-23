@@ -120,7 +120,11 @@ func ringMark(c *ui.Context, size float32, color *style.Color) ui.Element {
 }
 
 func waitingTrace(c *ui.Context, size float32, color style.Color) ui.Element {
-	return loaderMark(c, size, &color, 1200*time.Millisecond, func(p *ui.Painter, r ui.Rect, path *ui.Path, phase float64, _ bool, ink style.Color) {
+	return waitingMark(c, size, &color)
+}
+
+func waitingMark(c *ui.Context, size float32, color *style.Color) ui.Element {
+	return loaderMark(c, size, color, 1200*time.Millisecond, func(p *ui.Painter, r ui.Rect, path *ui.Path, phase float64, _ bool, ink style.Color) {
 		// The dash runs along the centerline, starting after the top left curve.
 		k := r.W / 20
 		p.Transform(ui.Scaling(k/8, k/8).Then(ui.Translation(r.X, r.Y)), func() {

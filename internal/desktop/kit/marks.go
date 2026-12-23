@@ -60,7 +60,11 @@ const loopDash = 0.3
 // Loop creates loading.dev's Loop in color: a dash going round a figure of
 // eight on its side, over the faint figure, once in 1.6 s.
 func Loop(c *ui.Context, size float32, color style.Color) ui.Element {
-	return mark(c, size, 1600*time.Millisecond, func(p *ui.Painter, r ui.Rect, path *ui.Path, cycles float64, _ bool) {
+	return loopMark(c, size, &color)
+}
+
+func loopMark(c *ui.Context, size float32, ink *style.Color) ui.Element {
+	return loaderMark(c, size, ink, 1600*time.Millisecond, func(p *ui.Painter, r ui.Rect, path *ui.Path, cycles float64, _ bool, color style.Color) {
 		k := min(r.W, r.H) / markBox
 		x, y := r.X+(r.W-k*markBox)/2, r.Y+(r.H-k*markBox)/2
 		figure := func() {
@@ -91,7 +95,11 @@ var chevronStarts = [3]float32{3.5, 9, 14.5}
 // right that light in turn and fade to a fifth, once a second; at rest all
 // three are at 0.6.
 func Chevrons(c *ui.Context, size float32, color style.Color) ui.Element {
-	return mark(c, size, time.Second, func(p *ui.Painter, r ui.Rect, path *ui.Path, cycles float64, still bool) {
+	return chevronsMark(c, size, &color)
+}
+
+func chevronsMark(c *ui.Context, size float32, ink *style.Color) ui.Element {
+	return loaderMark(c, size, ink, time.Second, func(p *ui.Painter, r ui.Rect, path *ui.Path, cycles float64, still bool, color style.Color) {
 		k := min(r.W, r.H) / markBox
 		x, y := r.X+(r.W-k*markBox)/2, r.Y+(r.H-k*markBox)/2
 		for i, start := range chevronStarts {
