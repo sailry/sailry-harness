@@ -67,27 +67,45 @@ type overviewSelection struct {
 
 // Recompute the position by ID when the host adds or removes inventory.
 func (s *OverviewState) detailSelection(o *Overview) *ui.Memo[overviewSelection] {
+	var pictures []OverviewAsset
 	return ui.NewMemoFunc(func() overviewSelection {
 		s.observeOverview()
 		if s.detailID == "" || s.foldCommand != nil || o.CustomBody != nil {
+			pictures = nil
 			return overviewSelection{}
 		}
 		assets := o.Output
 		if s.detailSource {
 			assets = o.Sources
 		}
-		pictures := make([]OverviewAsset, 0, len(assets))
-		index := -1
+		// Status and progress updates republish the mutable overview. Keep
+		// the last filtered snapshot immutable and copy only on a change.
+		index, n := -1, 0
+		var changed []OverviewAsset
 		for _, a := range assets {
-			if o.previewable(a) {
-				if a.ID == s.detailID {
-					index = len(pictures)
-				}
-				pictures = append(pictures, a)
+			if !o.previewable(a) {
+				continue
 			}
+			if a.ID == s.detailID {
+				index = n
+			}
+			if changed == nil && (n >= len(pictures) || pictures[n] != a) {
+				changed = make([]OverviewAsset, n, len(assets))
+				copy(changed, pictures)
+			}
+			if changed != nil {
+				changed = append(changed, a)
+			}
+			n++
 		}
 		if index < 0 {
+			pictures = nil
 			return overviewSelection{}
+		}
+		if changed != nil {
+			pictures = changed
+		} else if n < len(pictures) {
+			pictures = slices.Clone(pictures[:n])
 		}
 		return overviewSelection{s.detailScroll, pictures, index, o.OpenAsset != nil}
 	}, func(a, b overviewSelection) bool {
@@ -165,11 +183,10 @@ func (s *OverviewState) showDetail(c *ui.Context, o *Overview, detail *ui.Memo[o
 				kit.IconButton(c, icons.ChevronLeft, i18n.T(c, "chat_image_previous"), 32, false).OnClick(func() { move(-1) })
 				kit.IconButton(c, icons.ChevronRight, i18n.T(c, "chat_image_next"), 32, false).OnClick(func() { move(1) })
 			})
-			grid := ui.Box().Key("strip").Style(style.Width(style.Fill), style.MinWidth(0))
-			overviewGrid(c, grid, s.galleryWidth)
+			grid := ui.Column().Key("strip").Style(style.Width(style.Fill), style.MinWidth(0))
 			grid.Children(func() {
 				pictures := ui.NewMemoFunc(func() []OverviewAsset { return detail.Get().pictures }, slices.Equal[[]OverviewAsset])
-				ui.For(pictures.Get, func(a OverviewAsset) string { return a.ID }, func(a OverviewAsset) {
+				s.galleryRows(grid, pictures.Get, false, false, func(a OverviewAsset) {
 					selected := func() bool { return current.Get().ID == a.ID }
 					b := ui.ButtonBase().Key(a.ID).Label(a.Name).Selected(selected).Style(style.Width(style.Fill), style.MinWidth(0), style.AspectRatio(galleryAspect), style.Radius(p.Radius), style.Cursor(style.CursorPointer))
 					b.OnClick(func() { selectImage(a.ID) })

@@ -70,7 +70,7 @@ func TestOverviewKeepsPressedInventoryDuringProgress(t *testing.T) {
 			add()
 			s.Refresh()
 			tt.Frame()
-			if !tt.HasText("renamed.txt") || !tt.HasText("file-40.txt") || !tt.HasText("1/2") || !docked && !tt.HasText("2s") {
+			if !tt.HasText("renamed.txt") || !tt.HasText("1/2") || !docked && (!tt.HasText("file-40.txt") || !tt.HasText("2s")) {
 				t.Errorf("stale inventory or progress: %q", tt.Texts())
 			}
 			for _, rec := range tt.Remakes()[before:] {
@@ -82,6 +82,15 @@ func TestOverviewKeepsPressedInventoryDuringProgress(t *testing.T) {
 			tt.Frame()
 			if opened != o.Output[0].ID {
 				t.Errorf("inventory press opened %q", opened)
+			}
+			// The last row of a docked gallery mounts as it comes into view.
+			if docked {
+				s.scroll.ScrollTo(0, s.scroll.MaxY())
+				tt.Frame()
+				tt.Frame()
+				if !tt.HasText("file-40.txt") {
+					t.Fatal("missing appended file at end of inventory")
+				}
 			}
 		})
 	}

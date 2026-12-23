@@ -34,9 +34,13 @@ func (s *OverviewState) galleryList() *ui.Signal[bool] {
 }
 
 const (
-	galleryGap      = 9
-	galleryMinWidth = 100
-	galleryAspect   = 100.0 / 65
+	galleryGap         = 9
+	galleryMinWidth    = 100
+	galleryAspect      = 100.0 / 65
+	galleryListWidth   = 55
+	galleryListPadding = 6
+	galleryCaptionGap  = 7
+	galleryLineHeight  = 1.5
 )
 
 // Size the tracks from the pane so a partial row keeps the same tile widths.
@@ -53,12 +57,10 @@ func galleryColumns(width float32) int {
 }
 
 func (s *OverviewState) gallery(c *ui.Context, o *Overview, count int) int {
-	grid := ui.Box().Key("gallery").Style(style.Width(style.Fill), style.MinWidth(0))
+	grid := ui.Column().Key("gallery").Style(style.Width(style.Fill), style.MinWidth(0))
 	limit := overviewRows
 	list := s.galleryList().Get()
-	if list {
-		grid.Style(style.Columns(style.Repeat(1, style.Fr(1))), style.GapY(2))
-	} else {
+	if !list {
 		// Returning from detail remounts the grid. Its first layout must
 		// use the previous track count so a short grid cannot clamp scroll.
 		size := grid.Size()
@@ -72,7 +74,8 @@ func (s *OverviewState) gallery(c *ui.Context, o *Overview, count int) int {
 				s.galleryRevision().Notify()
 			}
 		})
-		limit = overviewGrid(c, grid.Style(style.PaddingTop(5)), s.galleryWidth)
+		grid.Style(style.PaddingTop(5))
+		limit = galleryColumns(s.galleryWidth)
 	}
 	shown := count
 	if !s.all["output"] {
@@ -89,23 +92,78 @@ func (s *OverviewState) gallery(c *ui.Context, o *Overview, count int) int {
 			}
 			return o.Output[:min(len(o.Output), galleryColumns(s.galleryWidth))]
 		})
-		ui.For(output, func(a OverviewAsset) string { return a.ID }, func(a OverviewAsset) {
+		s.galleryRows(grid, output, list, true, func(a OverviewAsset) {
 			ui.Dynamic(func() { s.galleryAsset(c, o, a, list) })
 		})
 	})
 	return shown
 }
 
-func overviewGrid(c *ui.Context, grid ui.Element, width float32) int {
+// Keep the panel's single scroll view. Each small group of complete rows
+// reserves its own height, but only nearby groups need buttons and bindings.
+// The thumbnail readers inside them still require actual visibility.
+func (s *OverviewState) galleryRows(grid ui.Element, assets func() []OverviewAsset, list, captions bool, render func(OverviewAsset)) {
+	gap := float32(11)
+	if list {
+		gap = 2
+	}
+	grid.Style(style.Gap(gap))
 	size := grid.Size()
-	grid.Style(style.Columns(func() style.TrackList {
-		w := size.Get().Width
-		if w <= 0 {
-			w = width
+	width := func() float32 {
+		if w := size.Get().Width; w > 0 {
+			return w
 		}
-		return style.Repeat(galleryColumns(w), style.Fr(1))
-	}), style.GapX(galleryGap), style.GapY(11))
-	return galleryColumns(width)
+		if s.galleryWidth > 0 {
+			return s.galleryWidth
+		}
+		return 3*galleryMinWidth + 2*galleryGap
+	}
+	columns := ui.NewMemo(func() int {
+		if list {
+			return 1
+		}
+		return galleryColumns(width())
+	})
+	perGroup := func() int {
+		n := columns.Get()
+		return n * max(1, 12/n)
+	}
+	groups := func() []int {
+		n, count := perGroup(), len(assets())
+		starts := make([]int, 0, (count+n-1)/n)
+		for i := 0; i < count; i += n {
+			starts = append(starts, i)
+		}
+		return starts
+	}
+	ui.For(groups, func(i int) int { return i }, func(start int) {
+		items := func() []OverviewAsset {
+			all := assets()
+			return all[min(start, len(all)):min(start+perGroup(), len(all))]
+		}
+		block := ui.Box().Style(style.Width(style.Fill), style.MinWidth(0), style.Shrink(0), style.Columns(func() style.TrackList { return style.Repeat(columns.Get(), style.Fr(1)) }), style.GapX(galleryGap), style.GapY(gap))
+		near := block.InView(ui.InViewOptions{Margin: style.Edges{Top: 150, Bottom: 150}})
+		mounted := func() bool { return start == 0 || near.Get() || block.FocusWithin() }
+		block.Style(style.Dynamic(func() style.Attr {
+			if mounted() {
+				return style.Attr{}
+			}
+			n := columns.Get()
+			rows := (len(items()) + n - 1) / n
+			h := ((width()+galleryGap)/float32(n) - galleryGap) / galleryAspect
+			if list {
+				h = galleryListWidth/galleryAspect + 2*galleryListPadding
+			} else if captions {
+				h += galleryCaptionGap + kit.RowFont*galleryLineHeight
+			}
+			return style.Height(max(0, float32(rows)*(h+gap)-gap))
+		}))
+		block.Children(func() {
+			ui.Show(mounted, func() {
+				ui.For(items, func(a OverviewAsset) string { return a.ID }, render)
+			})
+		})
+	})
 }
 
 func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset, list bool) {
@@ -118,15 +176,15 @@ func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset
 	b.OnHover(hover.Set).OnFocus(func(on bool) { focus.Set(on && b.FocusVisible()) })
 	active := func() bool { return hover.Get() || focus.Get() }
 	if list {
-		b.Style(style.Align(style.Center), style.Gap(12), style.Padding(6, 7))
+		b.Style(style.Align(style.Center), style.Gap(12), style.Padding(galleryListPadding, 7))
 		b.Style(style.When(active, style.Background(p.Hover)))
 	} else {
-		b.Style(style.Direction(style.Vertical), style.Gap(7))
+		b.Style(style.Direction(style.Vertical), style.Gap(galleryCaptionGap))
 	}
 	b.Children(func() {
 		tile := ui.Box().Key("picture").Style(style.AspectRatio(galleryAspect), style.Shrink(0), style.BorderWidth(1), style.BorderColor(p.Border))
 		if list {
-			tile.Style(style.Width(55), style.Radius(5))
+			tile.Style(style.Width(galleryListWidth), style.Radius(5))
 		} else {
 			tile.Style(style.Width(style.Fill), style.Radius(p.Radius))
 		}
@@ -136,7 +194,7 @@ func (s *OverviewState) galleryAsset(c *ui.Context, o *Overview, a OverviewAsset
 		if label == "" {
 			label = overviewFileName(a.Name)
 		}
-		caption := ui.Text(label).Style(style.FontSize(kit.RowFont), style.LineHeight(1.5), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.TextColor(p.MutedForeground), style.When(active, style.TextColor(p.Foreground)))
+		caption := ui.Text(label).Style(style.FontSize(kit.RowFont), style.LineHeight(galleryLineHeight), style.SingleLine(true), style.Ellipsis("…"), style.MinWidth(0), style.TextColor(p.MutedForeground), style.When(active, style.TextColor(p.Foreground)))
 		if list {
 			caption.Style(style.Grow(1), style.Shrink(1))
 		} else {
