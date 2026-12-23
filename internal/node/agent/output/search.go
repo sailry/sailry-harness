@@ -3,6 +3,7 @@ package output
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 	"unicode"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -14,11 +15,30 @@ func searchPreview(original map[string]any, source map[string]any) (string, bool
 		return "", false
 	}
 	total := searchTotal(page)
-	body, path := "", ""
+	var body strings.Builder
+	path := ""
+	// Each row ends with a newline. Its escaped content and line counts
+	// add exactly to those of the header and continuation. Re-encoding
+	// the whole prefix for every result made long pages quadratic.
+	var budget previewBudget
+	bodyBytes, bodyLines := 0, 0
+	appendRow := func(row string, shown int, shortened bool) bool {
+		rowBytes, rowLines := len(encoded(row))-2, lineCount(row)
+		layout := previewLayout{digits: decimalWidth(uint64(shown)), nextDigits: continuationWidth(searchNext(page, shown)), complete: shown == total, shortened: shortened}
+		if !budget.fits(layout, bodyBytes+rowBytes, bodyLines+rowLines, 32*1024, func() string {
+			return renderSearch(page, "", shown, shortened, source)
+		}) {
+			return false
+		}
+		body.WriteString(row)
+		bodyBytes += rowBytes
+		bodyLines += rowLines
+		return true
+	}
 	shown := 0
 	shortened := false
 	for index := 0; index < total; index++ {
-		candidate := body
+		candidate := ""
 		omitted := false
 		switch page.Mode {
 		case protocol.SearchModeContent:
@@ -46,18 +66,15 @@ func searchPreview(original map[string]any, source map[string]any) (string, bool
 			row := page.Counts[index]
 			candidate += fmt.Sprintf("%d\t%s\n", row.Count, searchLabel(row.Path))
 		}
-		rendered := renderSearch(page, candidate, index+1, shortened || omitted, source, "")
-		if len(encoded(rendered)) > 32*1024 || lineCount(rendered) > MaxLines {
+		if !appendRow(candidate, index+1, shortened || omitted) {
 			break
 		}
-		body = candidate
 		shown = index + 1
 		shortened = shortened || omitted
 		if page.Mode == protocol.SearchModeContent {
 			path = page.Matches[index].Path
 		}
 	}
-	diagnostics := ""
 	for _, diagnostic := range page.Diagnostics {
 		message, cut := searchLine(diagnostic.Message)
 		suffix := ""
@@ -65,16 +82,13 @@ func searchPreview(original map[string]any, source map[string]any) (string, bool
 			suffix = " [preview shortened]"
 		}
 		row := fmt.Sprintf("Diagnostic %s: %s%s\n", searchLabel(diagnostic.Path), message, suffix)
-		candidate := diagnostics + row
-		rendered := renderSearch(page, body, shown, shortened || cut, source, candidate)
-		if len(encoded(rendered)) > 32*1024 || lineCount(rendered) > MaxLines {
+		if !appendRow(row, shown, shortened || cut) {
 			shortened = true
 			break
 		}
-		diagnostics = candidate
 		shortened = shortened || cut
 	}
-	rendered := renderSearch(page, body, shown, shortened, source, diagnostics)
+	rendered := renderSearch(page, body.String(), shown, shortened, source)
 	return rendered, len(encoded(rendered)) <= 32*1024
 }
 func searchTotal(page protocol.SearchResults) int {
@@ -106,24 +120,28 @@ func searchLine(value string) (string, bool) {
 	}
 	return value, false
 }
-func renderSearch(page protocol.SearchResults, body string, shown int, shortened bool, source map[string]any, diagnostics string) string {
-	total := searchTotal(page)
-	var next *uint64
-	if !page.Partial && shown > 0 {
-		if shown < total {
-			if page.Offset <= ^uint64(0)-uint64(shown) {
-				n := page.Offset + uint64(shown)
-				next = &n
-			}
-		} else {
-			next = page.NextOffset
-		}
+func searchNext(page protocol.SearchResults, shown int) *uint64 {
+	if page.Partial || shown == 0 {
+		return nil
 	}
+	if shown >= searchTotal(page) {
+		return page.NextOffset
+	}
+	if page.Offset > ^uint64(0)-uint64(shown) {
+		return nil
+	}
+	n := page.Offset + uint64(shown)
+	return &n
+}
+
+func renderSearch(page protocol.SearchResults, body string, shown int, shortened bool, source map[string]any) string {
+	total := searchTotal(page)
+	next := searchNext(page, shown)
 	value := fmt.Sprintf("Search %s; offset=%d; %d rows; scanned %d; skipped %d\n", page.Mode, page.Offset, shown, page.ScannedFiles, page.Skipped)
 	if page.Mode == protocol.SearchModeContent {
 		value += "':' marks a match; '-' marks context\n"
 	}
-	value += body + diagnostics
+	value += body
 	if shortened || shown < total || len(page.Diagnostics) > 0 {
 		value += "Use read_tool_output with output, offset=0 and limit for the original result JSON; read_file for source text beyond a truncated search line\n"
 	}

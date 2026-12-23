@@ -77,6 +77,7 @@ func filePreview(original map[string]any, source map[string]any, reads *fileRead
 	bytes, lines := len(encoded(body.String()))-2, lineCount(body.String())
 	shortened := false
 	var shown *fileRange
+	var budget previewBudget
 	next := page.NextOffset
 	for index, line := range page.Lines {
 		if index >= MaxLines {
@@ -98,8 +99,10 @@ func filePreview(original map[string]any, source map[string]any, reads *fileRead
 		rowLines := lineCount(row)
 		rangeValue := &fileRange{first: page.Lines[0].Number, last: line.Number, sparse: line.Number-page.Lines[0].Number != uint64(index)}
 		rangeValue.sparse = rangeValue.sparse || shown != nil && shown.sparse
-		metadata := renderFile(page, "", rangeValue, shortened || omitted, following, source)
-		if bytes+rowBytes+len(encoded(metadata)) > fileBytes || lines+rowLines+lineCount(metadata) > MaxLines {
+		layout := previewLayout{digits: decimalWidth(line.Number), nextDigits: continuationWidth(following), sparse: rangeValue.sparse, shortened: shortened || omitted}
+		if !budget.fits(layout, bytes+rowBytes, lines+rowLines, fileBytes, func() string {
+			return renderFile(page, "", rangeValue, shortened || omitted, following, source)
+		}) {
 			break
 		}
 		body.WriteString(row)

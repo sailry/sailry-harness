@@ -11,6 +11,45 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 )
 
+// Within one preview the source, path and page options are fixed. Header
+// and footer sizes can change when a number gains a digit, continuation
+// disappears, or the format switches. Keep only the last such measurement.
+type previewLayout struct {
+	digits, nextDigits          int
+	shortened, sparse, complete bool
+}
+
+func decimalWidth(n uint64) int {
+	width := 1
+	for n >= 10 {
+		width++
+		n /= 10
+	}
+	return width
+}
+
+func continuationWidth(next *uint64) int {
+	if next == nil {
+		return 0
+	}
+	return decimalWidth(*next)
+}
+
+type previewBudget struct {
+	layout       previewLayout
+	bytes, lines int
+}
+
+func (b *previewBudget) fits(layout previewLayout, bytes, lines, limit int, metadata func() string) bool {
+	if b.layout != layout {
+		header := metadata()
+		b.layout = layout
+		b.bytes = len(encoded(header))
+		b.lines = lineCount(header)
+	}
+	return bytes+b.bytes <= limit && lines+b.lines <= MaxLines
+}
+
 func lineCount(value string) int {
 	count := strings.Count(value, "\n")
 	if value != "" && !strings.HasSuffix(value, "\n") {
