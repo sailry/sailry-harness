@@ -79,32 +79,32 @@ type attachmentImageFacts struct {
 	revision      string
 }
 type attachmentState struct {
-	ctx                    context.Context
-	cancel                 context.CancelFunc
-	native                 NativeFileActions
-	items                  map[*composer.Attachment]*attachmentRecord
-	files                  map[string]attachmentDescriptor
-	publications           map[string]*attachmentPublication
-	retry                  *ui.Signal[*publicationRetry]
-	previews               map[string]attachmentDescriptor
-	previewContent         map[string]protocol.ArtifactContent
-	previewRichDocs        map[string]richDocumentPayload
-	previewDocuments       map[string]*documentPreview
-	documents              map[string]*attachmentDocumentImage
-	slots                  chan struct{}
-	saving                 bool
-	imageSessions          map[string]*attachmentImageState
-	recent                 []recentThumbnail
-	imageConnected         bool
-	imageSlots             chan struct{}
-	gifBudget              *semaphore.Weighted
-	thumbnailPixels        int
-	thumbnailBudgetBlocked bool
-	mu                     sync.Mutex
-	closed                 bool
-	players                map[*ui.VideoPlayer]func()
-	remoteHTTP             *http.Client
-	temporary              map[string]func()
+	ctx              context.Context
+	cancel           context.CancelFunc
+	native           NativeFileActions
+	items            map[*composer.Attachment]*attachmentRecord
+	files            map[string]attachmentDescriptor
+	publications     map[string]*attachmentPublication
+	retry            *ui.Signal[*publicationRetry]
+	previews         map[string]attachmentDescriptor
+	previewContent   map[string]protocol.ArtifactContent
+	previewRichDocs  map[string]richDocumentPayload
+	previewDocuments map[string]*documentPreview
+	documents        map[string]*attachmentDocumentImage
+	slots            chan struct{}
+	saving           bool
+	imageSessions    map[string]*attachmentImageState
+	recent           []recentThumbnail
+	imageConnected   bool
+	imageSlots       chan struct{}
+	gifBudget        *semaphore.Weighted
+	thumbnailPixels  int
+	thumbnails       *thumbnailWindow
+	mu               sync.Mutex
+	closed           bool
+	players          map[*ui.VideoPlayer]func()
+	remoteHTTP       *http.Client
+	temporary        map[string]func()
 }
 
 func (r *Runtime) initAttachments() {
@@ -112,8 +112,10 @@ func (r *Runtime) initAttachments() {
 	r.attachments = &attachmentState{ctx: ctx, cancel: cancel, items: map[*composer.Attachment]*attachmentRecord{}, files: map[string]attachmentDescriptor{}, publications: map[string]*attachmentPublication{}, previews: map[string]attachmentDescriptor{}, previewContent: map[string]protocol.ArtifactContent{}, previewRichDocs: map[string]richDocumentPayload{}, documents: map[string]*attachmentDocumentImage{}, slots: make(chan struct{}, 2), imageSessions: map[string]*attachmentImageState{}, imageSlots: make(chan struct{}, 2), temporary: map[string]func(){}}
 	if r.parent != nil && r.parent.attachments != nil {
 		r.attachments.imageSlots = r.parent.attachments.imageSlots
+		r.attachments.thumbnails = r.parent.attachments.thumbnails
 		r.attachments.gifBudget = r.parent.attachments.gifBudget
 	} else {
+		r.attachments.thumbnails = &thumbnailWindow{available: ui.NewSignal(struct{}{}).OwnedWrite()}
 		r.attachments.gifBudget = semaphore.NewWeighted(gifWindowBudget)
 		r.attachments.retry = ui.NewSignal[*publicationRetry](nil)
 	}

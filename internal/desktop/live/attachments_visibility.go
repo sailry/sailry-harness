@@ -23,7 +23,13 @@ func (v *attachmentVisibility) changed() {
 	}
 }
 
-// Only pending placements need ordinary updates for capacity or reconnect.
+func (r *Runtime) observeThumbnailCapacity() {
+	if app := r.localRuntime().App; app != nil && app.WindowMounted() && r.attachments.thumbnails != nil {
+		r.attachments.thumbnails.available.Get()
+	}
+}
+
+// Only pending placements need ordinary updates for reconnect or missing sources.
 // A completed image instead follows its own signal for the rest of its life.
 func (r *Runtime) observePendingAttachment() {
 	if app := r.localRuntime().App; app != nil {

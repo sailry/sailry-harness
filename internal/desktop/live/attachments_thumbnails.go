@@ -15,7 +15,21 @@ const (
 	attachmentThumbnailBudget = 8 << 20 // Pixels across the window's bindings.
 )
 
+// The strip and transcript share decoders and a pixel ceiling across Nodes.
+// Leave room for eight full chat posters even on a tall, dense gallery.
+type thumbnailWindow struct {
+	galleryPixels int
+	available     *ui.Signal[struct{}]
+}
+
+func (w *thumbnailWindow) released() {
+	if w != nil {
+		w.available.Notify()
+	}
+}
+
 type attachmentThumbnail struct {
+	gallery          bool
 	bitmap           *ui.Bitmap
 	player           *ui.VideoPlayer
 	releaseGIF       func()
@@ -99,10 +113,12 @@ func (r *Runtime) loadAttachmentThumbnail(ctx context.Context, edge int, load fu
 	if ctx.Err() != nil {
 		return false
 	}
+	window := state.thumbnails
+	gallery := edge == galleryThumbnailEdge
+	if gallery && window.galleryPixels+reserved > attachmentThumbnailBudget-8*thumbnailPixels(attachmentThumbnailEdge, attachmentThumbnailEdge) {
+		return false
+	}
 	if !r.reserveVisibleThumbnailSpace(reserved) {
-		if root := r.localRuntime(); root.attachments != nil {
-			root.attachments.thumbnailBudgetBlocked = true
-		}
 		return false
 	}
 	select {
@@ -110,19 +126,27 @@ func (r *Runtime) loadAttachmentThumbnail(ctx context.Context, edge int, load fu
 	default:
 		return false
 	}
-	state.thumbnailPixels += reserved
+	account := func(delta int) {
+		state.thumbnailPixels += delta
+		if gallery {
+			window.galleryPixels += delta
+		}
+	}
+	account(reserved)
 	release := state.finishImageSlotOnClose()
 	finish := func(thumbnail *attachmentThumbnail, err error) {
 		r.enqueue(func(*ui.Context) {
+			defer window.released()
 			defer release()
-			state.thumbnailPixels -= reserved
+			account(-reserved)
 			if !accept(thumbnail, err) {
 				state.releaseThumbnail(thumbnail)
 				return
 			}
 			if thumbnail != nil {
 				thumbnail.pixels = thumbnail.budgetPixels()
-				state.thumbnailPixels += thumbnail.pixels
+				thumbnail.gallery = gallery
+				account(thumbnail.pixels)
 			}
 		})
 	}
@@ -135,7 +159,7 @@ func (r *Runtime) loadAttachmentThumbnail(ctx context.Context, edge int, load fu
 	}) {
 		return true
 	}
-	state.thumbnailPixels -= reserved
+	account(-reserved)
 	release()
 	return false
 }
@@ -155,8 +179,14 @@ func (state *attachmentState) releaseThumbnail(thumbnail *attachmentThumbnail) {
 	if thumbnail == nil {
 		return
 	}
-	state.thumbnailPixels -= thumbnail.pixels
-	thumbnail.pixels = 0
+	if thumbnail.pixels > 0 {
+		state.thumbnailPixels -= thumbnail.pixels
+		if thumbnail.gallery {
+			state.thumbnails.galleryPixels -= thumbnail.pixels
+		}
+		thumbnail.pixels = 0
+		state.thumbnails.released()
+	}
 	if thumbnail.releaseGIF != nil {
 		thumbnail.releaseGIF()
 		thumbnail.player, thumbnail.releaseGIF = nil, nil

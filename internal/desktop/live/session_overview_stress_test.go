@@ -241,3 +241,61 @@ func TestOverviewGalleryRepeatedOpen(t *testing.T) {
 		}
 	})
 }
+
+func TestOverviewLeavesRoomForHistoricalPictures(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, settle := readRecoveryFixture(t)
+		id := protocol.SessionID{1}
+		r.conversationSeen = map[protocol.SessionID]bool{id: true}
+		read := r.overviewReadFor(id)
+		read.open = true
+		for i := range 110 {
+			read.groups = append(read.groups, overviewFixtureAsset(uint64(i+1), fmt.Sprintf("picture-%d.png", i)))
+		}
+		respond := source.handle
+		source.image = cardPNG(t, galleryThumbnailEdge, galleryThumbnailEdge)
+		source.handle = func(req protocol.Request) (link.Response, bool) {
+			if req.Command.Kind != "download_file" {
+				return respond(req)
+			}
+			in, _ := detail[protocol.CommandDownloadFilePayload](req.Command.Data)
+			d := cardThumbnailDownload(in.Worktree, in.Path, protocol.StreamID{1}, source.image)
+			return link.Response{Output: protocol.Output{Kind: "file_download", Data: d}}, true
+		}
+		projection := read.projectAssets(overviewDelivery{})
+		loaded := 0
+		for _, a := range projection.output {
+			row := projection.byID[a.ID]
+			r.overviewThumbnail(read, id, row, false)
+			settle()
+			if r.overviewThumbnail(read, id, row, false).Source == nil {
+				break
+			}
+			loaded++
+		}
+		if loaded < 45 || loaded == len(projection.output) {
+			t.Fatalf("gallery loaded %d tiles before saturation", loaded)
+		}
+		source.image = cardPNG(t, attachmentThumbnailEdge, attachmentThumbnailEdge)
+		for i := range 8 {
+			name := fmt.Sprintf("history-%d.png", i)
+			r.registerWorkspaceFile(id.String(), name, protocol.WorktreeID{1}, name, nil)
+			im := conversation.Image{ID: name, Name: name}
+			r.resolveConversationImage(id.String(), im)
+			settle()
+			if r.resolveConversationImage(id.String(), im).Source == nil || r.retainedThumbnailPixels() > attachmentThumbnailBudget {
+				t.Fatalf("history tile %d starved with %d gallery images", i, loaded)
+			}
+		}
+		read.cancelRead()
+		if r.attachments.thumbnails.galleryPixels != 0 || r.retainedThumbnailPixels() != 8*thumbnailPixels(attachmentThumbnailEdge, attachmentThumbnailEdge) {
+			t.Fatalf("gallery close changed transcript budget: %d", r.retainedThumbnailPixels())
+		}
+		r.pruneAttachmentImages()
+		r.pruneAttachmentImages()
+		if r.retainedThumbnailPixels() != 0 {
+			t.Fatal("pixels survived unmount")
+		}
+		t.Logf("%d square gallery tiles and 8 visible transcript images", loaded)
+	})
+}

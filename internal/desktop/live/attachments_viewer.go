@@ -84,6 +84,7 @@ func (r *Runtime) attachmentViewerSource(session, id, revision string, thumbnail
 		data, _, err := r.readAttachmentImage(ctx, descriptor)
 		if err != nil || ctx.Err() != nil {
 			release()
+			r.enqueue(func(*ui.Context) { state.thumbnails.released() })
 			return
 		}
 		var bitmap *ui.Bitmap
@@ -95,9 +96,11 @@ func (r *Runtime) attachmentViewerSource(session, id, revision string, thumbnail
 		if err != nil || ctx.Err() != nil {
 			releaseAttachmentBitmap(bitmap)
 			release()
+			r.enqueue(func(*ui.Context) { state.thumbnails.released() })
 			return
 		}
 		r.enqueue(func(*ui.Context) {
+			defer state.thumbnails.released()
 			defer release()
 			if ctx.Err() == nil && cache.viewer == view {
 				view.bitmap = bitmap

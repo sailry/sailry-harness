@@ -88,8 +88,8 @@ func TestAttachmentVisibilityMountedReaders(t *testing.T) {
 			})
 		})
 	}
-	// Both placements start with no free decoder slot. A model update must
-	// retry them without remounting the row or re-reading completed tiles.
+	// Both placements start with no free decoder slot. Freeing capacity
+	// must retry them without a model notification or a remount.
 	slots := r.attachments.imageSlots
 	for range cap(slots) {
 		slots <- struct{}{}
@@ -110,13 +110,12 @@ func TestAttachmentVisibilityMountedReaders(t *testing.T) {
 		<-slots
 	}
 	r.attachments.thumbnailPixels = attachmentThumbnailBudget
-	r.App.Notify()
+	r.attachments.thumbnails.released()
 	tt.Frame()
-	if !r.attachments.thumbnailBudgetBlocked || len(slots) != 0 {
+	if reads[0] < 2 || len(slots) != 0 {
 		t.Fatal("waiting tiles ignored the pixel budget")
 	}
-	r.attachments.thumbnailPixels = 0
-	r.App.Notify()
+	r.attachments.releaseThumbnail(&attachmentThumbnail{pixels: attachmentThumbnailBudget})
 	tt.Frame()
 	drain()
 	if cards[0].Source == nil || cards[0].Source != cards[1].Source {

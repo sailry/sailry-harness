@@ -190,6 +190,7 @@ func (r *Runtime) showCapturedPreview(file conversation.File, descriptor attachm
 		}
 		r.enqueue(func(c *ui.Context) {
 			if preview != nil {
+				defer state.thumbnails.released()
 				defer release()
 				root := r.localRuntime()
 				if root.filePreview != preview || !preview.open || ctx.Err() != nil || !r.resourceSourceAlive(source) {
@@ -630,6 +631,7 @@ func (r *Runtime) projectDocumentThumbnail(session, id string, descriptor attach
 		image.loading, image.cancel = true, cancel
 	} else {
 		cancel()
+		r.observeThumbnailCapacity()
 	}
 	return nil
 }

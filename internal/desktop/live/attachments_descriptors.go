@@ -677,7 +677,7 @@ func (r *Runtime) resolveImageTile(session string, image conversation.Image, req
 	}
 	cache := r.attachmentImages(session)
 	key := attachmentKey(session, image.ID)
-	descriptor := r.attachments.files[key]
+	descriptor, knownSource := r.attachments.files[key]
 	if descriptor.artifact != nil {
 		if image.ThumbnailFactsOnly() {
 			return image
@@ -695,8 +695,13 @@ func (r *Runtime) resolveImageTile(session string, image conversation.Image, req
 		image.Source = thumbnail.source()
 		image.Animation = thumbnail.player
 	} else if request != thumbnailFacts && !cache.missing[key] {
-		// Capacity can run out or reconnect can replace an in-flight read.
-		r.observePendingAttachment()
+		// A slot or pixels can become available without a model update,
+		// notably when closing the overview releases its own bindings.
+		if !knownSource || cache.failed[key] || !r.attachments.imageConnected {
+			r.observePendingAttachment()
+		} else if cache.loading[key] == nil {
+			r.observeThumbnailCapacity()
+		}
 	}
 	if known, ok := cache.facts[key]; ok {
 		image.Width, image.Height, image.OriginalRevision = known.width, known.height, known.revision
@@ -712,6 +717,9 @@ func (r *Runtime) attachmentImages(session string) *attachmentImageState {
 		for _, cache := range state.imageSessions {
 			cache.cancel()
 			cache.ctx, cache.cancel = attachmentSessionContext(state.ctx, cache.ctx)
+			for key := range cache.loading {
+				r.attachmentTileChanged(cache, key)
+			}
 			cache.loading = map[string]context.CancelFunc{}
 			for key := range cache.failed {
 				delete(cache.failed, key)
@@ -916,7 +924,6 @@ func (r *Runtime) pruneAttachmentImages() {
 	if state == nil {
 		return
 	}
-	before := state.thumbnailPixels
 	r.pruneRecentThumbnails()
 	for key, document := range state.documents {
 		if document.visible || document.placement.mounted() {
@@ -973,11 +980,6 @@ func (r *Runtime) pruneAttachmentImages() {
 		r.keepTabThumbnails(id, cache)
 		state.releaseImageSession(cache)
 		delete(state.imageSessions, session)
-	}
-	root := r.localRuntime()
-	if state.thumbnailPixels < before && root.attachments != nil && root.attachments.thumbnailBudgetBlocked {
-		root.attachments.thumbnailBudgetBlocked = false
-		root.wake()
 	}
 }
 
