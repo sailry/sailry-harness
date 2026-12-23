@@ -126,7 +126,7 @@ func TestMediaMosaicOutsideViewport(t *testing.T) {
 	}
 	hidden.Set(false)
 	settle()
-	// AnimationFrameRate schedules a timer, not an immediate refresh.
+	// RepaintAfter schedules a timer, not an immediate refresh.
 	if d, ok := tt.NextTimer(); !ok || d > time.Second/15 {
 		t.Fatal("a visible tile did not start animating")
 	}

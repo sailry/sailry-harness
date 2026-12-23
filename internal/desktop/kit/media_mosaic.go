@@ -81,7 +81,7 @@ func paintMosaic(c *ui.Context, box ui.Element, radius float32, st *mosaicState)
 		t := 0.
 		if fps > 0 {
 			t = phase
-			p.AnimationFrameRate(fps)
+			activityWake(p, fps, 0)
 			t += float64(p.Now().UnixMilli()%12000) * (2 * math.Pi / 12000)
 		}
 		p.Clip(r, radius, func() {

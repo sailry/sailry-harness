@@ -69,7 +69,7 @@ func ringSized(c *ui.Context, size, stroke float32, percent func() float64, load
 			if fps > 0 {
 				t := float64(pt.Now().UnixMilli()%1000) / 1000
 				from, to = ringEase(min(max((t-0.5)/0.5, 0), 1)), ringEase(t)
-				pt.AnimationFrameRate(fps)
+				activityWake(pt, fps, 0)
 			}
 		}
 		if to <= from {

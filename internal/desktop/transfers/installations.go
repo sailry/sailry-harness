@@ -138,8 +138,7 @@ func ring(c *ui.Context, queue *ui.Signal[*Queue]) {
 		pt.StrokePath(path, width, color.Alpha(.25))
 		from, to := float32(0), float32(min(max(value/100, 0), 1))
 		if !measured {
-			if fps > 0 {
-				pt.AnimationFrameRate(fps)
+			if kit.RequestActivityFrame(pt, r, fps) {
 				from = float32(pt.Now().UnixMilli()%1000) / 1000 * .75
 			}
 			to = from + .25

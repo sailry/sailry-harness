@@ -52,8 +52,12 @@ func (binding *NativeBinding) renderStatusRing(view *ui.Context, props map[strin
 		line = 1.5
 	}
 	running := nativeProp(props, "running", false)
-	reduced := view.Preferences().ReduceMotion
-	return ui.Box().Style(sty.Size(sty.Fill)).Draw(func(painter *ui.Painter, bounds ui.Rect) {
+	box := ui.Box().Style(sty.Size(sty.Fill))
+	var rate func() float32
+	if running {
+		rate = kit.BindActivityRate(view, box)
+	}
+	return box.Draw(func(painter *ui.Painter, bounds ui.Rect) {
 		if bounds.W <= line || bounds.H <= line {
 			return
 		}
@@ -81,11 +85,9 @@ func (binding *NativeBinding) renderStatusRing(view *ui.Context, props map[strin
 		}
 		stroke(0, 1, track)
 		if running {
-			seconds := float64(painter.Now().UnixMilli()%600000) / 1000
-			if !reduced {
-				painter.AnimationFrameRate(kit.FPS)
-			} else {
-				seconds = 0
+			seconds := 0.
+			if kit.RequestActivityFrame(painter, bounds, rate()) {
+				seconds = float64(painter.Now().UnixMilli()%600000) / 1000
 			}
 			stroke(math.Mod(seconds/1.6, 1), 0.24, color)
 		}

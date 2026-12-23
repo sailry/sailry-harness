@@ -29,7 +29,7 @@
 // Changes: the block in Kit's skeleton color (secondary.active) at the
 // palette's radius, with Kit's Secondary at half of it and a Radius of
 // its own; the pulse and the sweep painted at the activity frame rate through
-// Painter.AnimationFrameRate, as Element.Loop runs at the display's rate,
+// Painter.RepaintAfter, as Element.Loop runs at the display's rate,
 // and still with Reduce Motion; the sweep's band in the hover color; the
 // avatar's shape a Circle flag; the ease inlined.
 
@@ -114,11 +114,11 @@ func Skeleton(c *ui.Context, p SkeletonProps) ui.Element {
 		}
 		switch a {
 		case SkeletonFade:
-			pt.AnimationFrameRate(fps)
+			activityWake(pt, fps, 0)
 			t := float32(pt.Now().UnixMilli()%skeletonFade.Milliseconds()) / float32(skeletonFade.Milliseconds())
 			pt.Fill(r, color.Alpha(1-0.5*ui.Bounce(ui.EaseInOut)(t)), radius)
 		case SkeletonSweep:
-			pt.AnimationFrameRate(fps)
+			activityWake(pt, fps, 0)
 			pt.Fill(r, color, radius)
 			t := cssEase(float32(pt.Now().UnixMilli()%skeletonSweep.Milliseconds()) / float32(skeletonSweep.Milliseconds()))
 			at := ui.Rect{X: r.X + (2*t-1)*r.W, Y: r.Y, W: r.W, H: r.H}

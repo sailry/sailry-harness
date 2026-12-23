@@ -564,11 +564,7 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 		s.observe(ActivityPart)
 		return s.Running && s.Thinking && !ctx.Readonly
 	})
-	var fps float32
-	ui.Watch(func() float32 { return kit.ActivityFrameRate(c) }, func(rate, _ float32) {
-		fps = rate
-		surface.Repaint()
-	})
+	beamRate := kit.BindActivityRate(c, surface)
 	ui.Watch(func() *theme.Palette { return theme.Of(c) }, func(p, _ *theme.Palette) {
 		v, radius := p.Variant, surfaceRadius(p)
 		if v != nil && (v.Asset("composer.top_left") != nil || v.Asset("composer.bottom_right") != nil) {
@@ -584,7 +580,7 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 				kit.GradientEdge(pt, r, radius, v.Composer.BorderWidth, edge, end)
 			}
 			if level := beam.Peek(); level > 0 {
-				kit.BorderBeamAtRate(pt, r, radius, level, p.Dark, fps)
+				kit.BorderBeamAtRate(pt, r, radius, level, p.Dark, beamRate())
 			}
 		})
 	})

@@ -103,3 +103,22 @@ func TestQuestionDraftSurvivesUnobservedConversation(t *testing.T) {
 		t.Fatal("completed question still retains its composer")
 	}
 }
+
+func TestEffortSheenSleepsWhenHidden(t *testing.T) {
+	value := 2.
+	tt := uitest.New(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		ui.Dynamic(func() { track(c, &value, 3, true) })
+	}, 280, 60, 1, "en", ui.TesterOptions{})
+	t.Cleanup(tt.Close)
+	for _, hidden := range []bool{false, true, false} {
+		tt.SetWindowHidden(hidden)
+		tt.Advance(time.Second)
+		before := tt.Stats().Frames
+		tt.Advance(time.Second)
+		count := tt.Stats().Frames - before
+		if hidden && count != 0 || !hidden && (count < 29 || count > 31) {
+			t.Fatalf("hidden=%v, paints=%d", hidden, count)
+		}
+	}
+}

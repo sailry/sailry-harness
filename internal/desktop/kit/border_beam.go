@@ -98,7 +98,7 @@ func BorderBeamAtRate(pt *ui.Painter, r ui.Rect, radius, level float32, dark boo
 		t := float64(pt.Now().UnixNano()) / float64(time.Second)
 		turn = float32(math.Mod(t/BorderBeamTurn.Seconds(), 1))
 		hue = 30 * float32(math.Sin(2*math.Pi*t/12))
-		pt.AnimationFrameRate(fps)
+		activityWake(pt, fps, 0)
 	}
 	drawBeam(pt, r, radius, level, dark, turn, hue)
 }

@@ -7,10 +7,10 @@ import (
 )
 
 // MyGo paces custom drawing with timers, not a request on every refresh.
-// Distinguish an active 15–60 Hz animation from a sweep sleeping between passes.
+// Distinguish an active 10–60 Hz animation from a sweep sleeping between passes.
 func motionDue(tt *ui.Tester) bool {
 	d, ok := tt.NextTimer()
-	return tt.FrameRequested() || ok && d <= 67*time.Millisecond
+	return tt.FrameRequested() || ok && d <= 100*time.Millisecond
 }
 
 // Tester.Advance includes a final 16 ms frame. Align samples with the

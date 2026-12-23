@@ -435,7 +435,7 @@ func TestActivityMotionVisibility(t *testing.T) {
 		{"spectrum", func(c *ui.Context) { SpectrumRing(c, "reply", 20, 1.5, 4*time.Second, true) }},
 		{"beam", func(c *ui.Context) {
 			box := ui.Box().Style(s.Size(80, 18))
-			rate := activityRate(c, box)
+			rate := BindActivityRate(c, box)
 			box.Draw(func(p *ui.Painter, r ui.Rect) {
 				BorderBeamAtRate(p, r, 8, 1, true, rate())
 			})
@@ -504,13 +504,56 @@ func TestActivityFrameRateFollowsFocus(t *testing.T) {
 	tt.Frame()
 	check(30)
 	tt.SetWindowActive(false)
-	check(15)
+	check(10)
 	tt.SetWindowHidden(true)
 	check(0)
 	tt.SetWindowHidden(false)
-	check(15)
+	check(10)
 	tt.SetWindowActive(true)
 	check(30)
 	tt.SetPreferences(ui.Preferences{ReduceMotion: true})
 	check(0)
+}
+
+// The expanded Bot sidebar uses 40 DIP contacts. Count the whole window,
+// including the case where a conversation is running alongside the contacts.
+func TestContactWindowPaints(t *testing.T) {
+	for _, running := range []bool{false, true} {
+		t.Run(fmt.Sprintf("running=%t", running), func(t *testing.T) {
+			tt := uitest.New(func(c *ui.Context) {
+				theme.Apply(c, "", theme.Dark)
+				ui.Column().Style(s.Size(s.Fill)).Children(func() {
+					for i := range 8 {
+						motion := BotIdle
+						if running && i == 0 {
+							motion = BotWorking
+						}
+						BotAvatarMoving(c, BotAvatarFor(fmt.Sprint(i)), 40, motion)
+					}
+					if running {
+						Indicator(c, Working, 16)
+						Shimmer(c, "Working", 14, theme.Of(c).Foreground)
+					}
+				})
+			}, 240, 400, 1, "", ui.TesterOptions{})
+			t.Cleanup(tt.Close)
+			tt.MoveTo(ui.Point{X: 200, Y: 370})
+			sample := func() int {
+				tt.Advance(time.Second)
+				return motionPaints(tt, 2*time.Second)
+			}
+			active := sample()
+			tt.SetWindowActive(false)
+			background := sample()
+			tt.SetWindowHidden(true)
+			hidden := sample()
+			t.Logf("paints in 2s: focused=%d unfocused=%d hidden=%d", active, background, hidden)
+			if hidden != 0 || !running && (active != 0 || background != 0) {
+				t.Error("idle contacts or hidden window kept painting")
+			}
+			if running && (background < 19 || background > 21 || active < 59 || active > 61) {
+				t.Error("activity lost its foreground or background pace")
+			}
+		})
+	}
 }

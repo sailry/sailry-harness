@@ -15,9 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// FPS caps drawings that animate. MyGo's only frame-rate parameter is
-// Painter.AnimationFrameRate, so looping indicators are drawn with it rather
-// than built from Element.Loop, which runs at the display's rate.
+// FPS caps decorative effects and one-shot transitions.
 const FPS = 60
 
 const sweepPeriod = 1500 * time.Millisecond
@@ -31,14 +29,42 @@ func ActivityFrameRate(c *ui.Context) float32 {
 		return 0
 	}
 	if !c.WindowActive().Get() {
-		return 15
+		return 10
 	}
 	return 30
 }
 
-// activityRate follows focus and motion preferences without rebuilding the
+// RequestActivityFrame aligns periodic indicators to the same clock even
+// when mounted at different times or waking after a pause. Relative frame
+// intervals would let each phase trigger its own window paint. MyGo owns
+// each element's timer and stops renewing it when the element leaves view.
+func RequestActivityFrame(p *ui.Painter, r ui.Rect, fps float32) bool {
+	if fps <= 0 {
+		return false
+	}
+	if v := visibleMotionRect(p, r); v.W <= 0 || v.H <= 0 {
+		return false
+	}
+	activityWake(p, fps, 0)
+	return true
+}
+
+// Round the next wake up to a frame boundary. Compute from the start of
+// each second so that 30 and 10 Hz share ticks without accumulating drift.
+func activityWake(p *ui.Painter, fps float32, after time.Duration) {
+	// A deferred wake that lands exactly on a tick can use that tick.
+	delay := max(0, after-time.Nanosecond)
+	ns := int64(p.Now().Add(delay).Nanosecond())
+	hz := max(1, int64(fps))
+	const second = int64(time.Second)
+	tick := ns*hz/second + 1
+	next := (tick*second + hz - 1) / hz
+	p.RepaintAfter(delay + time.Duration(next-ns))
+}
+
+// BindActivityRate follows focus and motion preferences without rebuilding the
 // view. The drawing reads only its mounted state, never the context.
-func activityRate(c *ui.Context, el ui.Element) func() float32 {
+func BindActivityRate(c *ui.Context, el ui.Element) func() float32 {
 	var fps float32
 	ui.Watch(func() float32 { return ActivityFrameRate(c) }, func(rate, _ float32) {
 		fps = rate
@@ -79,7 +105,7 @@ func Shimmer(c *ui.Context, text string, size float32, color style.Color) ui.Ele
 // own font and color, so the band moves across them as one; what is not
 // given (an icon) has none. The band is placed in the row's box, which Frame records as the
 // row paints: paint only, nothing is rebuilt. Custom drawing: MyGo has no
-// text highlight that moves. It draws at FPS and stays still with Reduce
+// text highlight that moves. It draws at the activity rate and stays still with Reduce
 // Motion.
 type Sweep struct {
 	row    ui.Rect
@@ -235,14 +261,14 @@ func (s *Sweep) TextBound(c *ui.Context, e ui.Element, span ui.Span, ink func() 
 		now := pt.Now()
 		elapsed := now.Sub(now.Truncate(sweepPeriod))
 		if elapsed < enter {
-			pt.RepaintAfter(enter - elapsed)
+			activityWake(pt, fps, enter-elapsed)
 			return
 		}
 		if elapsed >= leave {
-			pt.RepaintAfter(sweepPeriod - elapsed + enter)
+			activityWake(pt, fps, sweepPeriod-elapsed+enter)
 			return
 		}
-		pt.AnimationFrameRate(fps)
+		activityWake(pt, fps, 0)
 		center := origin + float32(elapsed)/float32(sweepPeriod)*travel
 		label.fit(span, font, rtl, r.W)
 		if label.layout == nil {
@@ -294,7 +320,7 @@ func Agent(c *ui.Context, id string, color style.Color, turning bool, size float
 		return ui.Icon(svg).Style(style.FontSize(size), style.TextColor(color), style.Shrink(0))
 	}
 	box := ui.Box().Style(style.Size(size), style.Shrink(0))
-	rate := activityRate(c, box)
+	rate := BindActivityRate(c, box)
 	return box.Draw(func(pt *ui.Painter, r ui.Rect) {
 		if visible := visibleMotionRect(pt, r); visible.W <= 0 || visible.H <= 0 {
 			return
@@ -309,10 +335,10 @@ func Agent(c *ui.Context, id string, color style.Color, turning bool, size float
 		elapsed := now.Sub(now.Truncate(time.Second))
 		if elapsed >= spin {
 			pt.Icon(svg, r, color)
-			pt.RepaintAfter(time.Second - elapsed)
+			activityWake(pt, fps, time.Second-elapsed)
 			return
 		}
-		pt.AnimationFrameRate(fps)
+		activityWake(pt, fps, 0)
 		t := float32(elapsed) / float32(spin)
 		turn := t * t * (3 - 2*t) * 360
 		pt.Transform(ui.Rotation(turn).Around(r.X+r.W/2, r.Y+r.H/2), func() { pt.Icon(svg, r, color) })

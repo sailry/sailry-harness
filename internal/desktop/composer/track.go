@@ -19,6 +19,7 @@ func track(c *ui.Context, value *float64, steps int, highest bool) ui.Element {
 	s := ui.SliderBase(level, 0, hi, ui.SliderOptions{Step: 1}).Label(i18n.T(c, "composer_effort")).
 		Style(style.Width(style.Fill), style.Height(40), style.Padding(0, 16+8, 0, 16+8), style.NoShrink(true))
 	s.OnChange(func() { *value = level.Peek(); highest = *value == hi; s.Repaint() })
+	rate := kit.BindActivityRate(c, s)
 	s.Draw(func(pt *ui.Painter, r ui.Rect) {
 		surface := p.Floating()
 		frac := float32(min(max(*value/hi, 0), 1))
@@ -35,8 +36,7 @@ func track(c *ui.Context, value *float64, steps int, highest bool) ui.Element {
 				fill := ui.Rect{X: base.X, Y: base.Y, W: tx - base.X, H: base.H}
 				if highest {
 					pt.FillGradient(fill, ui.LinearGradient{From: p.Danger, To: p.Warning, Angle: 90}, 0)
-					if !pt.Preferences().ReduceMotion {
-						pt.AnimationFrameRate(kit.FPS)
+					if kit.RequestActivityFrame(pt, fill, rate()) {
 						phase := float32(pt.Now().UnixMilli()%1600) / 1600
 						x := fill.X - fill.W*0.4 + fill.W*1.4*phase
 						// The sheen is white light over the gradient in both modes.

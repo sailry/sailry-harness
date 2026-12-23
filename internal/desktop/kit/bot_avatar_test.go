@@ -217,7 +217,7 @@ func TestSmallIdleAvatarOnlyAnimatesOnHover(t *testing.T) {
 		view.Frame()
 		before := view.Stats().Frames
 		view.Advance(100 * time.Millisecond)
-		// AnimationFrameRate wakes through a timer on the next paced tick.
+		// RepaintAfter wakes through a timer on the next paced tick.
 		// Verify both the pending tick and actual paints during the interval.
 		if pending, painted := motionDue(view), view.Stats().Frames > before; pending != animate || painted != animate {
 			t.Fatalf("motion=%v pending=%v painted=%v, want %v", motion.Peek(), pending, painted, animate)
@@ -226,6 +226,11 @@ func TestSmallIdleAvatarOnlyAnimatesOnHover(t *testing.T) {
 	view.MoveTo(ui.Point{X: 100, Y: 70})
 	check(false)
 	view.MoveTo(ui.Point{X: 12, Y: 12})
+	check(true)
+	view.SetWindowActive(false)
+	view.Advance(200 * time.Millisecond)
+	check(false)
+	view.SetWindowActive(true)
 	check(true)
 	view.MoveTo(ui.Point{X: 100, Y: 70})
 	check(false)

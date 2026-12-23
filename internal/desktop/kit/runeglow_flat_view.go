@@ -76,11 +76,21 @@ func botAvatarCustom(c *ui.Context, opts BotAvatarOptions, animateOnHover bool) 
 		})
 	}
 
-	rate := activityRate(c, box)
+	var fps float32
+	if !opts.Paused {
+		ui.Watch(func() float32 {
+			if state == BotStateDefault && !c.WindowActive().Get() {
+				return 0
+			}
+			return ActivityFrameRate(c)
+		}, func(rate, _ float32) {
+			fps = rate
+			box.Repaint()
+		})
+	}
 	box.Draw(func(pt *ui.Painter, r ui.Rect) {
-		fps := rate()
 		var pose botPose
-		if opts.Paused || fps == 0 || animateOnHover && !pt.Hovered() {
+		if fps == 0 || animateOnHover && !pt.Hovered() {
 			sim.lastNow = time.Time{}
 			pose = restBotPose(state)
 			// Scrolling past an avatar once should not allocate cached paths.
@@ -105,7 +115,7 @@ func botAvatarCustom(c *ui.Context, opts BotAvatarOptions, animateOnHover bool) 
 			}
 			sim.lastNow = now
 			pose = sim.pose
-			pt.AnimationFrameRate(fps)
+			activityWake(pt, fps, 0)
 		}
 		drawRuneglowFlat(pt, r, sim, pose, shape, bodyColor, ink, face, depth, shadow)
 	})

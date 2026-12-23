@@ -12,7 +12,7 @@ func mark(c *ui.Context, size float32, cycle time.Duration, draw func(p *ui.Pain
 	e := ui.Box().Style(s.Size(size), s.Shrink(0)).Role(ui.RoleProgress).Range(0, 1, -1)
 	start := c.Now()
 	var path ui.Path
-	rate := activityRate(c, e)
+	rate := BindActivityRate(c, e)
 	e.Draw(func(p *ui.Painter, r ui.Rect) {
 		if visible := visibleMotionRect(p, r); visible.W <= 0 || visible.H <= 0 {
 			return
@@ -21,7 +21,7 @@ func mark(c *ui.Context, size float32, cycle time.Duration, draw func(p *ui.Pain
 		cycles := 0.0
 		if fps > 0 {
 			cycles = float64(p.Now().Sub(start)) / float64(cycle)
-			p.AnimationFrameRate(fps)
+			activityWake(p, fps, 0)
 		}
 		draw(p, r, &path, cycles, fps == 0)
 	})
