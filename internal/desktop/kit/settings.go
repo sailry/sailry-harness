@@ -47,11 +47,20 @@ func pageFrame[V ui.StringValue](c *ui.Context, key any, maxWidth, titleFont, he
 // optional muted description and trailing actions, over its body 12 below.
 // actions may be nil.
 func Group(c *ui.Context, key any, title, description string, actions, body func()) {
+	var text func() string
+	if title != "" {
+		text = func() string { return title }
+	}
+	GroupTitle(c, key, text, description, actions, body)
+}
+
+// GroupTitle binds the heading independently of the controls in the group.
+func GroupTitle(c *ui.Context, key any, title func() string, description string, actions, body func()) {
 	ui.Column().Key(key).Style(s.Gap(12)).Children(func() {
-		if title != "" || actions != nil {
+		if title != nil || actions != nil {
 			ui.Row().Style(s.MinHeight(32), s.Gap(8)).Children(func() {
 				ui.Column().Style(s.Grow(1), s.Shrink(1), s.MinWidth(0), s.Gap(TitleGap)).Children(func() {
-					if title != "" {
+					if title != nil {
 						ui.Text(title).Style(s.FontSize(RowFont), s.TextColor(func() s.Color { return theme.Of(c).SurfaceTitle }))
 					}
 					if description != "" {
@@ -137,13 +146,11 @@ func LeadTagRow(c *ui.Context, key any, lead func(), title string, tags []string
 // the same size, muted, TitleGap below. description may be "".
 func RowText(c *ui.Context, title, description string, tags ...string) ui.Element {
 	o := MetaProps{Title: title, Description: description, WrapTitle: len(tags) == 0}
-	if description != "" {
-		o.DescriptionColor = theme.Of(c).Description()
-	}
+
 	if len(tags) > 0 {
 		o.AfterTitle = func() { Tags(c, tags...).Style(s.Shrink(0), s.MaxWidth(s.Percent(50)), s.Overflow(s.ClipX)) }
 	}
-	return Meta(c, o).Style(s.TextColor(func() s.Color { return theme.Of(c).SurfaceForeground }))
+	return renderMeta(c, o, nil, func() s.Color { return theme.Of(c).Description() }).Style(s.TextColor(func() s.Color { return theme.Of(c).SurfaceForeground }))
 }
 
 // SwitchRow is a setting turned on and off.

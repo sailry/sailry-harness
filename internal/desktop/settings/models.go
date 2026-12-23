@@ -24,7 +24,9 @@ type ModelList struct {
 
 func ModelLibraryList(c *ui.Context, m *Model, list ModelList) {
 	kit.Group(c, "models", "", "", nil, func() {
-		ui.DynamicOn(func() int { m.observe(); return *list.Tab }, func(int) {
+		tab := ObserveValue(m, func() int { return *list.Tab })
+		ui.Dynamic(func() {
+			tab()
 			libraryBar(c, m, list.Kind, list.Title, list.Tab, list.Query)
 		})
 		modelRows(c, m, list.Tab, list.Selected, func() []libraryRow {
@@ -310,8 +312,7 @@ func modelDetails(c *ui.Context, m *Model) {
 		open := true
 		status := map[preview.ModelStatus]string{preview.ModelMissing: "knowledge_missing",
 			preview.ModelDownloading: "knowledge_downloading", preview.ModelInstalled: "knowledge_installed"}[x.Status]
-		kit.Dialog(c, bind(&open, func() { m.info = nil; m.Refresh() }), func(panel ui.Element) {
-			panel.Key("model-details").Style(style.Width(func() float32 { return DialogWidth(c, 480) })).Label(t("knowledge_model_details"))
+		settingsDialog(c, bind(&open, func() { m.info = nil; m.Refresh() }), "model-details", t("knowledge_model_details"), func() float32 { return DialogWidth(c, 480) }, func() {
 			kit.DialogHeader(c, d.name)
 			var rows [][2]string
 			for _, row := range [][2]string{{t("local_models_status"), t(status)}, {t("model_library_source"), x.Repo},

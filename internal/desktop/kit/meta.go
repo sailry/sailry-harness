@@ -22,10 +22,10 @@ type MetaProps struct {
 
 // Meta draws the identity of a record at the theme's body size. The title
 // inherits its surface's text color. The containing row owns activation.
-func Meta(c *ui.Context, o MetaProps) ui.Element { return renderMeta(c, o, nil) }
+func Meta(c *ui.Context, o MetaProps) ui.Element { return renderMeta(c, o, nil, nil) }
 
 // A media record can supply a second line with its own tags or tooltip.
-func renderMeta(c *ui.Context, o MetaProps, detail func()) ui.Element {
+func renderMeta(c *ui.Context, o MetaProps, detail func(), ink func() s.Color) ui.Element {
 	body := s.FontSize(func() float32 { return c.Theme().FontSize })
 	texts := func() {
 		title := func() {
@@ -51,6 +51,9 @@ func renderMeta(c *ui.Context, o MetaProps, detail func()) ui.Element {
 			detail()
 		} else if o.Description != "" {
 			desc := ui.Text(o.Description).Key("description").Style(s.Width(s.Fill), s.MinWidth(0), body, s.TextColor(func() s.Color {
+				if ink != nil {
+					return ink()
+				}
 				if o.DescriptionColor != (s.Color{}) {
 					return o.DescriptionColor
 				}

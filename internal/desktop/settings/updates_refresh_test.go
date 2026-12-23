@@ -15,7 +15,7 @@ func TestUpdateProgressPreservesCancelAndNotes(t *testing.T) {
 	m.Live = true
 	m.UpdateActions = &UpdateActions{Cancel: func() { t.Error("old action called") }}
 	m.Updater = Updater{State: UpdateDownloading, Total: 100, Version: "1.2", Notes: "## Highlights"}
-	tt := ui.NewTester(func() { updates(ui.Current(), m) }, 900, 640)
+	tt := ui.NewTester(func() { i18n.Bind(ui.Current(), i18n.New()); updates(ui.Current(), m) }, 900, 640)
 	defer tt.Close()
 	defer uitest.CheckSignals(t, tt)
 	tt.SetLocale("en")

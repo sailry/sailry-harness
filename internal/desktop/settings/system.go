@@ -31,7 +31,7 @@ func permissions(c *ui.Context, m *Model) {
 	}
 	local := ObserveRows(m, func() []preview.Permission { return m.Permissions })
 	busy := ObserveValue(m, func() bool { return m.Busy[BusyPermissions] })
-	kit.Group(c, "permissions", i18n.T(c, "permission_title"), "", func() {
+	kit.GroupTitle(c, "permissions", func() string { return i18n.T(c, "permission_title") }, "", func() {
 		ui.Dynamic(func() {
 			if busy() {
 				kit.BusyAction(c, i18n.T(c, "permission_check")).Key("check")

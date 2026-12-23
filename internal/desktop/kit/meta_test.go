@@ -70,3 +70,19 @@ func TestMetaFitsTextAroundLeadingAndInlineContent(t *testing.T) {
 		t.Fatal("an absent avatar retained its slot")
 	}
 }
+
+func TestRowTextTracksDescriptionInk(t *testing.T) {
+	mounts := 0
+	tt := uitest.Fast(func(c *ui.Context) {
+		mounts++
+		RowText(c, "Name", "Description")
+	}, 360, 180, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	tt.SetDark(true)
+	tt.Frame()
+	if mounts != 1 || !tt.HasText("Description") {
+		t.Fatalf("row mounts %d, texts %q", mounts, tt.Texts())
+	}
+}

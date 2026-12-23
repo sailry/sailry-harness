@@ -63,3 +63,19 @@ func width(c *ui.Context) float32 {
 	w := c.Size().Get().Width
 	return w
 }
+
+// dialogOn tracks the dialog's own labels while limiting model changes to
+// the state that determines which form is open.
+func dialogOn[T comparable](state func() T, render func(T)) {
+	key := ui.NewMemo(state)
+	ui.Dynamic(func() { render(key.Get()) })
+}
+
+// The popup mounts after the opener. Give its content a binding of its own
+// without remounting the animated panel when its labels change.
+func settingsDialog(c *ui.Context, open *ui.Signal[bool], key, title string, width func() float32, body func()) {
+	kit.Dialog(c, open, func(panel ui.Element) {
+		panel.Key(key).Style(style.Width(width)).Label(title)
+		ui.Dynamic(body)
+	})
+}

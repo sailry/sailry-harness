@@ -133,8 +133,7 @@ func recordsDialog(c *ui.Context, m *Model) {
 	})
 	t := func(k string) string { return i18n.T(c, k) }
 	title := t("backup_restore_storage")
-	kit.Dialog(c, bind(&d.records, m.Refresh), func(panel ui.Element) {
-		panel.Key("records").Style(style.Width(func() float32 { return DialogWidth(c, 640) })).Label(title)
+	settingsDialog(c, bind(&d.records, m.Refresh), "records", title, func() float32 { return DialogWidth(c, 640) }, func() {
 		kit.DialogHeader(c, title)
 		ui.Dynamic(func() {
 			p := theme.Of(c)
@@ -182,8 +181,7 @@ func restoreDialog(c *ui.Context, m *Model) {
 	t := func(k string) string { return i18n.T(c, k) }
 	title := t("backup_restore")
 	x := &d.restore
-	kit.Dialog(c, bind(&d.restoring, m.Refresh), func(panel ui.Element) {
-		panel.Key("restore").Style(style.Width(func() float32 { return DialogWidth(c, 560) })).Label(title)
+	settingsDialog(c, bind(&d.restoring, m.Refresh), "restore", title, func() float32 { return DialogWidth(c, 560) }, func() {
 		kit.DialogHeader(c, title)
 		ui.Column().Key("body").Style(style.Gap(16)).Children(func() {
 			if a.Host != "" {

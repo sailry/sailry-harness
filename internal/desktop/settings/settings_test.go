@@ -231,7 +231,7 @@ func TestExtensions(t *testing.T) {
 			Download: func(_, _, _ string, completed func(bool)) { done = append(done, completed) },
 		}
 		s := &State{Model: m}
-		tt := ui.NewTesterWith(func() { c := ui.Current(); plugins(c, s) }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
+		tt := ui.NewTesterWith(func() { c := ui.Current(); i18n.Bind(c, i18n.New()); plugins(c, s) }, 1100, 900, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 		tt.SetLocale("en")
 		tt.Frame()
 		press := func(key string, last bool) {

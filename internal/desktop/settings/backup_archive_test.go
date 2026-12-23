@@ -10,6 +10,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -17,6 +18,7 @@ func TestBackupArchiveDialogTracksWindowWidth(t *testing.T) {
 	m := &Model{Archived: []viewmodel.Archived{{ID: "first", Title: "First archive"}}}
 	w := backupArchiveTester(m, nil)
 	t.Cleanup(w.Close)
+	defer uitest.CheckSignals(t, w)
 	w.Resize(420, 760)
 	w.Frame()
 	clickArchiveControl(t, w, i18n.In("en", "backup_manage"), 0)
@@ -198,6 +200,7 @@ func backupArchiveTester(m *Model, present kit.ConfirmationPresenter) *ui.Tester
 	window := ui.NewTester(func() {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
+		i18n.Bind(c, i18n.New())
 		kit.BindConfirmations(c, present)
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { backup(c, m) })
 	}, 760, 760)

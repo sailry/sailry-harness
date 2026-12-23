@@ -270,7 +270,7 @@ func plugins(c *ui.Context, s *State) {
 				return rows
 			}, slices.Equal)
 			ui.Show(func() bool { return len(cards.Get()) == 0 }, func() {
-				kit.Result(c, kit.ResultProps{Icon: icons.Puzzle, Title: t("plugins_empty"), Card: true})
+				ui.Dynamic(func() { kit.Result(c, kit.ResultProps{Icon: icons.Puzzle, Title: t("plugins_empty"), Card: true}) })
 			}, func() {
 				kit.ResponsiveCatalogGrid(c, body, func() {
 					ui.For(cards.Get, func(p pluginTile) string { return p.id }, func(p pluginTile) {
@@ -285,18 +285,18 @@ func plugins(c *ui.Context, s *State) {
 		open, pending bool
 		generation    uint64
 	}
-	ui.DynamicOn(func() dialogState {
+	dialogOn(func() dialogState {
 		m.observe()
 		e := m.install
 		return dialogState{e.open, e.pending, e.generation}
 	}, func(dialogState) { pluginInstallDialog(c, m) })
-	ui.DynamicOn(func() dialogState {
+	dialogOn(func() dialogState {
 		m.observe()
 		e := m.download
 		return dialogState{e.open, e.pending, e.generation}
 	}, func(dialogState) { pluginDownloadDialog(c, m) })
-	ui.Show(ObserveValue(m, func() bool { return m.updates.open }), func() { pluginUpdatesDialog(c, m) })
-	ui.DynamicOn(func() string { m.observe(); return m.uninstalling }, func(string) {
+	ui.Show(ObserveValue(m, func() bool { return m.updates.open }), func() { ui.Dynamic(func() { pluginUpdatesDialog(c, m) }) })
+	dialogOn(func() string { m.observe(); return m.uninstalling }, func(string) {
 		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 		if p := m.pkg(m.uninstalling); p != nil {
 			open := true
@@ -443,7 +443,7 @@ func PackageConfigurationDialog(c *ui.Context, m *Model) {
 		tab           int
 		visibility    string
 	}
-	ui.DynamicOn(func() formKey {
+	dialogOn(func() formKey {
 		m.observe()
 		e := &m.config
 		var visibility strings.Builder
@@ -468,8 +468,7 @@ func PackageConfigurationDialog(c *ui.Context, m *Model) {
 		}
 		t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 		title := t("plugins_settings_title")
-		kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
-			panel.Key("plugin-config").Style(style.Width(func() float32 { return min(560, width(c)-48) })).Label(title)
+		settingsDialog(c, bind(&e.open, m.Refresh), "plugin-config", title, func() float32 { return min(560, width(c)-48) }, func() {
 			kit.DialogHeader(c, title)
 			if len(e.tabs) > 0 {
 				titles := make([]string, len(e.tabs))
@@ -575,8 +574,7 @@ func pluginInstallDialog(c *ui.Context, m *Model) {
 			return
 		}
 		title := i18n.T(c, "plugins_install")
-		kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
-			panel.Key("plugin-install").Style(style.Width(func() float32 { return min(520, width(c)-48) })).Label(title)
+		settingsDialog(c, bind(&e.open, m.Refresh), "plugin-install", title, func() float32 { return min(520, width(c)-48) }, func() {
 			kit.DialogHeader(c, title)
 			for _, field := range []struct {
 				label, hint string
@@ -652,8 +650,7 @@ func pluginDownloadDialog(c *ui.Context, m *Model) {
 	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	title := t("plugins_download")
-	kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
-		panel.Key("plugin-download").Style(style.Width(func() float32 { return min(520, width(c)-48) })).Label(title)
+	settingsDialog(c, bind(&e.open, m.Refresh), "plugin-download", title, func() float32 { return min(520, width(c)-48) }, func() {
 		kit.DialogHeader(c, title)
 		for _, f := range []struct {
 			label, hint string
@@ -757,8 +754,7 @@ func pluginUpdatesDialog(c *ui.Context, m *Model) {
 	}
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
 	title := t("plugins_updates_title")
-	kit.Dialog(c, bind(&e.open, m.Refresh), func(panel ui.Element) {
-		panel.Key("plugin-updates").Style(style.Width(func() float32 { return min(560, width(c)-48) })).Label(title)
+	settingsDialog(c, bind(&e.open, m.Refresh), "plugin-updates", title, func() float32 { return min(560, width(c)-48) }, func() {
 		kit.DialogHeader(c, title)
 		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(12)).Children(func() {
 			ui.For(rows, func(p updateRow) string { return p.ID }, func(p updateRow) {

@@ -400,8 +400,7 @@ func libraryDialogBody(c *ui.Context, m *Model, info, removing *preview.LibraryM
 		}
 		resolved := !m.Live || x.Resolved
 		current := !m.Live || x.Current
-		kit.Dialog(c, bind(&open, func() { e.info = ""; m.Refresh() }), func(panel ui.Element) {
-			panel.Key("model-library-details").Style(style.Width(func() float32 { return DialogWidth(c, 480) })).Label(x.Name)
+		settingsDialog(c, bind(&open, func() { e.info = ""; m.Refresh() }), "model-library-details", x.Name, func() float32 { return DialogWidth(c, 480) }, func() {
 			kit.DialogHeader(c, x.Name)
 			rows := [][2]string{{t("model_library_source"), libraryHubLabel(x.Source) + " / " + x.Repo}}
 			for _, row := range [][2]string{{t("settings_license"), x.License}, {t("knowledge_model_size"), x.Size}} {

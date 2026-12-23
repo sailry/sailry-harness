@@ -37,7 +37,7 @@ func MediaTagRow(c *ui.Context, title string, tags []string, tile, badge func())
 // MediaRecord is MediaRow with the description line built by the caller, for
 // a line with parts of its own, such as one that has a tooltip.
 func MediaRecord(c *ui.Context, title string, tile, badge, description func()) ui.Element {
-	return renderMeta(c, mediaMeta(c, title, tile, badge), description).Style(s.Grow(1), s.TextColor(func() s.Color { return theme.Of(c).Foreground }))
+	return renderMeta(c, mediaMeta(c, title, tile, badge), description, nil).Style(s.Grow(1), s.TextColor(func() s.Color { return theme.Of(c).Foreground }))
 }
 
 func mediaMeta(c *ui.Context, title string, tile, badge func()) MetaProps {

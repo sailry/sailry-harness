@@ -86,13 +86,15 @@ func (u *Updater) mirrorPicker(c *ui.Context, hosts []string) {
 			panel.Style(style.Padding(8), style.Gap(12))
 			direct := ui.NewSignal(len(u.Mirrors) == 0)
 			selected := make([]*ui.Signal[bool], len(hosts))
-			ui.Checkbox(direct, i18n.T(c, "updates_direct")).Key("direct").OnChange(func() {
-				direct.Set(true)
-				for _, sel := range selected {
-					sel.Set(false)
-				}
-				u.Mirrors = nil
-				version.Set(version.Peek() + 1)
+			ui.Dynamic(func() {
+				ui.Checkbox(direct, i18n.T(c, "updates_direct")).Key("direct").OnChange(func() {
+					direct.Set(true)
+					for _, sel := range selected {
+						sel.Set(false)
+					}
+					u.Mirrors = nil
+					version.Set(version.Peek() + 1)
+				})
 			})
 			for i, host := range hosts {
 				sel := ui.NewSignal(slices.Contains(u.Mirrors, host))
@@ -267,7 +269,7 @@ func updates(c *ui.Context, m *Model) {
 	})
 	locked := ObserveValue(m, u.Locked)
 	channel := ObserveValue(m, func() int { return m.Channel })
-	kit.Group(c, "updates", i18n.T(c, "updates"), "", nil, func() {
+	kit.GroupTitle(c, "updates", func() string { return i18n.T(c, "updates") }, "", nil, func() {
 		kit.Card(c, func() {
 			ui.Dynamic(func() {
 				channel()

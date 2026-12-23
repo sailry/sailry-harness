@@ -159,13 +159,13 @@ func backup(c *ui.Context, m *Model) {
 		directory            string
 		credentials          bool
 	}
-	ui.DynamicOn(func() storageKey {
+	dialogOn(func() storageKey {
 		m.observe()
 		return storageKey{d.editing, m.Backup.Pending, d.unconfirmed && m.BackupActions != nil && m.BackupActions.Retry, d.draft.Tab, d.draft.Directory, d.draft.CredentialsSet}
 	}, func(storageKey) { storageDialog(c, m) })
-	ui.DynamicOn(ObserveValue(m, func() bool { return m.configuration.open }), func(bool) { configurationDialog(c, m) })
-	ui.DynamicOn(ObserveValue(m, func() [2]bool { return [2]bool{d.archives, d.removing} }), func([2]bool) { archivesDialog(c, m) })
-	ui.DynamicOn(func() bool { m.observe(); return d.deleting }, func(open bool) {
+	dialogOn(ObserveValue(m, func() bool { return m.configuration.open }), func(bool) { configurationDialog(c, m) })
+	dialogOn(ObserveValue(m, func() [2]bool { return [2]bool{d.archives, d.removing} }), func([2]bool) { archivesDialog(c, m) })
+	dialogOn(func() bool { m.observe(); return d.deleting }, func(open bool) {
 		a := m.BackupActions
 		if open {
 			// Destructive: named and its consequence said once.
@@ -183,7 +183,10 @@ func backup(c *ui.Context, m *Model) {
 			}, t("settings_cancel"), t("backup_delete_all_action"))
 		}
 	})
-	ui.DynamicOn(func() bool { m.observe(); return d.keeping }, func(bool) {
+	dialogOn(func() bool { m.observe(); return d.keeping }, func(open bool) {
+		if !open {
+			return
+		}
 		a := m.BackupActions
 		// Destructive: the backups are named and their deletion said once.
 		Confirm(c, "keep", &d.keeping, i18n.T(c, "backup_keep_confirm", "count", d.keep), a.confirmOnHost(c, t("backup_keep_consequence")), t("settings_save"), func(yes bool) {
@@ -193,9 +196,12 @@ func backup(c *ui.Context, m *Model) {
 			m.Refresh()
 		})
 	})
-	ui.Show(ObserveValue(m, func() bool { return d.records && !d.restoring && m.BackupActions != nil }), func() { recordsDialog(c, m) })
-	ui.DynamicOn(func() [2]bool { m.observe(); return [2]bool{d.restoring, m.Backup.Pending} }, func([2]bool) { restoreDialog(c, m) })
-	ui.DynamicOn(func() bool { m.observe(); return d.restarting }, func(bool) {
+	ui.Show(ObserveValue(m, func() bool { return d.records && !d.restoring && m.BackupActions != nil }), func() { ui.Dynamic(func() { recordsDialog(c, m) }) })
+	dialogOn(func() [2]bool { m.observe(); return [2]bool{d.restoring, m.Backup.Pending} }, func([2]bool) { restoreDialog(c, m) })
+	dialogOn(func() bool { m.observe(); return d.restarting }, func(open bool) {
+		if !open {
+			return
+		}
 		a := m.BackupActions
 		// The consequence for the profile in use is said once.
 		Confirm(c, "restart-restored", &d.restarting, t("backup_restart_restored")+"?", a.confirmOnHost(c, t("backup_restart_consequence")), t("updates_restart"), func(yes bool) {
@@ -205,7 +211,7 @@ func backup(c *ui.Context, m *Model) {
 			}
 		})
 	})
-	ui.DynamicOn(func() bool { m.observe(); return d.removing }, func(bool) {
+	dialogOn(func() bool { m.observe(); return d.removing }, func(bool) {
 		a := m.BackupActions
 		if d.removing && a != nil {
 			var message string
@@ -468,8 +474,7 @@ func storageDialog(c *ui.Context, m *Model) {
 	if retry {
 		action = t("plugins_retry")
 	}
-	kit.Dialog(c, bind(&d.editing, m.Refresh), func(panel ui.Element) {
-		panel.Key("storage").Style(style.Width(func() float32 { return min(600, width(c)-48) })).Label(title)
+	settingsDialog(c, bind(&d.editing, m.Refresh), "storage", title, func() float32 { return min(600, width(c)-48) }, func() {
 		kit.DialogHeader(c, title)
 		kit.DialogBody(c).Key("body").Style(style.Grow(1), style.Shrink(1), style.Gap(16)).Children(func() {
 			kit.Segmented(c, "tabs", bind(&x.Tab, m.Refresh), []string{t("backup_webdav"), t("backup_s3"), t("backup_local")}, kit.SegmentedProps{Block: true, Disabled: retry}).Label(title)
@@ -589,8 +594,7 @@ func archivesDialog(c *ui.Context, m *Model) {
 		return ids
 	}
 	title := t("backup_archived_sessions")
-	kit.Dialog(c, bind(&d.archives, m.Refresh), func(panel ui.Element) {
-		panel.Key("archives").Style(style.Width(func() float32 { return DialogWidth(c, 560) })).Label(title)
+	settingsDialog(c, bind(&d.archives, m.Refresh), "archives", title, func() float32 { return DialogWidth(c, 560) }, func() {
 		kit.DialogHeader(c, title)
 		empty := ui.NewMemo(func() bool { return len(rows()) == 0 })
 		ui.Dynamic(func() {
@@ -602,7 +606,7 @@ func archivesDialog(c *ui.Context, m *Model) {
 			p := theme.Of(c)
 			ui.ScrollView().Key("list").Role(ui.RoleList).Style(style.Grow(1), style.Shrink(1)).Dividers(style.Rule{Width: 1, Color: p.Border}).Children(func() {
 				ui.For(rows, func(item archiveItem) string { return item.session.ID }, func(item archiveItem) {
-					archiveRow(c, m, item.session, order, item.locked, p)
+					ui.Dynamic(func() { archiveRow(c, m, item.session, order, item.locked, p) })
 				})
 			})
 		})
