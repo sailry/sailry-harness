@@ -179,19 +179,13 @@ func render(c *ui.Context, s *settings.State) {
 		ui.Dynamic(func() { catalog(); renderCatalog(c, s, st, m) })
 		// Unrelated catalog updates must not replace an active text editor.
 		type editorKey struct {
-			generation                                                uint64
-			open, loading, saving, retry, failed, connected, archived bool
-			project, bot                                              string
-			merged                                                    int
-			kinds, scopes                                             string
+			generation uint64
+			open       bool
 		}
-		editor := ui.NewMemo(func() editorKey {
-			observe()
-			return editorKey{st.generation, st.editorOpen, st.editorLoading, st.editorSaving, st.editorRetry, st.loadFailed, m.Connected, st.archived, st.editingProject, st.editingBot, len(st.sources), strings.Join(RegisteredKinds(), "\x00"), strings.Join(RegisteredScopes(), "\x00")}
-		})
+		editor := settings.ObserveValue(s.Model, func() editorKey { return editorKey{st.generation, st.editorOpen} })
 		ui.Dynamic(func() {
-			if editor.Get().open {
-				renderEditor(c, s, st, m, s.MemoryActions)
+			if editor().open {
+				renderEditor(c, s, st, m)
 			}
 		})
 		type deletion struct {
@@ -376,10 +370,10 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 					func(p settings.MemoryProjectOption) kit.SelectOption {
 						return kit.SelectOption{Value: p.ID, Label: p.Name}
 					})
-				renderOwnerFilter(c, s, "memory-scope", &m.Scope, kit.SelectProps{
+				ownerMenu(c, s, "memory-scope", &m.Scope, kit.SelectProps{
 					Label: t("memory_scope"), Placeholder: t("memory_all"),
 					Options: []kit.SelectOption{{Value: "all", Label: t("memory_all")}, {Value: "global", Label: t("memory_global")}},
-				}, projects, refresh)
+				}, projects, refresh).Style(style.Width(180), style.Shrink(0))
 			})
 			botVisible := settings.ObserveValue(s.Model, func() bool { return IsScopeRegistered("bot") })
 			ui.Dynamic(func() {
@@ -397,9 +391,9 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 					owners()
 					return botOptions(c, m, selected(), "memory_all_bots")[1:]
 				}, slices.Equal)
-				renderOwnerFilter(c, s, "memory-bot-filter", &m.Bot, kit.SelectProps{
+				ownerMenu(c, s, "memory-bot-filter", &m.Bot, kit.SelectProps{
 					Label: t("memory_bot"), Options: []kit.SelectOption{{Label: t("memory_all_bots")}},
-				}, options.Get, refresh)
+				}, options.Get, refresh).Style(style.Width(180), style.Shrink(0))
 			})
 		})
 	})
@@ -407,7 +401,7 @@ func renderToolbar(c *ui.Context, s *settings.State, st *pageState, m *settings.
 
 // Owner data can arrive after a menu opens. Retain the field and the
 // fixed options while only the project or Bot choices change.
-func renderOwnerFilter(c *ui.Context, s *settings.State, id string, value *string, props kit.SelectProps, choices func() []kit.SelectOption, refresh func()) {
+func ownerMenu(c *ui.Context, s *settings.State, id string, value *string, props kit.SelectProps, choices func() []kit.SelectOption, refresh func()) ui.Element {
 	choice := ui.NewSignal(*value)
 	ui.Watch(func() string { settings.Title(c, s); return *value }, func(v, _ string) { choice.Set(v) })
 	shown := ui.NewMemo(func() string {
@@ -433,8 +427,8 @@ func renderOwnerFilter(c *ui.Context, s *settings.State, id string, value *strin
 			}
 		}
 	}
-	kit.MenuButton(c, id, func(b ui.Element) {
-		kit.SelectTrigger(c, b.Label(props.Label), func() string {
+	return kit.MenuButton(c, id, func(b ui.Element) {
+		kit.SelectTrigger(c, b.Label(props.Label).Disabled(props.Disabled), func() string {
 			if label := shown.Get(); label != "" {
 				return label
 			}
@@ -443,7 +437,7 @@ func renderOwnerFilter(c *ui.Context, s *settings.State, id string, value *strin
 	}, func(menu *kit.Menu) {
 		rows(menu, props.Options)
 		menu.DynamicTail(func(items *kit.Menu) { rows(items, choices()) })
-	}, kit.MenuOptions{MaxHeight: 320, Match: true}).Style(style.Width(180), style.Shrink(0))
+	}, kit.MenuOptions{MaxHeight: 320, Match: true})
 }
 
 func botOptions(c *ui.Context, m *settings.MemorySettingsState, selected, emptyKey string) []kit.SelectOption {
@@ -609,7 +603,7 @@ func openMemoryEditor(st *pageState, entry settings.MemoryEntryItem, live bool, 
 	}
 }
 
-func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState, act *settings.MemoryActions) {
+func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState) {
 	t := func(key string) string { return i18n.T(c, key) }
 	open := ui.NewSignal(st.editorOpen)
 	dialogTitle := t("memory_create")
@@ -619,7 +613,14 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 
 	kit.Dialog(c, open, func(dialog ui.Element) {
 		dialog.Key("memory-editor-dialog").Style(style.Width(func() float32 { return settings.DialogWidth(c, 580+2*kit.DialogInset) })).Label(dialogTitle)
-		ui.Dynamic(func() { memoryEditorFields(c, s, st, m, act, dialogTitle) })
+		type form struct {
+			loading, saving, retry, failed, connected, merged bool
+			kinds, scopes                                     string
+		}
+		mode := settings.ObserveValue(s.Model, func() form {
+			return form{st.editorLoading, st.editorSaving, st.editorRetry, st.loadFailed, m.Connected, len(st.sources) > 0, strings.Join(RegisteredKinds(), "\x00"), strings.Join(RegisteredScopes(), "\x00")}
+		})
+		ui.Dynamic(func() { mode(); memoryEditorFields(c, s, st, m, dialogTitle) })
 	})
 	ui.Watch(open.Get, func(shown, _ bool) {
 		if shown || !st.editorOpen {
@@ -631,7 +632,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 		}
 		defer s.Refresh()
 
-		if st.editorRetry && act != nil && act.ForgetPending != nil {
+		if act := s.MemoryActions; st.editorRetry && act != nil && act.ForgetPending != nil {
 			act.ForgetPending()
 		}
 		st.CloseDialogs()
@@ -640,7 +641,7 @@ func renderEditor(c *ui.Context, s *settings.State, st *pageState, m *settings.M
 
 // DialogBase owns an untracked mount. Bind the translated fields within it
 // and let each owner selector follow just its available choices.
-func memoryEditorFields(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState, act *settings.MemoryActions, dialogTitle string) {
+func memoryEditorFields(c *ui.Context, s *settings.State, st *pageState, m *settings.MemorySettingsState, dialogTitle string) {
 	t := func(key string) string { return i18n.T(c, key) }
 	loadFailed := st.loadFailed
 	locked := st.editorLoading || st.editorSaving || st.editorRetry || loadFailed
@@ -676,33 +677,32 @@ func memoryEditorFields(c *ui.Context, s *settings.State, st *pageState, m *sett
 				st.kind = kinds[kindIdx]
 			})
 		})
+		ownerLocked := locked || len(st.sources) > 0
 		if IsScopeRegistered("project") || st.editingProject != "" {
-			choices := ui.NewMemoFunc(func() []settings.MemoryProjectOption { settings.Title(c, s); return slices.Clone(m.Projects) }, slices.Equal)
-			ui.Dynamic(func() {
-				options := choices.Get()
-				projects := []kit.SelectOption{{Value: "", Label: t("memory_no_project")}}
-				for _, project := range options {
-					projects = append(projects, kit.SelectOption{Value: project.ID, Label: project.Name})
+			projects := ui.NewMemoFunc(func() []kit.SelectOption {
+				settings.Title(c, s)
+				var options []kit.SelectOption
+				for _, project := range m.Projects {
+					options = append(options, kit.SelectOption{Value: project.ID, Label: project.Name})
 				}
-				if st.editingProject != "" && !slices.ContainsFunc(options, func(p settings.MemoryProjectOption) bool { return p.ID == st.editingProject }) {
-					projects = append(projects, kit.SelectOption{Value: st.editingProject, Label: t("memory_project_unavailable")})
+				if st.editingProject != "" && !slices.ContainsFunc(m.Projects, func(p settings.MemoryProjectOption) bool { return p.ID == st.editingProject }) {
+					options = append(options, kit.SelectOption{Value: st.editingProject, Label: t("memory_project_unavailable")})
 				}
-				kit.Field(c, "project", t("memory_project"), "", func() {
-					field := kit.SelectField(c, "memory-owner-project", draft(&st.editingProject, s.Refresh), kit.SelectProps{Label: t("memory_project"),
-						Options: projects, Disabled: locked || len(st.sources) > 0})
-					field.Style(style.Width(style.Fill))
-				})
+				return options
+			}, slices.Equal)
+			kit.Field(c, "project", t("memory_project"), "", func() {
+				ownerMenu(c, s, "memory-owner-project", &st.editingProject, kit.SelectProps{Label: t("memory_project"),
+					Options: []kit.SelectOption{{Label: t("memory_no_project")}}, Disabled: ownerLocked}, projects.Get, s.Refresh).Style(style.Width(style.Fill))
 			})
 		}
 		if IsScopeRegistered("bot") || st.editingBot != "" {
-			bots := ui.NewMemoFunc(func() []settings.MemoryBotOption { settings.Title(c, s); return slices.Clone(m.Bots) }, slices.Equal)
-			ui.Dynamic(func() {
-				bots.Get()
-				kit.Field(c, "bot", t("memory_bot"), "", func() {
-					field := kit.SelectField(c, "memory-owner-bot", draft(&st.editingBot, s.Refresh), kit.SelectProps{Label: t("memory_bot"),
-						Options: botOptions(c, m, st.editingBot, "memory_no_bot"), Disabled: locked || len(st.sources) > 0})
-					field.Style(style.Width(style.Fill))
-				})
+			bots := ui.NewMemoFunc(func() []kit.SelectOption {
+				settings.Title(c, s)
+				return botOptions(c, m, st.editingBot, "memory_no_bot")[1:]
+			}, slices.Equal)
+			kit.Field(c, "bot", t("memory_bot"), "", func() {
+				ownerMenu(c, s, "memory-owner-bot", &st.editingBot, kit.SelectProps{Label: t("memory_bot"),
+					Options: []kit.SelectOption{{Label: t("memory_no_bot")}}, Disabled: ownerLocked}, bots.Get, s.Refresh).Style(style.Width(style.Fill))
 			})
 		}
 		kit.Field(c, "body", t("memory_body"), "", func() {
@@ -714,44 +714,54 @@ func memoryEditorFields(c *ui.Context, s *settings.State, st *pageState, m *sett
 				ui.Switch(draft(&st.archived, s.Refresh), "").Key("switch").Label(t("memory_archived")).Disabled(locked || len(st.sources) > 0)
 				ui.Text(t("memory_archived")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).PopoverForeground }))
 			})
-			var candidates []settings.MemoryEntryItem
-			for _, cand := range m.AllActive {
-				if !cand.Archived && cand.Project == st.editingProject && cand.Bot == st.editingBot && cand.ID != st.editingID {
-					candidates = append(candidates, cand)
+			type candidate struct{ ID, Title string }
+			candidates := ui.NewMemoFunc(func() []candidate {
+				settings.Title(c, s)
+				if st.archived {
+					return nil
 				}
-			}
-			if !st.archived && len(candidates) > 0 {
+				var items []candidate
+				for _, cand := range m.AllActive {
+					if !cand.Archived && cand.Project == st.editingProject && cand.Bot == st.editingBot && cand.ID != st.editingID {
+						items = append(items, candidate{cand.ID, cand.Title})
+					}
+				}
+				return items
+			}, slices.Equal)
+			mergeLabel := t("memory_merge_source")
+			ui.Show(func() bool { return len(candidates.Get()) > 0 }, func() {
 				kit.MenuButton(c, "memory-merge-source", func(b ui.Element) {
-					kit.SecondaryLook(c, b.Label(t("memory_merge_source")).Disabled(locked || len(st.sources) > 0)).Children(func() {
-						ui.Text(t("memory_merge_source")).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
+					kit.SecondaryLook(c, b.Label(mergeLabel).Disabled(locked || len(st.sources) > 0)).Children(func() {
+						ui.Text(mergeLabel).Style(style.FontSize(kit.RowFont), style.SingleLine(true))
 						ui.Icon(icons.ChevronDown).Style(style.FontSize(12))
 					})
 				}, func(menu *kit.Menu) {
-					for _, cand := range candidates {
-						cand := cand
-						if menu.Item(cand.Title).Chosen() && act != nil && act.LoadEntry != nil {
-							st.editorLoading = true
-							gen := st.generation
-							s.Refresh()
-							act.LoadEntry(cand.ID, func(loaded settings.MemoryEntryItem, body string, errKey string) {
-								if st.generation != gen || !st.editorOpen {
-									return
-								}
-								defer s.Refresh()
-								st.editorLoading = false
-								if errKey != "" || loaded.Project != st.editingProject || loaded.Bot != st.editingBot || loaded.Archived {
-									return
-								}
-								st.sources = []settings.MemoryMergeSource{{ID: loaded.ID, Revision: loaded.Revision}}
-								if st.body != "" {
-									st.body += "\n\n"
-								}
-								st.body += body
-							})
+					menu.DynamicTail(func(menu *kit.Menu) {
+						for _, cand := range candidates.Get() {
+							if act := s.MemoryActions; menu.Item(cand.Title).Chosen() && act != nil && act.LoadEntry != nil {
+								st.editorLoading = true
+								gen := st.generation
+								s.Refresh()
+								act.LoadEntry(cand.ID, func(loaded settings.MemoryEntryItem, body string, errKey string) {
+									if st.generation != gen || !st.editorOpen {
+										return
+									}
+									defer s.Refresh()
+									st.editorLoading = false
+									if errKey != "" || loaded.Project != st.editingProject || loaded.Bot != st.editingBot || loaded.Archived {
+										return
+									}
+									st.sources = []settings.MemoryMergeSource{{ID: loaded.ID, Revision: loaded.Revision}}
+									if st.body != "" {
+										st.body += "\n\n"
+									}
+									st.body += body
+								})
+							}
 						}
-					}
+					})
 				}, kit.MenuOptions{MaxHeight: 280})
-			}
+			})
 			if len(st.sources) > 0 {
 				ui.Text(t("memory_merge_description")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 			}
@@ -761,7 +771,7 @@ func memoryEditorFields(c *ui.Context, s *settings.State, st *pageState, m *sett
 	kit.DialogFooter(c, func() {
 		kit.Secondary(c, t("settings_cancel")).Key("cancel").Disabled(st.editorSaving).OnClick(func() {
 			defer s.Refresh()
-			if st.editorRetry && act != nil && act.ForgetPending != nil {
+			if act := s.MemoryActions; st.editorRetry && act != nil && act.ForgetPending != nil {
 				act.ForgetPending()
 			}
 			st.CloseDialogs()
@@ -771,7 +781,7 @@ func memoryEditorFields(c *ui.Context, s *settings.State, st *pageState, m *sett
 				openMemoryEditor(st, settings.MemoryEntryItem{
 					ID: st.editingID, Revision: st.editingRev, Project: st.editingProject, Bot: st.editingBot,
 					Title: st.title, Kind: st.kind, Archived: st.archived,
-				}, s.Live, act, s.Refresh)
+				}, s.Live, s.MemoryActions, s.Refresh)
 				s.Refresh()
 			})
 		}
@@ -800,6 +810,7 @@ func memoryEditorFields(c *ui.Context, s *settings.State, st *pageState, m *sett
 				MergeSources:     slices.Clone(st.sources),
 			}
 			defer s.Refresh()
+			act := s.MemoryActions
 			if !s.Live || act == nil || act.SaveEntry == nil {
 				st.CloseDialogs()
 				return

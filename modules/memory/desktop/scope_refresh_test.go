@@ -237,3 +237,82 @@ func TestMemoryBotMenuDuringOwnerLoad(t *testing.T) {
 		t.Fatal("selected Bot label did not follow owner recovery")
 	}
 }
+
+func TestMemoryEditorRetainsOwnerMenuAndDialog(t *testing.T) {
+	RegisterScope("project")
+	t.Cleanup(resetRegistryForTest)
+	assembly := shell.Assemble(Register)
+	catalog := i18n.New(assembly.Locales...)
+	s := settings.NewLive()
+	s.SetNativePages(assembly.SettingsPages)
+	s.Open(settings.Memory)
+	m := &s.MemorySettings
+	m.Loaded, m.Connected = true, true
+	m.Bots = []settings.MemoryBotOption{{ID: "a", Name: "Alpha"}, {ID: "b", Name: "Bravo"}}
+	m.Projects = []settings.MemoryProjectOption{{ID: "p", Name: "Project A"}}
+	st := memoryPageFor(s.Model)
+	openMemoryEditor(st, settings.MemoryEntryItem{ID: "entry", Revision: 1, Title: "Draft title", Kind: "user"}, false, nil, s.Refresh)
+	st.body = "Body"
+	m.AllActive = []settings.MemoryEntryItem{{ID: "other", Title: "Candidate", Project: "p", Bot: "b", Revision: 2}}
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, catalog)
+		settings.Page(c, s, nil, settings.Look{})
+	}, 1200, 1050, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	control := func(role ui.AccessRole, name string) ui.Point {
+		t.Helper()
+		for _, b := range tt.AccessAll() {
+			if b.Name == name && (b.Role == role || role == ui.RoleMenuItem && b.Role == ui.RoleMenuItemCheckBox) && !b.Offscreen {
+				return b.Bounds.Center()
+			}
+		}
+		t.Fatalf("missing %q: %v", name, tt.Texts())
+		return ui.Point{}
+	}
+	tt.ClickAt(control(ui.RoleMenuButton, catalog.In("en", "memory_bot")))
+	tt.Advance(250 * time.Millisecond)
+	point := control(ui.RoleMenuItem, "Bravo")
+	tt.Press(point, 0)
+	before := len(tt.Remakes())
+	for i := range 4 {
+		m.Bots[0].Avatar = fmt.Sprint(i)
+		m.Projects[0].Name = fmt.Sprintf("Project %d", i)
+		s.Refresh()
+		tt.Frame()
+	}
+	tt.Release(point)
+	tt.Advance(250 * time.Millisecond)
+	if st.editingBot != "b" || !tt.HasText("Bravo") {
+		t.Fatalf("owner load interrupted selection: %q %v", st.editingBot, tt.Texts())
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && strings.Contains(r.At, "memory/desktop/page.go:") {
+			t.Errorf("owner update remounted fields: %+v", r)
+		}
+	}
+	tt.ClickAt(control(ui.RoleMenuButton, catalog.In("en", "memory_project")))
+	tt.Advance(250 * time.Millisecond)
+	tt.ClickAt(control(ui.RoleMenuItem, "Project 3"))
+	tt.Advance(250 * time.Millisecond)
+	if st.editingProject != "p" || st.title != "Draft title" || st.body != "Body" {
+		t.Fatal("project changed draft")
+	}
+	tt.ClickAt(control(ui.RoleMenuButton, catalog.In("en", "memory_merge_source")))
+	tt.Advance(250 * time.Millisecond)
+	m.AllActive[0].Title = "Revised candidate"
+	s.MemoryActions = &settings.MemoryActions{LoadEntry: func(id string, done func(settings.MemoryEntryItem, string, string)) {
+		if id != "other" {
+			t.Fatalf("loaded %q", id)
+		}
+		done(m.AllActive[0], "Extra", "")
+	}}
+	s.Refresh()
+	tt.Frame()
+	tt.ClickAt(control(ui.RoleMenuItem, "Revised candidate"))
+	tt.Advance(250 * time.Millisecond)
+	if st.body != "Body\n\nExtra" || len(st.sources) != 1 || st.sources[0].ID != "other" {
+		t.Fatalf("stale merge after owner change: %q", st.body)
+	}
+}
