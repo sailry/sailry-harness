@@ -25,6 +25,13 @@ func responseImage(file fantasy.FilePart, inline bool) any {
 	return dataURL(file)
 }
 
+func (u sourceImageURL) inlineSize() int {
+	if u.file == nil {
+		return 0
+	}
+	return base64.StdEncoding.EncodedLen(len(u.file.Data))
+}
+
 func (u *sourceImageURL) UnmarshalJSON(data []byte) error {
 	*u = sourceImageURL{}
 	return json.Unmarshal(data, &u.value)
@@ -66,19 +73,32 @@ func (images responseImages) finish(raw []byte) ([]byte, error) {
 	if len(images) == 0 {
 		return raw, nil
 	}
-	size := len(raw)
-	for _, image := range images {
-		size += base64.StdEncoding.EncodedLen(len(image.data))
-	}
-	result := make([]byte, 0, size)
-	last := 0
+	size, last := len(raw), 0
 	for _, image := range images {
 		if image.offset <= last || image.offset >= len(raw) || raw[image.offset] != '"' {
 			return nil, errors.New("invalid encoded image offset")
 		}
-		result = append(result, raw[last:image.offset]...)
-		result = base64.StdEncoding.AppendEncode(result, image.data)
+		size += base64.StdEncoding.EncodedLen(len(image.data))
 		last = image.offset
 	}
-	return append(result, raw[last:]...), nil
+
+	// The caller owns raw. Expand from the end so the JSON that has yet to
+	// move never overlaps a base64 write. Escaped fields can exceed our estimate.
+	var result []byte
+	if cap(raw) >= size {
+		result = raw[:size]
+	} else {
+		result = make([]byte, size)
+	}
+	from, to := len(raw), size
+	for i := len(images) - 1; i >= 0; i-- {
+		image := images[i]
+		to -= from - image.offset
+		copy(result[to:], raw[image.offset:from])
+		from = image.offset
+		to -= base64.StdEncoding.EncodedLen(len(image.data))
+		base64.StdEncoding.Encode(result[to:], image.data)
+	}
+	copy(result[:to], raw[:from])
+	return result, nil
 }

@@ -407,8 +407,7 @@ func encodeSourceFields(kind string, body map[string]any, order []string, call f
 // Count the large fields before writing. Missing even one image or a long
 // message can cause the buffer to double near the end of a request.
 func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem, images *responseImages) error {
-	var inline bool
-	var size, media int
+	var size, media, inline int
 	for i := range items {
 		item := &items[i]
 		size += len(item.Arguments) + len(item.Summary)
@@ -422,7 +421,7 @@ func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem, images *r
 			if part.Text != nil {
 				size += len(*part.Text)
 			}
-			inline = inline || part.ImageURL.file != nil
+			inline += part.ImageURL.inlineSize()
 			media += len(part.ImageURL.value) + len(part.FileData)
 		}
 		switch output := item.Output.(type) {
@@ -432,8 +431,8 @@ func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem, images *r
 			for _, raw := range output {
 				part, _ := raw.(map[string]any)
 				text, _ := part["text"].(string)
-				_, pending := part["image_url"].(sourceImageURL)
-				inline = inline || pending
+				pending, _ := part["image_url"].(sourceImageURL)
+				inline += pending.inlineSize()
 				image, _ := part["image_url"].(string)
 				size += len(text)
 				media += len(image)
@@ -442,11 +441,12 @@ func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem, images *r
 	}
 	// Allow for common escapes, field names and punctuation.
 	size += size/8 + 64*len(items) + media
-	if inline || media >= 64<<10 {
+	if inline > 0 || media >= 64<<10 {
 		// Stream large media into the destination. The streaming encoder
 		// maintains 25% spare capacity in a bytes.Buffer, including its prefix.
-		out.Grow(size + (size+out.Len())/4 + 512)
-		if inline {
+		// The same spare space can hold deferred image data after encoding.
+		out.Grow(size + max((size+out.Len())/4, inline) + 512)
+		if inline > 0 {
 			return images.write(out, items)
 		}
 		return jsonv2.MarshalWrite(out, items, json.DefaultOptionsV1(), jsontext.EscapeForHTML(false))

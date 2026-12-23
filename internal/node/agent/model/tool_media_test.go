@@ -335,3 +335,43 @@ func TestResponsesDeferredImageWire(t *testing.T) {
 		})
 	}
 }
+
+func BenchmarkResponsesImageHistory(b *testing.B) {
+	file := fantasy.FilePart{MediaType: "image/png", Data: make([]byte, 1<<20)}
+	text := fantasy.TextPart{Text: strings.Repeat("tool result and history\n", 32768)}
+	call := fantasy.Call{Prompt: []fantasy.Message{
+		{Role: fantasy.MessageRoleUser, Content: []fantasy.MessagePart{text, file, text, file, text}},
+	}}
+	config := transportConfig{Kind: "responses", Model: "test"}
+	body, err := streamRequest(config, call)
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if _, err := sourceRequestBytes(config, call, body); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func TestResponseImagesExpandInPlace(t *testing.T) {
+	const prefix, middle, suffix = `["prefix`, `","next`, `","tail"]`
+	images := responseImages{
+		{offset: len(prefix), data: []byte("abcd")},
+		{offset: len(prefix) + len(middle), data: []byte("12345")},
+	}
+	plain := prefix + middle + suffix
+	want := prefix + "YWJjZA==" + middle + "MTIzNDU=" + suffix
+	for _, capacity := range []int{len(plain), len(want)} {
+		buf := make([]byte, len(plain), capacity)
+		copy(buf, plain)
+		got, err := images.finish(buf)
+		if err != nil || string(got) != want {
+			t.Fatalf("capacity %d: %q, %v", capacity, got, err)
+		}
+		if capacity == len(want) && &got[0] != &buf[0] {
+			t.Fatal("discarded reserved image space")
+		}
+	}
+}
