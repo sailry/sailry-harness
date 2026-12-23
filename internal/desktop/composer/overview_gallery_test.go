@@ -17,7 +17,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
-func TestOverviewGalleryInvertsActiveView(t *testing.T) {
+func TestOverviewGalleryUsesNeutralActiveView(t *testing.T) {
 	uitest.Parallel(t)
 	var s OverviewState
 	tt := uitest.New(func(c *ui.Context) {
@@ -25,7 +25,7 @@ func TestOverviewGalleryInvertsActiveView(t *testing.T) {
 		theme.Apply(c, "", theme.System)
 		ui.Row().Style(style.Size(style.Fill), style.Align(style.Start), style.Background(func() style.Color { return theme.Of(c).Background })).Children(func() {
 			ui.Dynamic(func() { s.galleryActions(c) })
-			ui.Box().Style(style.Size(8), style.Background(func() style.Color { return theme.Of(c).Foreground }))
+			ui.Box().Style(style.Size(8), style.Background(func() style.Color { return theme.Of(c).Active }))
 		})
 	}, 96, 48, 1, "en", uitest.Quiet)
 	defer tt.Close()
@@ -39,10 +39,10 @@ func TestOverviewGalleryInvertsActiveView(t *testing.T) {
 				tt.MoveTo(pointer)
 				img := tt.Image()
 				if img.RGBAAt(68, 4) == img.RGBAAt(88, 40) {
-					t.Fatal("missing foreground swatch")
+					t.Fatal("missing neutral selection swatch")
 				}
 				if got, want := img.RGBAAt(x, 5), img.RGBAAt(68, 4); got != want {
-					t.Fatalf("dark=%v active x=%d fill=%v, want foreground %v", night, x, got, want)
+					t.Fatalf("dark=%v active x=%d fill=%v, want neutral selection %v", night, x, got, want)
 				}
 				if img.RGBAAt(64-x, 5) != img.RGBAAt(88, 40) {
 					t.Fatalf("dark=%v inactive view still filled", night)

@@ -20,7 +20,7 @@ func (s *OverviewState) galleryActions(c *ui.Context) {
 		b.Style(style.Dynamic(func() style.Attr {
 			p := theme.Of(c)
 			return style.Of(style.TextColor(p.MutedForeground), style.Hover(style.TextColor(p.Foreground)),
-				style.Checked(style.Background(p.Foreground), style.TextColor(p.Background)))
+				style.Checked(style.Background(p.Active), style.TextColor(p.Foreground)))
 		}))
 		b.OnClick(func() { view.Set(list) })
 	}
