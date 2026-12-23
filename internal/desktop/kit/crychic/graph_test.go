@@ -74,16 +74,22 @@ func TestCommitGraphRowsAndLanes(t *testing.T) {
 	var top, height, pitch, pad float32
 	tt := ui.NewTester(func() {
 		c := ui.Current()
-		top, height = CommitGraphRows(c)
-		pitch, pad = CommitGraphLanes(c, 1), CommitGraphPad(c)
-		if CommitGraphLanes(c, 9) != 8*pitch || CommitGraphLanes(c, -1) != 0 {
-			t.Error("invalid lane bounds")
-		}
+		ui.Effect(func() {
+			top, height = CommitGraphRows(c)
+			pitch, pad = CommitGraphLanes(c, 1), CommitGraphPad(c)
+			if CommitGraphLanes(c, 9) != 8*pitch || CommitGraphLanes(c, -1) != 0 {
+				t.Error("invalid lane bounds")
+			}
+		})
 		if _, ok := CommitGraph(c, "history", commits); !ok {
 			t.Fatal("declined valid graph")
 		}
 	}, 560, 180)
 	t.Cleanup(tt.Close)
+	tt.Frame()
+	if reads := tt.Untracked(); len(reads) > 0 {
+		t.Fatalf("untracked row geometry: %v", reads)
+	}
 	if commits[1].Lane != 9 || commits[2].Lane != -2 || commits[2].Message != "" {
 		t.Fatalf("mutated history: %+v", commits)
 	}

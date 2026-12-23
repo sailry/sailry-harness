@@ -11,6 +11,9 @@ func testThemeWindow(t *testing.T, view func(*ui.Context)) {
 	tt := ui.NewTester(func() { view(ui.Current()) }, 200, 100)
 	t.Cleanup(tt.Close)
 	tt.Frame()
+	if reads := tt.Untracked(); len(reads) > 0 {
+		t.Fatalf("untracked theme reads: %v", reads)
+	}
 }
 
 func testThemed(_ *ui.Context, theme *ui.Theme, view func()) {

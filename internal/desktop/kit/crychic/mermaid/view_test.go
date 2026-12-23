@@ -21,12 +21,14 @@ func TestDrawFitsAndTracksTheme(t *testing.T) {
 		c := ui.Current()
 		c.SetThemes(light, dark)
 		ui.Column().Style(s.Width(s.Fill)).Children(func() {
-			var ok bool
-			p, ok = PictureOf(c, checkout)
-			if !ok {
-				t.Fatal("no metadata")
-			}
-			if _, ok = Draw(c, checkout, Options{}); !ok {
+			ui.Effect(func() {
+				var ok bool
+				p, ok = PictureOf(c, checkout)
+				if !ok {
+					t.Fatal("no metadata")
+				}
+			})
+			if _, ok := Draw(c, checkout, Options{}); !ok {
 				t.Fatal("no diagram")
 			}
 		})
@@ -55,9 +57,13 @@ func TestDrawFitsAndTracksTheme(t *testing.T) {
 			t.Fatalf("missing node fill or labels: surface=%d ink=%d", surface, ink)
 		}
 	}
+	tt.Frame()
 	check(p.Width, light)
 	tt.SetDark(true)
 	check(p.Width, dark)
+	if reads := tt.Untracked(); len(reads) > 0 {
+		t.Fatalf("untracked diagram reads: %v", reads)
+	}
 	tt.Resize(120, 220)
 	check(120, dark)
 	tt.Frame()

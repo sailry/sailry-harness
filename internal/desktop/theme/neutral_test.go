@@ -18,8 +18,10 @@ func TestNeutral(t *testing.T) {
 			var palette, inside *Palette
 			testThemeWindow(t, func(c *ui.Context) {
 				c.SetTheme(Widget(BuiltinID, dark))
-				widget, neutral, palette = c.Theme(), Neutral(c), Of(c)
-				testThemed(c, neutral, func() { inside, nested = Of(c), Neutral(c) })
+				ui.Dynamic(func() {
+					widget, neutral, palette = c.Theme(), Neutral(c), Of(c)
+					testThemed(c, neutral, func() { inside, nested = Of(c), Neutral(c) })
+				})
 			})
 			if neutral == widget || palette == nil || inside != palette {
 				t.Fatalf("the neutral theme is the frame's own, or has another palette: %p %p, %p %p", neutral, widget, inside, palette)

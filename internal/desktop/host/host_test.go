@@ -48,16 +48,17 @@ func TestChartTip(t *testing.T) {
 	// 100, a sample every 10.
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
-		p := theme.Of(c)
 		ui.Column().Style(style.Size(style.Fill), style.Padding(100), style.Align(style.Start)).Children(func() {
 			ui.Box().Style(style.Width(590)).Children(func() {
 				areaChart(c, 100, "Network", func() plot {
+					p := theme.Of(c)
 					return plot{top: 64 * 1024, read: rates(c, history), all: []series{{values.Get(), p.Chart[1], "Download"}, {up, p.Chart[3], "Upload"}}}
 				})
 			})
 		})
 	}, 1000, 400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
 	tt.Frame()
 	tt.Frame()
 	rate := func(kib string) string { return i18n.In("en", "metrics_rate", "value", kib+" KiB") }

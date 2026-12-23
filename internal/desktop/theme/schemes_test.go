@@ -76,9 +76,11 @@ func TestApplyWithScheme(t *testing.T) {
 	var gotPrimary style.Color
 	testThemeWindow(t, func(c *ui.Context) {
 		ApplyWithScheme(c, "", "catppuccin", Dark)
-		p := Of(c)
-		gotDark = p.Dark
-		gotPrimary = p.Primary
+		ui.Effect(func() {
+			p := Of(c)
+			gotDark = p.Dark
+			gotPrimary = p.Primary
+		})
 	})
 	want := SchemeLook("catppuccin", true)
 	if !gotDark || gotPrimary != want.Primary {

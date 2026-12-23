@@ -18,6 +18,8 @@ func TestTerminalTranslations(t *testing.T) {
 	for _, language := range []string{"en", "zh-CN"} {
 		t.Run(language, func(t *testing.T) {
 			state := settings.New()
+			state.SetNativePages([]settings.NativePage{{Section: settings.Terminal, Group: "settings_group_tools", Render: terminal}})
+			state.Open(settings.Terminal)
 			state.Host.Draft.Env = nil
 			state.Shells = []preview.Shell{{}}
 			state.Font = ""
@@ -25,7 +27,7 @@ func TestTerminalTranslations(t *testing.T) {
 				view := ui.Current()
 				i18n.Bind(view, catalog)
 				theme.Apply(view, "", theme.Dark)
-				terminal(view, state)
+				settings.Page(view, state, nil, settings.Look{})
 			}, 900, 1100, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 			tester.SetLocale(language)
 			tester.Frame()
@@ -36,6 +38,11 @@ func TestTerminalTranslations(t *testing.T) {
 				}
 			}
 			defer tester.Close()
+			defer func() {
+				if reads := tester.Untracked(); len(reads) > 0 {
+					t.Fatalf("untracked terminal settings reads: %v", reads)
+				}
+			}()
 			add, ok := tester.AccessByRole(ui.RoleButton, catalog.In(language, "settings_add"))
 			if !ok {
 				t.Fatal("missing add button")
