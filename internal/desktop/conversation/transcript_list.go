@@ -546,7 +546,7 @@ type turnCache struct {
 	binding      *replyBinding
 	boundWork    bool
 	published    *ui.Memo[bool]
-	directInput  bool
+	directImages bool
 	details      map[string]*toolRead
 	stream       *mountedStream
 	elapsed      func() string
@@ -785,8 +785,9 @@ func (l *transcriptList) view() ui.Element {
 				cache.stream, cache.binding = nil, nil
 				cache.boundWork = pos.text != nil && pos.text.boundWork || snapshot.published != nil && snapshot.published.boundWork
 				cache.published = nil
-				cache.directInput = snapshot.published != nil && snapshot.published.directInput
-				if cache.directInput {
+				cache.directImages = pos.text != nil && pos.text.directImages
+				if snapshot.published != nil && snapshot.published.directInput {
+					cache.directImages = true
 					t.Images = snapshot.published.input.images
 				}
 				if snapshot.published != nil && snapshot.published.key.preview {

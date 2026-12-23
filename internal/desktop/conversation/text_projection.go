@@ -26,6 +26,8 @@ type transcriptResources interface {
 type textProjection struct {
 	presentation  textPresentation
 	usesResources bool
+	plainLinks    bool
+	directImages  bool
 	boundWork     bool
 	fences        []string
 	imageSources  []any
@@ -151,7 +153,14 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		return nil
 	}
 	resources := presentation.resources != 0
-	if !resources && (len(t.Images) != 0 && len(sources) == 0 || len(t.Files) != 0 || len(r.Citations) != 0) {
+	// During opening the host may lose its image version or gain a
+	// Markdown resolver. Unversioned tiles subscribe individually. Plain
+	// links dispatch via the current frame until a host decorates them.
+	directImages := !docked && generation == 0 && len(sources) == 0 && s.ResolveImage != nil
+	plainLinks := !docked && presentation.target != nil && s.Embed == nil && m.state.Embed == nil &&
+		m.state.SessionLink == nil && len(m.state.LinkDecorations) == 0
+	canResolveImages := directImages || len(sources) != 0
+	if !resources && (len(t.Images) != 0 && !canResolveImages || len(t.Files) != 0 || len(r.Citations) != 0) {
 		return nil
 	}
 	if prev != nil {
@@ -159,7 +168,8 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		if !prev.usesResources || len(prev.imageSources) != 0 {
 			comparison.resources = 0
 		}
-		if prev.boundWork == boundWork && prev.presentation == comparison && !slices.ContainsFunc(prev.fences, m.registeredFence) &&
+		if prev.boundWork == boundWork && prev.presentation == comparison && (!prev.directImages || directImages) &&
+			(!prev.plainLinks || plainLinks) && !slices.ContainsFunc(prev.fences, m.registeredFence) &&
 			slices.Equal(prev.imageSources, sources) && prev.sameBlocks(r.Blocks) &&
 			slices.Equal(prev.citations, r.Citations) && prev.input.matches(t.Images, t.Files) && prev.guidance.matchesInputs(m, t, !boundWork) {
 			if resources && len(prev.imageSources) != 0 {
@@ -181,6 +191,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		}
 	}
 	var fences []string
+	var hasPlainLinks bool
 	items := len(t.Images) + len(t.Files)
 	usesResources := items != 0 || len(r.Citations) != 0
 	for i := range r.Blocks {
@@ -192,7 +203,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		case ImagesBlock, FilesBlock:
 			usesResources = true
 			items += len(b.Images) + len(b.Files)
-			if !resources && (len(sources) == 0 || b.Kind != ImagesBlock || len(b.Files) != 0) {
+			if !resources && (!canResolveImages || b.Kind != ImagesBlock || len(b.Files) != 0) {
 				return nil
 			}
 		case TextBlock:
@@ -210,7 +221,14 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 				}
 				continue
 			}
-			if !docked && (strings.Contains(b.Text, "[") || strings.Contains(b.Text, "://")) || !inlineReply(b.Text) {
+			if !docked && (strings.Contains(b.Text, "[") || strings.Contains(b.Text, "://")) {
+				if !plainLinks || strings.Contains(b.Text, "![") || strings.Contains(b.Text, "```") || strings.Contains(b.Text, "~~~") {
+					return nil
+				}
+				hasPlainLinks = true
+				continue
+			}
+			if !inlineReply(b.Text) {
 				return nil
 			}
 		}
@@ -224,6 +242,8 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	next := &textProjection{boundWork: boundWork, presentation: presentation, usesResources: usesResources, fences: fences, blocks: make([]projectedBlock, len(r.Blocks)), citations: slices.Clone(r.Citations)}
 	if !resources {
 		next.imageSources = sources
+		next.directImages = directImages && items != 0
+		next.plainLinks = hasPlainLinks
 	}
 	if !next.input.capture(t.Images, t.Files) || !next.guidance.capture(m, t) {
 		return nil

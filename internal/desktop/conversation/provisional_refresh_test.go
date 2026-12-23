@@ -43,9 +43,31 @@ func TestOpeningHistoryRetainsPlainRowsWithoutFeedVersions(t *testing.T) {
 			}
 			turns[0].Reply.Blocks[1].Text = "[report](report.html)"
 			checkRowRefresh(t, tt, true, update)
-			checkRowRefresh(t, tt, true, update)
+			// Plain links use the slot's current click handler. They do not
+			// require rebuilding an unrelated table on each notification.
+			for range 6 {
+				checkRowRefresh(t, tt, false, update)
+				checkRowRefresh(t, tt, false, func() { s.NotifySession("chat") })
+			}
+			link, ok := tt.AccessByRole(ui.RoleLink, "report")
+			if !ok {
+				t.Fatal("missing report link")
+			}
+			var dest string
+			next := *session
+			next.OpenTurnLink = func(_ *ui.Context, _, _, path string) bool { dest = path; return true }
+			session = &next
+			checkRowRefresh(t, tt, false, update)
+			tt.ClickAt(link.Bounds.Center())
+			tt.Frame()
+			if dest != "report.html" {
+				t.Fatalf("stale handler: %q", dest)
+			}
 			if a, ok := tc.feed.(*movingFeed); ok {
 				a.generation, a.revision = 1, 1
+				checkRowRefresh(t, tt, false, update)
+				session.Embed = func(_, _, _, _ string, _ bool) (Embed, bool) { return Embed{}, false }
+				a.revision++
 				checkRowRefresh(t, tt, true, update)
 				checkRowRefresh(t, tt, false, update)
 			}
@@ -198,4 +220,32 @@ func TestOpeningGuidanceKeepsPlainHistoryUntilPublication(t *testing.T) {
 	if !tt.HasText("Received latest answer") || tt.HasText("Reviewed") {
 		t.Fatal(tt.Texts())
 	}
+}
+
+func TestOpeningLinksObserveHostBindings(t *testing.T) {
+	s, session, feed := New(), &Session{}, &movingFeed{}
+	turns := []Turn{reviewTurn()}
+	turns[0].Reply.Blocks[1].Text = "[report](report.html)"
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "chat", turns, session, feed)
+	}, 1080, 800, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	update := func() { s.UpdateSession("chat", turns, session, feed) }
+	checkRowRefresh(t, tt, false, update)
+	var observed string
+	for _, key := range []string{"one", "two"} {
+		session.Embed = func(_, _, dest, _ string, _ bool) (Embed, bool) { observed = key + dest; return Embed{}, false }
+		checkRowRefresh(t, tt, true, update)
+		if observed != key+"report.html" {
+			t.Fatalf("stale embed owner: %q", observed)
+		}
+	}
+	session.Embed = nil
+	checkRowRefresh(t, tt, true, update)
+	checkRowRefresh(t, tt, false, update)
+	s.SessionLink = func(string) bool { return true }
+	checkRowRefresh(t, tt, true, update)
 }

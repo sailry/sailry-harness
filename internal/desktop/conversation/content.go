@@ -163,9 +163,9 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 			resolve = l.frame.session.ResolveImage
 		}
 	}
-	// Unversioned input rows keep their tiles across notifications, but
+	// Unversioned rows keep their tiles across notifications, but
 	// their resolver can change independently of the image descriptors.
-	if end && s.cache != nil && s.cache.directInput {
+	if s.cache != nil && s.cache.directImages {
 		m := s.cache.mount
 		resolve = func(id string, im Image) Image {
 			m.revision.Get()

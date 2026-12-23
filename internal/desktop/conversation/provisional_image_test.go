@@ -155,5 +155,32 @@ func TestOpeningHistoryRetainsTableAndImages(t *testing.T) {
 	checkRowRefresh(t, tt, true, update)
 	feed.generation, feed.revision, feed.source = 0, 0, ""
 	checkRowRefresh(t, tt, true, update)
+	// Missing source versions require a fresh lookup on the visible tiles
+	// only. The table, message controls and selection stay mounted.
+	for range 5 {
+		checkRowRefresh(t, tt, false, update)
+	}
+	seen := make(map[string]bool)
+	next := *session
+	next.ResolveImage = func(id string, im Image) Image {
+		if !im.ThumbnailFactsOnly() {
+			seen[im.ID] = true
+		}
+		return oldResolve(id, im)
+	}
+	session = &next
+	checkRowRefresh(t, tt, false, update)
+	if !seen["input"] || !seen["plot"] {
+		t.Fatalf("stale thumbnail resolver: %v", seen)
+	}
+	if active := loads - releases; active != 2 {
+		t.Fatalf("active image subscriptions = %d, want 2", active)
+	}
+	feed.source = "recovered"
 	checkRowRefresh(t, tt, true, update)
+	before = loads
+	checkRowRefresh(t, tt, false, update)
+	if loads != before {
+		t.Fatal("recovered image owner was not retained")
+	}
 }
