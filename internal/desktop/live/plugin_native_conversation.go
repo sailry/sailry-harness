@@ -624,8 +624,10 @@ func historySessionAge(view *ui.Context, s protocol.Session) string {
 func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, blocked, draft, hideNew, hideHistory bool, current protocol.SessionID, list func() []protocol.Session, move func(*protocol.Session), opts dockedHistoryOptions) {
 	// A new conversation is already new: it offers only its history.
 	if !hideNew && !draft {
-		kit.IconButton(view, icons.Plus, i18n.T(view, "chat_new"), 28, false).Key("session-new").
-			Disabled(blocked).OnClick(func() { move(nil) })
+		ui.Dynamic(func() {
+			kit.IconButton(view, icons.Plus, i18n.T(view, "chat_new"), 28, false).Key("session-new").
+				Disabled(blocked).OnClick(func() { move(nil) })
+		})
 	}
 	if hideHistory {
 		history.open = false
@@ -637,11 +639,13 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 	ui.Watch(open.Get, func(v, _ bool) { history.open = v })
 	ui.Watch(queryValue.Get, func(v, _ string) { history.query = v })
 	ui.Watch(selected.Get, func(v, _ int) { history.row = v })
-	kit.IconButton(view, icons.History, i18n.T(view, "chat_connection_history"), 28, history.open).Key("session-history").Disabled(blocked).OnClick(func() {
-		opts.previews.clearFailed()
-		queryValue.Set("")
-		selected.Set(0)
-		open.Set(true)
+	ui.Dynamic(func() {
+		kit.IconButton(view, icons.History, i18n.T(view, "chat_connection_history"), 28, history.open).Key("session-history").Disabled(blocked).OnClick(func() {
+			opts.previews.clearFailed()
+			queryValue.Set("")
+			selected.Set(0)
+			open.Set(true)
+		})
 	})
 	var shown []protocol.Session
 	hasNewRow := false
@@ -693,25 +697,29 @@ func dockedSessionControls(view *ui.Context, history *dockedSessionHistory, bloc
 		return items
 	}
 	empty := "connection_search_empty"
-	if len(list()) == 0 && (hideNew || draft) {
+	if (hideNew || draft) && len(list()) == 0 {
 		empty = "chat_connection_history_empty"
 	}
-	kit.Command(view, "session-history-picker", open, queryValue, selected, items,
-		kit.CommandProps{Placeholder: i18n.T(view, "connection_search"), Empty: i18n.T(view, empty)}, func(index int) {
-			open.Set(false)
-			if hasNewRow {
-				if index == 0 {
-					move(nil)
-					return
+	// The blocked-state mount is untracked. Keep search and selection
+	// outside the binding that owns the translated picker labels.
+	ui.Dynamic(func() {
+		kit.Command(view, "session-history-picker", open, queryValue, selected, items,
+			kit.CommandProps{Placeholder: i18n.T(view, "connection_search"), Empty: i18n.T(view, empty)}, func(index int) {
+				open.Set(false)
+				if hasNewRow {
+					if index == 0 {
+						move(nil)
+						return
+					}
+					index--
 				}
-				index--
-			}
-			if index >= 0 && index < len(shown) {
-				if chosen := shown[index]; chosen.ID != current {
-					move(&chosen)
+				if index >= 0 && index < len(shown) {
+					if chosen := shown[index]; chosen.ID != current {
+						move(&chosen)
+					}
 				}
-			}
-		})
+			})
+	})
 }
 
 func (r *Runtime) drawDockedConversation(view *ui.Context, slot string, target *viewmodel.Conversation, comp *composer.State, context *composer.Context, actions shell.ConversationActions, nudgeEmpty bool, emptyState func(*ui.Context)) {
@@ -720,11 +728,13 @@ func (r *Runtime) drawDockedConversation(view *ui.Context, slot string, target *
 	}
 	if nudgeEmpty && len(target.Turns) == 0 && !target.Session.Loading {
 		ui.Column().Key("session-empty").Style(sty.Grow(1), sty.MinHeight(0), sty.Width(sty.Fill), sty.Justify(sty.Center), sty.Align(sty.Center)).Children(func() {
-			if emptyState != nil {
-				emptyState(view)
-			} else {
-				kit.Result(view, kit.ResultProps{Title: i18n.T(view, "chat_sidebar_empty"), Icon: icons.Bot})
-			}
+			ui.Dynamic(func() {
+				if emptyState != nil {
+					emptyState(view)
+				} else {
+					kit.Result(view, kit.ResultProps{Title: i18n.T(view, "chat_sidebar_empty"), Icon: icons.Bot})
+				}
+			})
 		})
 		composer.View(view, comp, context, actions)
 	} else {
