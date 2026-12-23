@@ -387,3 +387,34 @@ func TestNativeTimedRevealAndTask(t *testing.T) {
 		t.Fatalf("task line=%d checked=%t", line, checked)
 	}
 }
+
+func TestMountedImageFollowsSourceGeometry(t *testing.T) {
+	source := ui.NewSignal[ui.ImageSource](nil)
+	options := &Options{
+		MountImage: func(*ui.Context, string) (ui.Reader[ui.ImageSource], float32, float32) { return source, 0, 0 },
+		ImageSize:  func(string) (float32, float32) { return 90, 0 },
+	}
+	tt := ui.NewTester(func() { View("![Chart](plot.svg)", options) }, 480, 360)
+	defer tt.Close()
+	tt.Frame()
+	show := func(w, h string, want float32) {
+		t.Helper()
+		source.Set(ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" width="` + w + `" height="` + h + `"><rect width="8" height="8"/></svg>`)))
+		tt.Frame()
+		if got, ok := tt.AccessByRole(ui.RoleImage, "Chart"); !ok || got.Bounds.W != 90 || got.Bounds.H != want {
+			t.Fatalf("image %sx%s has bounds %+v", w, h, got.Bounds)
+		}
+	}
+	show("40", "20", 45)
+	before := len(tt.Remakes())
+	show("80", "40", 45)
+	show("30", "40", 120)
+	for _, rec := range tt.Remakes()[before:] {
+		if rec.Remade() && strings.Contains(rec.At, "/markdown/image_view.go:") {
+			t.Fatalf("replaced image on source change: %+v", rec)
+		}
+	}
+	if reads := tt.Untracked(); len(reads) != 0 {
+		t.Fatalf("untracked image reads: %v", reads)
+	}
+}

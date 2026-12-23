@@ -74,23 +74,38 @@ func (st *viewState) images(c *ui.Context, i int) {
 					return
 				}
 				img := ui.Image(src.Get).Fit(ui.Contain).Style(s.MaxWidth(s.Percent(100)), s.Radius(th.em(.3))).Label(alt)
-				iw, ih := width, height
-				if iw == 0 || ih == 0 {
-					iw, ih = ui.ImageSize(src.Get())
-				}
-				w, h, ratio := o.imageDimensions(iw, ih, n.Dest)
-				if w == 0 && h == 0 && width > 0 {
-					w, h = width, height
-				}
-				if w > 0 {
-					img.Style(s.Width(w))
-				}
-				if h > 0 {
-					img.Style(s.Height(h))
-				}
-				if ratio > 0 {
-					img.Style(s.AspectRatio(ratio))
-				}
+				// A host can replace a thumbnail with a different resolution
+				// or crop without unmounting the image or its tooltip.
+				type size struct{ w, h, ratio float32 }
+				dimensions := ui.NewMemo(func() size {
+					iw, ih := width, height
+					if iw == 0 || ih == 0 {
+						pixels := src.Get()
+						if pixels == nil {
+							return size{}
+						}
+						iw, ih = ui.ImageSize(pixels)
+					}
+					w, h, ratio := o.imageDimensions(iw, ih, n.Dest)
+					if w == 0 && h == 0 && width > 0 {
+						w, h = width, height
+					}
+					return size{w, h, ratio}
+				})
+				img.Style(s.Dynamic(func() s.Attr {
+					v := dimensions.Get()
+					var attrs [3]s.Attr
+					if v.w > 0 {
+						attrs[0] = s.Width(v.w)
+					}
+					if v.h > 0 {
+						attrs[1] = s.Height(v.h)
+					}
+					if v.ratio > 0 {
+						attrs[2] = s.AspectRatio(v.ratio)
+					}
+					return s.Of(attrs[:]...)
+				}))
 				if n.Title != "" {
 					img.Tooltip(n.Title)
 				}
