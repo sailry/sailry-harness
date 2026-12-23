@@ -216,8 +216,8 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	}
 	projection := read.projectAssets(delivery)
 	view.Output, view.Sources = projection.output, projection.sources
-	view.Loading, view.Failed, view.More = read.loading && !read.refreshing, read.failed, read.loaded && read.before != nil
-	if view.More && !read.loading {
+	view.Loading, view.Failed, view.More = read.loading && !read.refreshing, read.failed, read.loaded && read.before != nil && !read.loading
+	if view.More {
 		view.Before = *read.before
 	}
 	view.Opened = func(open bool) {
@@ -235,8 +235,9 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 		}
 		read.cancelRead()
 	}
+	generation := read.generation
 	view.Load = func(more bool) {
-		if r.overviews[session.ID] == read && (!more || read.before != nil) {
+		if r.overviews[session.ID] == read && read.generation == generation && (!more || read.before != nil) {
 			r.loadOverview(session.ID, read, more)
 		}
 	}

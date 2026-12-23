@@ -749,8 +749,11 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		if !popover {
 			section("output", "chat_assets_output", outputCount, nil, func() { s.galleryActions(c) }, func() {
 				ui.Dynamic(func() { s.gallery(c, o, len(o.Output)) })
-				s.historyEdge(o, func() bool {
-					return limit("output", outputCount()) == outputCount()
+				s.historyEdge(c, o, func() int {
+					if n := outputCount(); limit("output", n) == n {
+						return n
+					}
+					return -1
 				})
 				capped("output", outputCount, true)
 			})
@@ -903,8 +906,12 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 			})
 		}
 		if !popover {
-			s.historyEdge(o, func() bool {
-				return outputCount() == 0 || limit("output", outputCount()) < outputCount() && limit("sources", sourceCount()) == sourceCount() && s.all["sources"]
+			s.historyEdge(c, o, func() int {
+				sections["sources"].Get()
+				if n := outputCount(); n == 0 || limit("output", n) < n && s.all["sources"] {
+					return sourceCount()
+				}
+				return -1
 			})
 		}
 		// Only the Host's inventory waits for its read; what the transcript
@@ -1007,25 +1014,44 @@ func siteOf(uri string) string {
 
 // Mount a fresh marker for each cursor so visibility is measured after
 // layout of the appended rows. An old in-view result must not drain history.
-func (s *OverviewState) historyEdge(o *Overview, ready func() bool) {
-	cursor := overviewValue(s, func() uint64 {
-		if o.More && !o.Loading && !o.Failed && o.Load != nil && (ready == nil || ready()) {
-			return o.Before
+func (s *OverviewState) historyEdge(c *ui.Context, o *Overview, rows func() int) {
+	type page struct {
+		before uint64
+		count  int
+	}
+	current := overviewValue(s, func() page {
+		if o.More && !o.Loading && !o.Failed && o.Load != nil && o.Before != 0 {
+			if n := rows(); n >= 0 {
+				return page{o.Before, n}
+			}
 		}
-		return 0
+		return page{}
 	})
+	lastCount := -1
 	ui.Dynamic(func() {
-		before := cursor()
-		if before == 0 {
+		next := current()
+		if next.before == 0 {
+			return
+		}
+		sent := false
+		load := func() {
+			if !sent && current() == next {
+				sent, s.more, lastCount = true, true, next.count
+				o.Load(true)
+			}
+		}
+		// A page may contain only duplicates or files of a different kind.
+		// Keep earlier pages reachable without scanning an entire sparse
+		// history just because the viewport has not filled.
+		if next.count <= lastCount {
+			kit.Secondary(c, i18n.T(c, "chat_assets_more")).OnClick(load)
 			return
 		}
 		marker := ui.Box().Key("history-edge").Style(style.Width(style.Fill), style.Height(1), style.Shrink(0))
 		near := marker.InView(ui.InViewOptions{Margin: style.Edges{Bottom: 160}})
-		sent := false
 		ui.Effect(func() {
-			if !sent && near.Get() && cursor() == before {
-				sent, s.more = true, true
-				o.Load(true)
+			if near.Get() {
+				load()
 			}
 		})
 	})

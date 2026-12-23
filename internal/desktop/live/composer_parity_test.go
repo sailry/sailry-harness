@@ -98,7 +98,9 @@ func composerParityCommands(t *testing.T) {
 				}
 				page.NextBefore = &earlier
 			} else {
-				page.Groups = append(page.Groups, file(30, protocol.ConversationAssetsKindResource, "docs/earlier.md"))
+				prior := file(31, protocol.ConversationAssetsKindArtifact, "out/earlier.pdf")
+				prior.Turn = protocol.TurnID{8}
+				page.Groups = append(page.Groups, prior, file(30, protocol.ConversationAssetsKindResource, "docs/earlier.md"))
 			}
 			return link.Response{Output: protocol.Output{Kind: "conversation_assets", Data: page}}, true
 		}
@@ -287,8 +289,9 @@ func composerParityCommands(t *testing.T) {
 	}
 	showOverview(true)
 	reads := sent("list_conversation_assets")
-	if len(reads) != 1 {
-		t.Fatalf("opening the overview sent %d list_conversation_assets", len(reads))
+	// The deduplicated first page leaves the bottom edge in view.
+	if len(reads) != 2 {
+		t.Fatalf("opening and filling the overview sent %d list_conversation_assets", len(reads))
 	}
 	if payload := reads[0].Command.Data.(protocol.CommandListConversationAssetsPayload); payload.Session != session || payload.Query.Limit != overviewLimit || payload.Query.Before != nil {
 		t.Fatalf("list_conversation_assets payload %+v", payload)
@@ -300,13 +303,13 @@ func composerParityCommands(t *testing.T) {
 	if tester.HasText("out/pending.md") {
 		t.Fatal("overview exposed a running turn's output")
 	}
-	sources, ok := tester.AccessByRole(ui.RoleDisclosure, text("chat_assets_sources")+" 1")
+	sources, ok := tester.AccessByRole(ui.RoleDisclosure, text("chat_assets_sources")+" 2")
 	if !ok || sources.Expanded {
 		t.Fatalf("expected a collapsed source: %q", tester.Texts())
 	}
 	tester.ClickAt(ui.Point{X: sources.Bounds.X + 10, Y: sources.Bounds.Y + sources.Bounds.H/2})
 	settle()
-	for _, want := range []string{text("chat_assets_output"), "out/report.md", text("chat_assets_sources"), "guide.md", text("chat_assets_more")} {
+	for _, want := range []string{text("chat_assets_output"), "out/report.md", text("chat_assets_sources"), "guide.md", "out/earlier.pdf"} {
 		if !tester.HasText(want) {
 			t.Fatalf("the overview lacks %q: %q", want, tester.Texts())
 		}
@@ -321,11 +324,10 @@ func composerParityCommands(t *testing.T) {
 		t.Errorf("a source listed twice shows %d rows", rows)
 	}
 	shot("parity-live-overview")
-	// Show earlier reads the page before the last group.
-	press(text("chat_assets_more"), 0)
+	// Opening the sources section must not fetch the visible page again.
 	reads = sent("list_conversation_assets")
 	if len(reads) != 2 {
-		t.Fatalf("Show earlier sent %d list_conversation_assets in all", len(reads))
+		t.Fatalf("Expanding sources sent %d list_conversation_assets in all", len(reads))
 	}
 	if payload := reads[1].Command.Data.(protocol.CommandListConversationAssetsPayload); payload.Query.Before == nil || *payload.Query.Before != earlier {
 		t.Fatalf("the earlier page's query %+v", payload.Query)
@@ -362,7 +364,7 @@ func composerParityCommands(t *testing.T) {
 	shot("parity-live-overview-failed")
 	tester.ClickAt(retry.Bounds.Center())
 	settle()
-	if len(sent("list_conversation_assets")) != before+1 || state.failed || !state.loaded || !tester.HasText("out/report.md") {
+	if len(sent("list_conversation_assets")) != before+2 || state.failed || !state.loaded || !tester.HasText("out/report.md") {
 		t.Fatalf("Retry: %d reads, texts %q", len(sent("list_conversation_assets"))-before, tester.Texts())
 	}
 	showOverview(false)

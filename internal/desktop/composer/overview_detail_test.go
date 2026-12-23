@@ -291,6 +291,8 @@ func TestOverviewScrollReadsOlderPictures(t *testing.T) {
 			}
 			appendPage()
 			tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
 			scroll := s.scroll
 			if detail {
 				if err := tt.Click("0.png"); err != nil {
@@ -332,5 +334,51 @@ func TestOverviewScrollReadsOlderPictures(t *testing.T) {
 				t.Fatalf("continued past end: %v", requests)
 			}
 		})
+	}
+}
+
+func TestOverviewSparseHistoryDoesNotDrain(t *testing.T) {
+	s := OverviewState{Docked: true}
+	calls := 0
+	o := &Overview{Session: true, More: true, Before: 80, Load: func(more bool) {
+		if !more {
+			t.Fatal("history request discarded the existing inventory")
+		}
+		calls++
+	}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	settle := func() {
+		for range 5 {
+			s.Publish()
+			tt.Frame()
+		}
+	}
+	settle()
+	if calls != 1 {
+		t.Fatalf("empty viewport made %d requests", calls)
+	}
+	o.Before = 40
+	settle()
+	if calls != 1 {
+		t.Fatalf("scanned another sparse page automatically: %d", calls)
+	}
+	if err := tt.Click(i18n.In("en", "chat_assets_more")); err != nil {
+		t.Fatal(err)
+	}
+	o.Failed = true
+	settle()
+	if calls != 2 {
+		t.Fatalf("failed history read retried automatically: %d", calls)
+	}
+	if err := tt.Click(i18n.In("en", "chat_retry")); err != nil {
+		t.Fatal(err)
+	}
+	o.Failed, o.More, o.Before = false, false, 0
+	o.Output = []OverviewAsset{{ID: "earlier", Name: "earlier.pdf"}}
+	settle()
+	if calls != 3 || !tt.HasText("earlier.pdf") {
+		t.Fatalf("retry: calls %d, texts %v", calls, tt.Texts())
 	}
 }
