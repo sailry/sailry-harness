@@ -149,6 +149,17 @@ func (s *State) files(c *ui.Context, key string, list []File, actions Actions) {
 	})
 }
 
+func (s *State) inputThumbnails(c *ui.Context, t *Turn, end bool) {
+	if cache := s.cache; cache != nil && cache.mount != nil && cache.mount.slot == cache.mount.id {
+		live := cache.binding != nil && cache.binding.previewResource == 0
+		if live || t.InputOnly && t.Delivery != NoDelivery {
+			s.renderImageList(c, "user-images", t.Images, end, false, cache.mount.inputImageResolver(t.Images))
+			return
+		}
+	}
+	s.thumbnails(c, "user-images", t.Images, end)
+}
+
 func (s *State) imageList(c *ui.Context, key string, list []Image, end, generated bool) {
 	// A picture that cannot show is a line of text, not an empty frame.
 	resolve, session, slot := s.resolveImage, s.renderSession, s.renderSlot
@@ -174,6 +185,14 @@ func (s *State) imageList(c *ui.Context, key string, list []Image, end, generate
 			}
 			return im
 		}
+	}
+	s.renderImageList(c, key, list, end, generated, resolve)
+}
+
+func (s *State) renderImageList(c *ui.Context, key string, list []Image, end, generated bool, resolve func(string, Image) Image) {
+	session, slot := s.renderSession, s.renderSlot
+	if slot == "" {
+		slot = session
 	}
 	// Only a missing picture changes the group. Bind dimensions on the tile
 	// itself so receiving pixels never recreates its InView subscription.

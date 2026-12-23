@@ -410,21 +410,20 @@ type previewTranscript interface {
 }
 
 type publishedRow struct {
-	imageSources []any
-	fences       []string
-	outgoing     bool
-	staticInput  bool
-	directInput  bool
-	compaction   *Compaction
-	extras       inputExtras
-	history      bool
-	blocks       []Block
-	citations    []Citation
-	bound        bool
-	boundWork    bool
-	status       RunStatus
-	input        projectedAttachments
-	guidance     guidanceSnapshot
+	fences      []string
+	outgoing    bool
+	staticInput bool
+	directInput bool
+	compaction  *Compaction
+	extras      inputExtras
+	history     bool
+	blocks      []Block
+	citations   []Citation
+	bound       bool
+	boundWork   bool
+	status      RunStatus
+	input       projectedAttachments
+	guidance    guidanceSnapshot
 
 	key      textPresentation
 	revision uint64
@@ -439,7 +438,6 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	t := &m.turns[i]
 	key := m.presentation(i)
 	key.target = m.actions
-	var imageSources []any
 	var direct bool
 	var directInput bool
 	if m.slot != m.id && t.InputOnly && t.Delivery != NoDelivery {
@@ -504,14 +502,8 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 			pending := t.InputOnly && t.Delivery != NoDelivery && len(t.Segments) == 0 &&
 				t.ExternalSender == nil && t.Origin == nil && t.Marker == nil && len(m.state.turnReferences(m.id, s, t.ID)) == 0
 			live := !t.InputOnly && t.Reply.Status.Active() && len(t.Segments) <= maxProjectedItems
-			if (!pending && !live) || len(t.Files) != 0 {
+			if (!pending && !live) || hasFilePreview(t.Files) {
 				return nil
-			}
-			if len(t.Images) != 0 {
-				imageSources = m.provisionalImageSources(t.Images, nil)
-				if len(imageSources) == 0 {
-					return nil
-				}
 			}
 			if pending {
 				key.invalidation = 0
@@ -549,7 +541,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		prev = nil
 	}
 	sameInput := func() bool {
-		return slices.Equal(prev.imageSources, imageSources) && prev.extras.matches(m, t.ID, t.ExternalSender, t.Origin, t.Marker) &&
+		return prev.extras.matches(m, t.ID, t.ExternalSender, t.Origin, t.Marker) &&
 			prev.input.matches(t.Images, t.Files) && prev.guidance.matchesInputs(m, t, !prev.bound && !prev.boundWork)
 	}
 	// Input-only rows can share the descriptor snapshot. Only pending
@@ -566,10 +558,13 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 			// notification. Their resource owner is part of the key.
 			key.invalidation = 0
 		}
+		if outgoing && m.slot == m.id && !hasFilePreview(t.Files) {
+			key.resources = 0
+		}
 		if prev != nil && prev.outgoing == outgoing && prev.staticInput == staticInput && prev.directInput == directInput && prev.key == key && sameInput() {
 			return prev
 		}
-		next := &publishedRow{outgoing: outgoing, staticInput: staticInput, directInput: directInput, key: key, revision: revision, imageSources: imageSources}
+		next := &publishedRow{outgoing: outgoing, staticInput: staticInput, directInput: directInput, key: key, revision: revision}
 		if !next.input.capture(t.Images, t.Files) || !next.guidance.capture(m, t) {
 			return nil
 		}
@@ -589,14 +584,16 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		frame := key
 		// Explicit in-place notifications wake the block source directly.
 		frame.elapsed, frame.generation, frame.catalog, frame.invalidation = 0, 0, 0, 0
-		// A panel owns its file actions even without input attachments.
-		if m.slot == m.id && !key.preview && len(t.Images)+len(t.Files) == 0 {
+		// The input tiles follow their own image sources and plain files
+		// dispatch through the current action owner. File previews and
+		// embedded panels still depend on the enclosing resource owner.
+		if m.slot == m.id && !key.preview && !hasFilePreview(t.Files) {
 			frame.resources = 0
 		}
 		if prev != nil && prev.bound && prev.status == t.Reply.Status && prev.key == frame && sameInput() {
 			return prev
 		}
-		next := &publishedRow{bound: true, key: frame, status: t.Reply.Status, revision: revision, imageSources: imageSources}
+		next := &publishedRow{bound: true, key: frame, status: t.Reply.Status, revision: revision}
 		if next.input.capture(t.Images, t.Files) {
 			next.guidance.captureSegments(m, t)
 			next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)

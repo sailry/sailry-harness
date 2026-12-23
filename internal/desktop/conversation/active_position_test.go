@@ -63,11 +63,11 @@ func TestBoundToolStreamFollowsTurnAcrossHistoryPages(t *testing.T) {
 }
 
 func TestBoundToolStreamRefreshesWithoutANewPublication(t *testing.T) {
-	for _, mode := range []string{"notify", "opening", "offline"} {
+	for _, mode := range []string{"notify", "opening", "offline", "resources"} {
 		t.Run(mode, func(t *testing.T) {
 			s, session, a := New(), &Session{}, &movingFeed{}
 			status := Running
-			if mode == "notify" {
+			if mode == "notify" || mode == "resources" {
 				a.generation, a.revision = 1, 1
 			}
 			if mode == "offline" {
@@ -98,6 +98,9 @@ func TestBoundToolStreamRefreshesWithoutANewPublication(t *testing.T) {
 				}
 			}
 			for i := 1; i <= 4; i++ {
+				if mode == "resources" {
+					a.revision++
+				}
 				if mode != "notify" {
 					r.Blocks[0].Calls[0].Load = load(i)
 				}

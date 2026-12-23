@@ -3,6 +3,8 @@ package conversation
 import (
 	"reflect"
 	"slices"
+
+	"github.com/egoist/mygo/ui"
 )
 
 // Keep descriptor values, not the host's mutable slices and file thumbnails.
@@ -117,4 +119,49 @@ func (m *sessionMount) provisionalImageSources(images []Image, blocks []Block) [
 		}
 	}
 	return sources
+}
+
+func hasFilePreview(files []File) bool {
+	return slices.ContainsFunc(files, func(f File) bool { return f.Image != nil })
+}
+
+// Each active input tile observes its own attachment. A different tool's
+// publication may replace the page resources while this source stays put.
+// Without an immutable source or a page revision, recheck the resolver on
+// each delivery, keeping pixel reads inside the visible tile binding.
+func (m *sessionMount) inputImageResolver(images []Image) func(string, Image) Image {
+	type version struct {
+		source             any
+		resource, delivery uint64
+	}
+	versions := make(map[string]*ui.Memo[version], len(images))
+	for _, im := range images {
+		id := im.ID
+		versions[id] = ui.NewMemo(func() version {
+			delivery := m.revision.Get()
+			if host, ok := m.actions.(transcriptImageSource); ok && m.session != nil && m.session.ResolveImage != nil {
+				if key := host.TranscriptImageSource(id); key != nil && reflect.ValueOf(key).Comparable() {
+					return version{source: key}
+				}
+			}
+			if host, ok := m.actions.(transcriptResources); ok {
+				if r := host.TranscriptResourceRevision(); r != 0 {
+					return version{resource: r}
+				}
+			}
+			return version{delivery: delivery}
+		})
+	}
+	return func(session string, im Image) Image {
+		if v := versions[im.ID]; v != nil {
+			v.Get()
+		} else {
+			// A host can resolve a reference to a different attachment ID.
+			m.revision.Get()
+		}
+		if m.session != nil && m.session.ResolveImage != nil {
+			return m.session.ResolveImage(session, im)
+		}
+		return im
+	}
 }

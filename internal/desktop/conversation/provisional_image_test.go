@@ -40,7 +40,7 @@ func TestInputImageWhileWaitingForFirstToken(t *testing.T) {
 				turns[0].InputOnly, turns[0].Arriving, turns[0].Delivery = true, true, Sending
 			}
 			if mode == "published" {
-				feed.generation, feed.revision = 1, 1
+				feed.generation, feed.revision, feed.source = 1, 1, ""
 			}
 			tt := uitest.Fast(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Dark)
@@ -73,7 +73,7 @@ func TestInputImageWhileWaitingForFirstToken(t *testing.T) {
 			} else {
 				feed.source = "replacement"
 			}
-			checkRowRefresh(t, tt, true, update)
+			checkRowRefresh(t, tt, false, update)
 			if loads == before {
 				t.Fatal("a changed image owner must rebind the thumbnail")
 			}

@@ -387,7 +387,7 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 			block.Text = ""
 		}
 		blocks := []Block{block}
-		if previous != nil && (previousResource == resource || block.Kind != ToolsBlock) && compareBlocks(snapshot, blocks, blockBindings{children: true}) {
+		if previous != nil && (previousResource == resource || block.Kind != ToolsBlock || !unversionedResources(block)) && compareBlocks(snapshot, blocks, blockBindings{children: true}) {
 			return previous
 		}
 		if captureBlocks(&snapshot, blocks, resource) {
@@ -412,7 +412,13 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 			x.detail = item.b.Retry != nil && item.b.Retry.Detail != ""
 		case ProgressBlock:
 			x.active = live
-		case ToolsBlock, ImagesBlock, FilesBlock:
+		case ToolsBlock:
+			// A batch of plain tool summaries has no loader or media to
+			// rebind when a different tool changes the page's resources.
+			if resource != 0 && (unversionedResources(item.b) || s.hasToolCard(m.id, item.b.Calls)) {
+				x.resource = resource
+			}
+		case ImagesBlock, FilesBlock:
 			x.resource = resource
 		}
 		// With no resource guarantee, an unchanged ID or label can still
@@ -466,6 +472,18 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 			})
 		})
 	})
+}
+
+func (s *State) hasToolCard(session string, calls []Call) bool {
+	cards := s.toolCards[session]
+	if len(cards) != 0 {
+		for i := range calls {
+			if cards[calls[i].ID] != nil {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func unversionedResources(b Block) bool {

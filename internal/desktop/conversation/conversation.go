@@ -1007,7 +1007,7 @@ func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, mark
 			s.span(shown, text.ID(), 0, 14)
 		}
 		if len(t.Images) > 0 {
-			s.thumbnails(c, "user-images", t.Images, true)
+			s.inputThumbnails(c, t, true)
 		}
 		if len(t.Files) > 0 {
 			ui.Row().Style(st.Justify(st.End)).Children(func() {
@@ -1101,7 +1101,7 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 			s.span(shown, body.ID(), 0, 0)
 		}
 		if len(t.Images) > 0 {
-			s.thumbnails(c, "user-images", t.Images, false)
+			s.inputThumbnails(c, t, false)
 		}
 		if len(t.Files) > 0 {
 			ui.Column().Key("files").Style(st.Width(st.Fill), st.MinWidth(0)).Children(func() { s.files(c, "user-files", t.Files, actions) })

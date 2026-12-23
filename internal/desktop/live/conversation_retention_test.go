@@ -289,6 +289,8 @@ func TestToolPublicationsAndSendAnimationStayLocal(t *testing.T) {
 	run := &page.Runs[0]
 	run.Status, run.FinishedMs = protocol.ConversationStatusRunning, nil
 	page.Entries = page.Entries[:1]
+	picture := protocol.Attachment{ID: protocol.AttachmentID{1}, Spec: protocol.AttachmentSpec{Name: "example.png", MediaType: "image/png", Revision: "initial"}}
+	page.Entries[0].Parts = append(page.Entries[0].Parts, protocol.ConversationPart{Kind: "attachment", Data: picture})
 	entry := func(author string, parts ...protocol.ConversationPart) protocol.ConversationEntry {
 		n := len(page.Entries) + 1
 		next := protocol.ConversationEntry{ID: fmt.Sprintf("event-%d", n), Turn: run.Turn, Sequence: uint64(n), Author: author, Parts: parts}
@@ -304,7 +306,7 @@ func TestToolPublicationsAndSendAnimationStayLocal(t *testing.T) {
 	r, cv, _, publish := watchCallbackTranscript(t, snapshot)
 	r.initAttachments()
 	defer r.closeAttachments()
-	var projections int
+	var projections, thumbnailReads int
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Light)
 		comp := r.App.Composer(cv.ID)
@@ -318,6 +320,13 @@ func TestToolPublicationsAndSendAnimationStayLocal(t *testing.T) {
 			state, _ := r.conversationState(id)
 			r.projectWatchedConversation(c, cv, id, state)
 			r.projectControls(c, cv, comp)
+			cv.Session.ResolveImage = func(_ string, im conversation.Image) conversation.Image {
+				if !im.ThumbnailFactsOnly() {
+					thumbnailReads++
+				}
+				im.Width, im.Height = 120, 80
+				return im
+			}
 			comp.Running, comp.Thinking = true, true
 			r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, actions)
 			comp.Refresh(composer.QueuePart, composer.InteractionPart, composer.ActivityPart)
@@ -331,6 +340,10 @@ func TestToolPublicationsAndSendAnimationStayLocal(t *testing.T) {
 	if !tt.HasText("Inspect 0") {
 		t.Fatalf("missing history: %q", tt.Texts())
 	}
+	if thumbnailReads == 0 {
+		t.Fatal("missing input thumbnail")
+	}
+	initialReads := thumbnailReads
 	initial := projections
 	start := len(tt.Remakes())
 	for range 66 {
@@ -350,6 +363,8 @@ func TestToolPublicationsAndSendAnimationStayLocal(t *testing.T) {
 			entry("assistant", protocol.ConversationPart{Kind: "text", Data: "More " + call}, transcriptTool(call, "read_fixture")),
 			entry("tool", transcriptResult(call, "read_fixture")),
 		} {
+			// A sibling resource changes while the same input remains visible.
+			r.conversationFeeds[id].resourceRevision++
 			before := len(tt.Remakes())
 			publish("entry", next)
 			r.App.NotifySession(cv.ID)
@@ -359,6 +374,9 @@ func TestToolPublicationsAndSendAnimationStayLocal(t *testing.T) {
 					t.Fatalf("event %s rebuilt content: %+v", next.ID, rec)
 				}
 			}
+		}
+		if thumbnailReads != initialReads {
+			t.Fatalf("unrelated publication reloaded input thumbnail %d times", thumbnailReads-initialReads)
 		}
 		if !tt.HasText("More " + call) {
 			t.Fatalf("lost publication: %q", tt.Texts())
