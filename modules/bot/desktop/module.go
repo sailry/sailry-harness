@@ -577,7 +577,7 @@ func (p *controller) deskRecipient(s viewapi.Session) string {
 }
 
 // Older hosts can still list multiple active discussions for a contact.
-// Only the newest one gets a composer. A newly admitted session can arrive
+// Only the newest one is current. A newly admitted session can arrive
 // before the catalog catches up.
 func (p *controller) historyDesk(s viewapi.Session) bool {
 	if s.Archived {

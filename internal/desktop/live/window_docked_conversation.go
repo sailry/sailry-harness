@@ -198,13 +198,23 @@ func (h *windowViewHost) mountConversation(spec view.ConversationSpec) view.Conv
 			}
 		}
 		result.ResumeConversation = func() {
-			if mounted.available() && mounted.readOnlyHistory {
-				mounted.retireResources()
-				mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
-				mounted.readOnlyHistory = false
-				mounted.selectTarget()
-				mounted.runtime.wake()
+			if !mounted.available() {
+				return
 			}
+			if !mounted.readOnlyHistory {
+				if mounted.spec.WritableHistory == nil || mounted.session == (protocol.SessionID{}) {
+					return
+				}
+				s, ok := mounted.runtime.sessionWithID(mounted.session)
+				if !ok || !mounted.matchesWritableHistory(s) {
+					return
+				}
+			}
+			mounted.retireResources()
+			mounted.session, mounted.viewed = protocol.SessionID{}, protocol.SessionID{}
+			mounted.readOnlyHistory, mounted.explicitSession = false, false
+			mounted.selectTarget()
+			mounted.runtime.wake()
 		}
 	}
 	if !spec.ReadOnly {
@@ -325,6 +335,15 @@ func (mounted *windowDockedConversation) hasComposerDraft(id string) bool {
 }
 
 func (mounted *windowDockedConversation) match(session protocol.Session) bool {
+	return mounted.matchCurrent(session) || mounted.matchesWritableHistory(session)
+}
+
+func (mounted *windowDockedConversation) matchesWritableHistory(session protocol.Session) bool {
+	return mounted.spec.Session == (protocol.SessionID{}) && mounted.spec.WritableHistory != nil &&
+		mounted.matchableHistory(session) && mounted.spec.WritableHistory(session)
+}
+
+func (mounted *windowDockedConversation) matchCurrent(session protocol.Session) bool {
 	return (!session.Archived || mounted.spec.ReadOnly) && mounted.matchableHistory(session) && (mounted.spec.Match == nil || mounted.spec.Match(session))
 }
 
@@ -433,7 +452,7 @@ func (mounted *windowDockedConversation) selectTarget() {
 	all := r.visibleSessions()
 	var best *protocol.Session
 	for i := len(all) - 1; i >= 0; i-- {
-		if r.conversationCache[all[i].ID].state.Removed || !mounted.match(all[i]) {
+		if r.conversationCache[all[i].ID].state.Removed || !mounted.matchCurrent(all[i]) {
 			continue
 		}
 		if best == nil || all[i].CreationOrder > best.CreationOrder {
@@ -818,7 +837,7 @@ func (mounted *windowDockedConversation) projectDockedComposer(c *ui.Context, ta
 					mounted.spec.Session = session.ID
 					mounted.awaitingInventory = session.ID
 				}
-				if mounted.match(session) {
+				if mounted.matchCurrent(session) {
 					mounted.releaseDraft()
 					if mounted.session == (protocol.SessionID{}) {
 						mounted.session = session.ID

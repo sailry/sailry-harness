@@ -178,6 +178,20 @@ func (p *controller) contactSpeaker(c *ui.Context, ct ContactView) viewapi.Conve
 	}
 }
 
+func (p *controller) configureDeskHistory(spec *viewapi.ConversationSpec, contact string) {
+	spec.Match = func(s viewapi.Session) bool {
+		return !p.historyDesk(s) && p.deskRecipient(s) == contact
+	}
+	history := func(s viewapi.Session) bool {
+		return p.historyDesk(s) && p.deskRecipient(s) == contact
+	}
+	if spec.Association.Kind == bot.BotDeskAssociation {
+		spec.WritableHistory = history
+	} else {
+		spec.ReadOnlyHistory = history
+	}
+}
+
 func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 	key := convKey{node: ct.Node, key: ct.Key}
 	if mounted, ok := p.conversations[key]; ok {
@@ -195,16 +209,10 @@ func (p *controller) mountConversation(ct ContactView) viewapi.Conversation {
 	spec := viewapi.ConversationSpec{
 		ResourcePanelScope: func() string { return panelScope },
 		Node:               ct.Node,
-		Match: func(s viewapi.Session) bool {
-			return !p.historyDesk(s) && p.deskRecipient(s) == ct.Key
-		},
-		ReadOnlyHistory: func(s viewapi.Session) bool {
-			return p.historyDesk(s) && p.deskRecipient(s) == ct.Key
-		},
-		Config:          func(c viewapi.SessionConfig) viewapi.SessionConfig { return c },
-		Draft:           &draft,
-		Association:     assoc,
-		ProjectMentions: p.cfg.projectMentions,
+		Config:             func(c viewapi.SessionConfig) viewapi.SessionConfig { return c },
+		Draft:              &draft,
+		Association:        assoc,
+		ProjectMentions:    p.cfg.projectMentions,
 
 		WelcomeTargetID:      welcomeTargetID(ct),
 		HideWelcomeShortcuts: true,

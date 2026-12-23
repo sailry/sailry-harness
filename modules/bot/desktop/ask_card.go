@@ -21,6 +21,7 @@ func (p *controller) mountDeskConversation(spec viewapi.ConversationSpec, contac
 	var mounted viewapi.Conversation
 	closed := false
 	node := spec.Node
+	p.configureDeskHistory(&spec, contact)
 	spec.MarkdownBlocks = map[string]func(*ui.Context, string, string) bool{
 		"sailry-ask": func(c *ui.Context, session, code string) bool {
 			id, err := protocol.ParseSessionID(session)

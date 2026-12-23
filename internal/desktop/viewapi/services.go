@@ -143,6 +143,10 @@ type ConversationSpec struct {
 	// history picker and FocusSession. It does not select sessions automatically,
 	// adopt drafts, or grant write access. Match takes precedence.
 	ReadOnlyHistory func(Session) bool
+	// WritableHistory admits additional sessions to an unpinned mount's
+	// picker and composer only on explicit selection. The Node decides
+	// whether a submitted turn makes the selected session current.
+	WritableHistory func(Session) bool
 	// Project is the selected project ID on this mount's execution Node. A
 	// nonempty ID scopes history and the first turn to that project's worktree.
 	Project string
@@ -435,14 +439,14 @@ type Conversation struct {
 	// draft or an as-yet unselected mount. Call on the UI thread.
 	SelectedSession func() protocol.SessionID
 	// FocusSession explicitly selects an existing session admitted by Match or
-	// ReadOnlyHistory. When the connected Node cannot open that session, the
+	// either history predicate. When the Node cannot open that session, the
 	// mount shows its draft and returns false. Only unpinned mounts can focus.
 	// Call on the UI thread.
 	FocusSession func(protocol.SessionID) bool
 	// StartNewSession starts a fresh unsent draft in an unpinned mount and
 	// focuses its composer. Call on the UI thread.
 	StartNewSession func()
-	// ResumeConversation leaves read-only history for the continuous mount's
+	// ResumeConversation leaves explicitly selected history for the continuous mount's
 	// current conversation or retained draft. Call on the UI thread.
 	ResumeConversation func()
 	// HasDraft reports whether the mount has unsent input or a submission

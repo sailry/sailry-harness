@@ -387,20 +387,35 @@ func TestHeadlessBotEmptyCardAndGroupTabsAndChannelDialog(t *testing.T) {
 	}
 	checkHistory := func(session viewapi.Session) {
 		t.Helper()
-		if mountedSpec.HideHistory || mountedSpec.HideNewSession || mountedSpec.ReadOnlyHistory == nil || !mountedSpec.Match(session) || mountedSpec.ReadOnlyHistory(session) {
-			t.Fatal("expected one writable current session with history controls")
+		writable := session.Association.Kind == bot.BotDeskAssociation
+		history := mountedSpec.ReadOnlyHistory
+		if writable {
+			history = mountedSpec.WritableHistory
+		}
+		if mountedSpec.HideHistory || mountedSpec.HideNewSession || history == nil || (mountedSpec.WritableHistory != nil) != writable ||
+			(mountedSpec.ReadOnlyHistory != nil) == writable || !mountedSpec.Match(session) || history(session) {
+			t.Fatal("unexpected contact history policy")
 		}
 		session.Archived = true
-		if mountedSpec.Match(session) || !mountedSpec.ReadOnlyHistory(session) {
-			t.Fatal("archived conversation must only match read-only history")
+		if mountedSpec.Match(session) || !history(session) {
+			t.Fatal("archived conversation must only match explicit history")
 		}
-		session.Association.ID = "other"
-		if mountedSpec.ReadOnlyHistory(session) {
+		assoc := *session.Association
+		session.Association = &assoc
+		assoc.Channel = &protocol.ExternalRef{}
+		if history(session) {
+			t.Fatal("external channel leaked into history")
+		}
+		assoc.Channel, assoc.ID = nil, "other"
+		if history(session) {
 			t.Fatal("another contact leaked into history")
 		}
 	}
+	botSession := viewapi.Session{ID: protocol.NewSessionID(), Association: &protocol.ConversationAssociation{Namespace: bot.DefaultAssociationNamespace, Kind: bot.BotDeskAssociation, ID: roleID.String()}, Roles: protocol.RoleSnapshot{Profiles: snap.Roles}}
 	ctrl.mountConversation(botContact)
-	checkHistory(viewapi.Session{ID: protocol.NewSessionID(), Association: &protocol.ConversationAssociation{Namespace: bot.DefaultAssociationNamespace, Kind: bot.BotDeskAssociation, ID: roleID.String()}, Roles: protocol.RoleSnapshot{Profiles: snap.Roles}})
+	checkHistory(botSession)
+	ctrl.mountPaneConversation("split", botContact, botSession.ID)
+	checkHistory(botSession)
 	if mountedSpec.HideModelControls {
 		t.Fatal("Bot conversation should expose model controls (HideModelControls=false)")
 	}

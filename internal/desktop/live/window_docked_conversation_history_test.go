@@ -503,3 +503,87 @@ func TestWindowConversationSelectsNewestCreationOrderFromDescSnapshot(t *testing
 		t.Fatalf("expected sessions newest-first [%s, %s], got %+v", newer, older, listed)
 	}
 }
+
+func TestDockedHistoryComposerSubmitsInPlace(t *testing.T) {
+	synctestWithRaster(t, func(t *testing.T) {
+		inventory := conversationDefaultsSnapshot()
+		archived := &inventory.Sessions[0]
+		archived.Archived, archived.Activity.Title = true, "Earlier chat"
+		archived.Project, inventory.Worktrees[0].Project = nil, nil
+		archived.Association = &protocol.ConversationAssociation{Namespace: "fixture", Kind: "direct", ID: "bot"}
+		id := archived.ID
+		page := protocol.DefaultConversationSnapshot()
+		page.Node, page.Sequence, page.Page = inventory.Node, 1, cacheTestPage(id, 1, "Earlier question")
+		source := &liveWorkspaceBenchmarkTransport{
+			conversationTestTransport: conversationTestTransport{snapshot: inventory},
+			conversations:             map[protocol.SessionID]protocol.ConversationSnapshot{id: page},
+		}
+		controller := client.New(source)
+		if err := controller.Start(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		defer controller.Close()
+		r, err := NewWithPreferences(t.Context(), controller, preferences.Open(filepath.Join(t.TempDir(), "preferences.json")))
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		mounted := &windowDockedConversation{runtime: r, spec: view.ConversationSpec{
+			Association:     archived.Association,
+			Draft:           &view.ConversationDraft{},
+			WritableHistory: func(s view.Session) bool { return s.Archived },
+		}}
+		defer mounted.close()
+		tester := uitest.Fast(func(c *ui.Context) {
+			theme.Apply(c, "", theme.Light)
+			mountDockedTest(c, mounted, func() {
+				ui.Column().Style(style.Size(style.Fill)).Children(func() {
+					ui.Row().Children(func() { mounted.header(c, "Assistant") })
+					mounted.render(c)
+				})
+			})
+		}, 800, 720, "en")
+		defer tester.Close()
+		tester.Frame()
+		if mounted.selectedSession() != (protocol.SessionID{}) {
+			t.Fatal("auto-selected the archive")
+		}
+		for _, button := range []string{i18n.In("en", "chat_connection_history"), archived.Activity.Title} {
+			if err := tester.Click(button); err != nil {
+				t.Fatalf("click %s: %v, texts=%q", button, err, tester.Texts())
+			}
+			tester.Frame()
+		}
+		for range 8 {
+			synctest.Wait()
+			tester.Frame()
+		}
+		field, ok := tester.AccessByRole(ui.RoleTextField, i18n.In("en", "composer"))
+		if !ok || field.Disabled || field.Bounds.W <= 0 || !tester.HasText("Earlier question") {
+			t.Fatalf("history editor or transcript missing: %v %q", field, tester.Texts())
+		}
+		tester.ClickAt(field.Bounds.Center())
+		tester.Type("Follow up")
+		tester.Frame()
+		tester.Key(0, ui.KeyEnter)
+		for range 6 {
+			synctest.Wait()
+			tester.Frame()
+		}
+		source.mu.Lock()
+		defer source.mu.Unlock()
+		var submitted []protocol.CommandSubmitTurnPayload
+		for _, req := range source.requests {
+			switch req.Command.Kind {
+			case "submit_turn":
+				msg, _ := detail[protocol.CommandSubmitTurnPayload](req.Command.Data)
+				submitted = append(submitted, msg)
+			case "start_session", "create_session", "set_session_archived":
+				t.Errorf("unexpected history write: %s", req.Command.Kind)
+			}
+		}
+		if len(submitted) != 1 || submitted[0].Session != id || submitted[0].Message.Text != "Follow up" {
+			t.Fatalf("submitted=%+v, texts=%q", submitted, tester.Texts())
+		}
+	})
+}

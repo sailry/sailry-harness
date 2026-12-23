@@ -593,3 +593,69 @@ func TestWindowServicesPanelTabOrdersAfterOpenPage(t *testing.T) {
 		t.Fatalf("expected panel tab closed and folded, closed=%d open=%v has=%v", closed, r.App.PanelOpen, r.App.HasPanelTab(tab))
 	}
 }
+
+func TestWritableHistoryResumesOriginalSessionOnSend(t *testing.T) {
+	snapshot := conversationDefaultsSnapshot()
+	current := snapshot.Sessions[0]
+	current.Project, snapshot.Worktrees[0].Project = nil, nil
+	current.Association = &protocol.ConversationAssociation{Namespace: "fixture", Kind: "direct", ID: "bot"}
+	current.CreationOrder = 1
+	old := current
+	old.ID, old.CreationOrder, old.Archived = protocol.SessionID{2}, 2, true
+	snapshot.Sessions = []protocol.Session{old, current}
+	f := selectionWindowWithAssembly(t, snapshot, shell.Assembly{})
+	spec := view.ConversationSpec{
+		Association:     current.Association,
+		Match:           func(s view.Session) bool { return !s.Archived },
+		WritableHistory: func(s view.Session) bool { return s.Archived },
+	}
+	host := &windowViewHost{runtime: f.r}
+	chat := host.mountConversation(spec)
+	defer chat.Close()
+	node := snapshot.Node.String()
+	f.r.App.ComposerOn(node, current.ID.String()).Draft = "current draft"
+	if !chat.FocusSession(old.ID) || !chat.FillPrompt("history draft") || !chat.HasDraft() {
+		t.Fatal("archived contact did not expose a composer")
+	}
+	chat.ResumeConversation()
+	if chat.SelectedSession() != current.ID || f.r.App.ComposerOn(node, current.ID.String()).Draft != "current draft" {
+		t.Fatal("opening or editing history displaced the current conversation")
+	}
+	if !chat.FocusSession(old.ID) || f.r.App.ComposerOn(node, old.ID.String()).Draft != "history draft" {
+		t.Fatal("history draft did not survive contact navigation")
+	}
+	var settled []bool
+	if !chat.SendMessage(view.SendMessageRequest{Text: "send in history", OnSettled: func(ok bool) { settled = append(settled, ok) }}) {
+		t.Fatal("explicit history send rejected")
+	}
+	for range 4 {
+		f.frame()
+		f.r.workers.Wait()
+	}
+	f.frame()
+	f.source.mu.Lock()
+	var submits []protocol.CommandSubmitTurnPayload
+	for _, req := range f.source.requests {
+		if req.Command.Kind == "set_session_archived" {
+			t.Error("the UI must not rotate sessions before admission")
+		}
+		if msg, ok := req.Command.Data.(protocol.CommandSubmitTurnPayload); ok {
+			submits = append(submits, msg)
+		}
+	}
+	f.source.mu.Unlock()
+	if len(settled) != 1 || !settled[0] || len(submits) != 1 || submits[0].Session != old.ID || submits[0].Message.Text != "send in history" {
+		t.Fatalf("submitted=%+v settled=%v", submits, settled)
+	}
+	current.Archived, current.Revision = true, current.Revision+1
+	old.Archived, old.Revision = false, old.Revision+1
+	f.event(t, "session_changed", current)
+	f.event(t, "session_changed", old)
+	if !chat.FocusSession(current.ID) {
+		t.Fatal("previous current is no longer accessible")
+	}
+	chat.ResumeConversation()
+	if chat.SelectedSession() != old.ID {
+		t.Fatal("contact did not reopen the newly active session")
+	}
+}

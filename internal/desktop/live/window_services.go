@@ -1261,7 +1261,7 @@ func (h *windowViewHost) queueMessage(node protocol.NodeID, session protocol.Ses
 		// Resolve's by-ID fallback is for restoring layouts, never for sends.
 		cv := root.App.Data.FindOn(targetNode, session.String())
 		current, present := target.session(session.String())
-		if cv == nil || cv.Session.ReadOnly || !present || current.Archived || delegated(current) || !target.controller.Connected() ||
+		if cv == nil || cv.Session.ReadOnly || !present || current.Archived && (mount == nil || !mount.matchesWritableHistory(current)) || delegated(current) || !target.controller.Connected() ||
 			mount != nil && (!mount.canReply(session) || mount.runtime != target) ||
 			node != (protocol.NodeID{}) && target.controller.Target() != node {
 			if req.OnSettled != nil {
