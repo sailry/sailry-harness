@@ -70,6 +70,9 @@ func (r *Runtime) memoryMapFrame(c *ui.Context) {
 
 // memoryGroups reads the classes once, an item's classes of one key summed.
 func memoryGroups(c *ui.Context) []kit.TreemapGroup {
+	// This is a timed metrics snapshot. Use the shared runtime labels in
+	// the sample's locale without subscribing its caller to catalog changes.
+	lang := ui.Untrack(c.Locale)
 	var samples []metrics.Sample
 	for _, class := range memoryClasses {
 		for _, item := range class.items {
@@ -80,7 +83,7 @@ func memoryGroups(c *ui.Context) []kit.TreemapGroup {
 	groups := make([]kit.TreemapGroup, 0, len(memoryClasses))
 	at := 0
 	for _, class := range memoryClasses {
-		group := kit.TreemapGroup{ID: class.group, Label: i18n.T(c, class.group)}
+		group := kit.TreemapGroup{ID: class.group, Label: i18n.In(lang, class.group)}
 		total := 0.0
 		for _, item := range class.items {
 			sample := samples[at]
@@ -94,7 +97,7 @@ func memoryGroups(c *ui.Context) []kit.TreemapGroup {
 				group.Items[n-1].Value += value
 				continue
 			}
-			group.Items = append(group.Items, kit.TreemapItem{ID: item.key, Label: i18n.T(c, item.key), Value: value})
+			group.Items = append(group.Items, kit.TreemapItem{ID: item.key, Label: i18n.In(lang, item.key), Value: value})
 		}
 		for i := range group.Items {
 			group.Items[i].Detail = host.Bytes(group.Items[i].Value)
