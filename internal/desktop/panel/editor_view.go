@@ -338,11 +338,11 @@ func (pr *Project) editorFooter(c *ui.Context, path string, markdown, stacked, t
 			ui.Text(path).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true), style.Grow(1), style.Shrink(1)).ContextMenu(pr.editorPathMenu(c, path))
 		}
 		if state.saving {
-			ui.Text(i18n.T(c, "files_saving")).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
+			ui.Text(func() string { return i18n.T(c, "files_saving") }).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
 		} else if state.changed {
-			ui.Text(i18n.T(c, "files_changed_on_disk")).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
+			ui.Text(func() string { return i18n.T(c, "files_changed_on_disk") }).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
 		} else if state.partial {
-			ui.Text(i18n.T(c, "files_content_partial")).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
+			ui.Text(func() string { return i18n.T(c, "files_content_partial") }).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
 		}
 		ui.Text(positionText).Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))
 		ui.Text("UTF-8").Style(style.FontSize(kit.BadgeFont), style.SingleLine(true))

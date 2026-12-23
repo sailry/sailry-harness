@@ -6,6 +6,7 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -18,6 +19,7 @@ func TestHistoryCardFollowsThemeWithoutReopening(t *testing.T) {
 	mounts := 0
 	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
+		i18n.Bind(c, nil)
 		ui.Effect(func() { theme.Apply(c, "", mode.Get()) })
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			ui.DynamicOn(generation.Get, func(int) {
@@ -47,6 +49,11 @@ func TestHistoryCardFollowsThemeWithoutReopening(t *testing.T) {
 	rebuilt := pixel()
 	if mounts != 2 || light == rebuilt || retained != rebuilt {
 		t.Fatalf("history card: light=%v retained dark=%v rebuilt dark=%v mounts=%d", light, retained, rebuilt, mounts)
+	}
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	if mounts != 2 || !tt.HasExactText(i18n.In("zh-CN", "turn_changes_undo_all")) {
+		t.Fatalf("translated history: mounts=%d texts=%q", mounts, tt.Texts())
 	}
 	if reads := tt.Untracked(); len(reads) != 0 {
 		t.Errorf("untracked history reads: %v", reads)

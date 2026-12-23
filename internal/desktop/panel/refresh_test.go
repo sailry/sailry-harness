@@ -24,11 +24,14 @@ func TestRefreshUpdatesOnlyChangedTabChrome(t *testing.T) {
 	})
 	tt := ui.NewTester(func() {
 		c := ui.Current()
+		i18n.Bind(c, i18n.New())
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
 			ui.Row().Style(style.Height(barHeight)).Children(func() { Strip(c, s, nil, nil) })
 			View(c, s, nil, nil)
 		})
 	}, 760, 480)
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
 	if !tt.HasText(title) {
 		t.Fatalf("missing initial tab %q", tt.Texts())
 	}
@@ -36,6 +39,14 @@ func TestRefreshUpdatesOnlyChangedTabChrome(t *testing.T) {
 		t.Fatal(err)
 	}
 	tt.Type("keep this")
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	tabRect, _ := tt.Find(title)
+	tt.MoveTo(tabRect.Center())
+	tt.Frame()
+	if _, ok := tt.Find(i18n.In("zh-CN", "close")); !ok {
+		t.Errorf("missing close, texts: %v", tt.Texts())
+	}
 	title = "After"
 	s.Refresh()
 	s.Refresh()

@@ -77,6 +77,7 @@ func TestNotebookPreviewSharesReadAcrossHosts(t *testing.T) {
 	}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
+		i18n.Bind(c, nil)
 		theme.Apply(c, "", theme.System)
 		ui.Row().Style(style.Size(style.Fill)).Children(func() {
 			for _, own := range []bool{true, false} {
@@ -90,6 +91,11 @@ func TestNotebookPreviewSharesReadAcrossHosts(t *testing.T) {
 	tt.Frame()
 	pr.SetEditorNotebook(path, &viewmodel.EditorNotebook{Path: path, Cells: []viewmodel.EditorNotebookCell{{Kind: "markdown", Source: "First cell"}}})
 	tt.Frame()
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	if reads != 1 || !tt.HasExactText(i18n.In("zh-CN", "notebook_cell", "number", 1)) {
+		t.Fatalf("translated notebook: %d reads, %q", reads, tt.Texts())
+	}
 	tt.SetDark(true)
 	tt.Frame()
 	if reads != 1 || !tt.HasText("First cell") {

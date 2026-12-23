@@ -5,8 +5,10 @@ import (
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -23,6 +25,7 @@ func TestExplicitEditorTakesFocusWithoutTree(t *testing.T) {
 	var c *ui.Context
 	tt := ui.NewTesterWith(func() {
 		c = ui.Current()
+		i18n.Bind(c, nil)
 		theme.Apply(c, "", theme.Dark)
 		kit.BindDiffSplit(c, split)
 		BindListShare(c, share)
@@ -67,6 +70,12 @@ func TestExplicitEditorTakesFocusWithoutTree(t *testing.T) {
 	if !pr.Files.item("a.py").documentState().wrap {
 		t.Error("long lines do not wrap by default")
 	}
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	if item.editor != native || native.Selection() != selection || !native.Buffer.CanUndo() || !tt.Focused("Code editor") || !tt.HasExactText(i18n.In("zh-CN", "files_saving")) {
+		t.Fatalf("translated editor lost selection, focus, undo or saving status: %q", tt.Texts())
+	}
+	uitest.CheckSignals(t, tt)
 	tt.Close()
 	if kit.TakeCodeFocus(c) {
 		t.Fatal("unmounted editor still owns window shortcuts")

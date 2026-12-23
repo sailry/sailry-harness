@@ -11,9 +11,9 @@ import (
 )
 
 type confirm struct {
-	open                   bool
-	title, message, target string
-	run                    func(*ui.Context)
+	open   bool
+	target string
+	run    func(*ui.Context)
 }
 
 type prompt struct {
@@ -134,21 +134,23 @@ func (pr *Project) ActionDialog(c *ui.Context) {
 			}
 		})
 		kit.Dialog(c, open, func(panel ui.Element) {
-			title := i18n.T(c, form.title, "branch", form.target)
+			title := func() string { return i18n.T(c, form.title, "branch", form.target) }
 			panel.Style(style.Width(480)).Label(title)
-			kit.DialogHeader(c, title)
+			ui.DynamicOn(title, func(text string) { kit.DialogHeader(c, text) })
 			disabled := func() bool { pr.updates.read(); return form.pending || form.locked }
 			ui.Column().Key("body").Style(style.Gap(16)).Children(func() {
 				foreground := func() style.Color { return theme.Of(c).PopoverForeground }
 				if form.message != "" {
-					ui.Text(i18n.T(c, form.message)).Style(style.FontSize(kit.RowFont), style.TextColor(foreground))
+					ui.Text(func() string { return i18n.T(c, form.message) }).Style(style.FontSize(kit.RowFont), style.TextColor(foreground))
 				}
 				if form.target != "" {
 					ui.Text(form.target).Style(style.FontSize(kit.RowFont), style.TextColor(foreground))
 				}
 				for index, key := range form.labels {
-					label := i18n.T(c, key)
-					kit.Field(c, index, label, "", func() {
+					label := func() string { return i18n.T(c, key) }
+					// Keep the draft, selection and focus with the mounted input.
+					ui.Column().Key(index).Style(style.Gap(8)).Children(func() {
+						ui.Text(label).Style(style.FontSize(kit.RowFont), style.TextColor(foreground))
 						value := ui.NewSignal(form.values[index])
 						input := ui.TextInput(value)
 						input.OnSubmit(pr.submitPrompt).OnChange(func() {
@@ -162,17 +164,21 @@ func (pr *Project) ActionDialog(c *ui.Context) {
 				for _, toggle := range form.toggles {
 					if toggle.Value != nil {
 						value := ui.NewSignal(*toggle.Value)
-						ui.Checkbox(value, i18n.T(c, toggle.Label)).Disabled(disabled).OnChange(func() { *toggle.Value = value.Peek() })
+						ui.DynamicOn(func() string { return i18n.T(c, toggle.Label) }, func(text string) {
+							ui.Checkbox(value, text).Disabled(disabled).OnChange(func() { *toggle.Value = value.Peek() })
+						})
 					}
 				}
 				ui.DynamicOn(func() string { pr.updates.read(); return form.detail }, func(detail string) {
 					if detail != "" {
-						kit.Field(c, "detail", i18n.T(c, form.detailLabel), "", func() { ui.Text(detail) })
+						ui.DynamicOn(func() string { return i18n.T(c, form.detailLabel) }, func(text string) { kit.Field(c, "detail", text, "", func() { ui.Text(detail) }) })
 					}
 				})
 			})
 			kit.DialogFooter(c, func() {
-				kit.Secondary(c, i18n.T(c, "settings_cancel")).Disabled(func() bool { pr.updates.read(); return form.pending }).OnClick(func() { open.Set(false) })
+				ui.DynamicOn(func() string { return i18n.T(c, "settings_cancel") }, func(label string) {
+					kit.Secondary(c, label).Disabled(func() bool { pr.updates.read(); return form.pending }).OnClick(func() { open.Set(false) })
+				})
 				type button struct {
 					label string
 					busy  bool

@@ -47,17 +47,16 @@ func (pr *Project) editorCloseDialog(c *ui.Context) {
 		}
 		state := item.documentState()
 		request.saving = false
-		buttons := []string{i18n.T(c, "settings_cancel"), i18n.T(c, "files_discard")}
-		defaultButton := 1
-		if pr.fileWritable(item) && pr.Actions.SaveFile != nil {
-			buttons = append(buttons, i18n.T(c, "files_save"))
-			defaultButton = 2
-		}
+		canSave := info.writable && pr.Actions.SaveFile != nil
 		kit.Confirm(c, ui.NewSignal(true), func() kit.Confirmation {
+			buttons := []string{i18n.T(c, "settings_cancel"), i18n.T(c, "files_discard")}
+			if canSave {
+				buttons = append(buttons, i18n.T(c, "files_save"))
+			}
 			return kit.Confirmation{
 				Title:   i18n.T(c, "files_discard_title"),
 				Message: strings.Join([]string{request.path, i18n.T(c, "files_discard_description")}, "\n\n"),
-				Buttons: buttons, Default: defaultButton, Destructive: []int{1},
+				Buttons: buttons, Default: len(buttons) - 1, Destructive: []int{1},
 			}
 		}, func(answer int) {
 			if pr.closing != request || !request.open {

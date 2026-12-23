@@ -52,20 +52,24 @@ func (pr *Project) editorConflictDialog(c *ui.Context) {
 		if request == nil {
 			return
 		}
-		buttons := []string{i18n.T(c, "files_keep_editing")}
+		keys := []string{"files_keep_editing"}
 		actions := []func(*ui.Context){nil}
 		var destructive []int
 		if request.reload != nil {
-			destructive = append(destructive, len(buttons))
-			buttons = append(buttons, i18n.T(c, "files_reload"))
+			destructive = append(destructive, len(keys))
+			keys = append(keys, "files_reload")
 			actions = append(actions, request.reload)
 		}
 		if request.overwrite != nil {
-			destructive = append(destructive, len(buttons))
-			buttons = append(buttons, i18n.T(c, "files_overwrite"))
+			destructive = append(destructive, len(keys))
+			keys = append(keys, "files_overwrite")
 			actions = append(actions, request.overwrite)
 		}
 		kit.Confirm(c, ui.NewSignal(true), func() kit.Confirmation {
+			buttons := make([]string, len(keys))
+			for i, key := range keys {
+				buttons[i] = i18n.T(c, key)
+			}
 			return kit.Confirmation{
 				Title:   i18n.T(c, "files_changed_on_disk"),
 				Message: strings.Join([]string{request.path, i18n.T(c, "files_conflict_description")}, "\n\n"),

@@ -234,7 +234,7 @@ func itemLook(c *ui.Context, k Kind, path string) (*ui.SVG, string) {
 // DocumentTabs draws the project's open file or diff tabs.
 func (pr *Project) DocumentTabs(c *ui.Context, k Kind) {
 	type documentTab struct {
-		path, label              string
+		path, label, closeLabel  string
 		icon                     *ui.SVG
 		active, passing, divider bool
 	}
@@ -242,6 +242,7 @@ func (pr *Project) DocumentTabs(c *ui.Context, k Kind) {
 		pr.updates.read()
 		items := pr.items(k)
 		rows := make([]documentTab, 0, len(items))
+		closeLabel := i18n.T(c, "close")
 		for i, path := range items {
 			icon, label := itemLook(c, k, path)
 			if k == Files {
@@ -250,7 +251,7 @@ func (pr *Project) DocumentTabs(c *ui.Context, k Kind) {
 			if k == Changes {
 				label = pr.gitDocumentLabel(path, label)
 			}
-			rows = append(rows, documentTab{path, label, icon, path == pr.shown(k), pr.passes(k, path), i > 0})
+			rows = append(rows, documentTab{path, label, closeLabel, icon, path == pr.shown(k), pr.passes(k, path), i > 0})
 		}
 		return rows
 	}, slices.Equal[[]documentTab])
@@ -263,7 +264,7 @@ func (pr *Project) DocumentTabs(c *ui.Context, k Kind) {
 					if row.divider {
 						kit.StripDivider(c, "divider-"+path)
 					}
-					tab(c, path, tabLook{icon: row.icon, label: row.label, active: row.active, passing: row.passing},
+					tab(c, path, tabLook{icon: row.icon, label: row.label, closeLabel: row.closeLabel, active: row.active, passing: row.passing},
 						func() { pr.show(k, path); pr.Refresh() }, func() { pr.close(k, path); pr.Refresh() },
 						func() { pr.keep(k, path); pr.Refresh() }, func() { pr.release(k, path); pr.Refresh() })
 				})
@@ -275,12 +276,12 @@ func (pr *Project) DocumentTabs(c *ui.Context, k Kind) {
 // tabLook is how a strip's tab shows: its icon and title, its tip, and
 // whether it is the active one, busy, or only passing.
 type tabLook struct {
-	icon                  *ui.SVG
-	label, tip            string
-	active, busy, passing bool
-	ownerDot              bool
-	ownerFocused          bool
-	menu                  func(*ui.Menu)
+	icon                   *ui.SVG
+	label, tip, closeLabel string
+	active, busy, passing  bool
+	ownerDot               bool
+	ownerFocused           bool
+	menu                   func(*ui.Menu)
 }
 
 // tab is a strip's tab: 28 DIPs up to 180 wide, the icon and the title, the
@@ -331,10 +332,10 @@ func tab(c *ui.Context, key any, l tabLook, show, close, keep, release func()) {
 		status := func() {
 			ui.Box().Key("owner-dot").Style(style.Size(6, 6), style.Radius(3), style.Background(dotColor), style.Shrink(0))
 		}
-		kit.StripTabBodyWith(c, b, l.icon, status, l.label, hovered, i18n.T(c, "close"), close).OnClick(show)
+		kit.StripTabBodyWith(c, b, l.icon, status, l.label, hovered, l.closeLabel, close).OnClick(show)
 		return
 	}
-	kit.StripTabBody(c, b, l.icon, l.label, l.active, hovered, l.busy, i18n.T(c, "close"), close).OnClick(show)
+	kit.StripTabBody(c, b, l.icon, l.label, l.active, hovered, l.busy, l.closeLabel, close).OnClick(show)
 }
 
 // view is the Files or Git component in a panel tab for the item path,
@@ -362,7 +363,7 @@ func (pr *Project) view(c *ui.Context, k Kind, path string, own bool, open, reve
 }
 
 func resourceProjectPrompt(c *ui.Context, kind Kind) {
-	kit.Result(c, kit.ResultProps{Icon: ResourceOf(kind).Icon, Title: i18n.T(c, "resource_project_empty")}).Style(style.Grow(1), style.Justify(style.Center))
+	empty(c, ResourceOf(kind).Icon, "resource_project_empty")
 }
 
 func (pr *Project) fileView(c *ui.Context, path string, own bool, open func(string), closeFile func(), tree func(*Project, *ui.Context, bool, func(string))) {
@@ -487,7 +488,7 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 	type stripItem struct {
 		t                                                      Tab
 		icon                                                   *ui.SVG
-		label, tip                                             string
+		label, tip, closeLabel                                 string
 		active, busy, passing, ownerDot, ownerFocused, divider bool
 	}
 	items := func() []stripItem {
@@ -497,6 +498,7 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 		}
 		s.syncMounted(pr)
 		rows := make([]stripItem, 0, len(s.Tabs))
+		closeLabel := i18n.T(c, "close")
 		for i, t := range s.Tabs {
 			icon, label := s.look(c, t)
 			tip := ""
@@ -514,7 +516,7 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 					}
 				}
 			}
-			rows = append(rows, stripItem{t, icon, label, tip, t == s.Active, s.busy(t), s.passes(t), ownerDot, ownerFocused, i > 0})
+			rows = append(rows, stripItem{t, icon, label, tip, closeLabel, t == s.Active, s.busy(t), s.passes(t), ownerDot, ownerFocused, i > 0})
 		}
 		return rows
 	}
@@ -528,7 +530,7 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 						kit.StripDivider(c, "divider-"+t.Owner+"/"+string(t.Kind)+t.ID)
 					}
 					keep, release := s.keeper(t)
-					tab(c, t, tabLook{icon: row.icon, label: row.label, tip: row.tip, active: row.active, busy: row.busy, passing: row.passing, ownerDot: row.ownerDot, ownerFocused: row.ownerFocused, menu: s.tabMenu(c, t)},
+					tab(c, t, tabLook{icon: row.icon, label: row.label, closeLabel: row.closeLabel, tip: row.tip, active: row.active, busy: row.busy, passing: row.passing, ownerDot: row.ownerDot, ownerFocused: row.ownerFocused, menu: s.tabMenu(c, t)},
 						func() {
 							s.Show(t)
 							if s.Focus != nil {
@@ -548,7 +550,7 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 		ui.Show(func() bool { return len(tabs.Get()) > Overflow }, func() {
 			// Every tab with a check on the one shown.
 			kit.MenuButton(c, "panel-tabs", func(b ui.Element) {
-				kit.IconLook(c, b, icons.ChevronDown, i18n.T(c, "navigation_tabs"), "", 28, false)
+				panelMenuIcon(c, b, icons.ChevronDown, "navigation_tabs")
 			}, func(m *kit.Menu) {
 				for _, t := range s.Tabs {
 					_, label := s.look(c, t)
@@ -591,7 +593,7 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 			return slices.ContainsFunc(s.ResourceList(), func(r Resource) bool { return s.Offers(r.Kind) })
 		}, func() {
 			kit.MenuButton(c, "panel-add", func(b ui.Element) {
-				kit.IconLook(c, b, icons.Plus, i18n.T(c, "details"), "", 28, false)
+				panelMenuIcon(c, b, icons.Plus, "details")
 			}, func(m *kit.Menu) {
 				for _, r := range s.ResourceList() {
 					if !s.lists(r.Kind) {
@@ -614,6 +616,15 @@ func Strip(c *ui.Context, s *State, pr *Project, keys Shortcut) {
 				}
 			}, kit.MenuOptions{CheckRight: true})
 		})
+	})
+}
+
+// A translation change updates the tooltip without replacing an open menu.
+func panelMenuIcon(c *ui.Context, b ui.Element, icon *ui.SVG, key string) {
+	kit.IconLook(c, b, icon, "", "", 28, false)
+	ui.Watch(func() string { return i18n.T(c, key) }, func(label, _ string) {
+		b.Label(label)
+		kit.Tooltip(c, b, label)
 	})
 }
 
@@ -697,20 +708,21 @@ func diffSplit(c *ui.Context, narrow bool) bool { return kit.DiffSplit(c).Get() 
 // leaves alone: the button is disabled and its tooltip says why.
 func diffToggle(c *ui.Context, narrow, sideBySide bool) {
 	split := kit.DiffSplit(c)
-	icon, label := icons.DiffColumns, i18n.T(c, "git_diff_side_by_side")
+	icon, key := icons.DiffColumns, "git_diff_side_by_side"
 	if sideBySide {
-		icon, label = icons.DiffRows, i18n.T(c, "git_diff_inline")
+		icon, key = icons.DiffRows, "git_diff_inline"
 	}
+	label := func() string { return i18n.T(c, key) }
 	tip := label
 	if narrow {
-		tip = i18n.T(c, "git_diff_needs_width")
+		tip = func() string { return i18n.T(c, "git_diff_needs_width") }
 	}
 	b := kit.GhostLook(c, ui.ButtonBase().Key("diff-layout").Label(label), false).Style(style.Size(24, 24), style.Shrink(0)).Disabled(narrow)
 	b.Style(style.Dynamic(func() style.Attr {
 		p := theme.Of(c)
 		return style.Of(style.TextColor(p.MutedForeground), style.Hover(style.TextColor(p.Foreground)))
 	}))
-	kit.Tooltip(c, b, tip)
+	ui.Watch(tip, func(text, _ string) { kit.Tooltip(c, b, text) })
 	b.Children(func() { ui.Icon(icon).Style(style.FontSize(15)) }).OnClick(func() { split.Set(!split.Peek()) })
 }
 
@@ -958,19 +970,19 @@ func (s *State) history(c *ui.Context) {
 						ui.Textf("+%d", cp.Added).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.Success))
 						ui.Textf("−%d", cp.Removed).Style(style.FontSize(kit.CaptionFont), style.TextColor(p.Danger))
 						ui.Spacer()
-						undo := i18n.T(c, "turn_changes_undo_all")
-						kit.Ghost(c, undo, false).Style(style.Height(28), style.PaddingX(8), style.Gap(6), style.BorderWidth(1), style.BorderColor(p.Border)).Children(func() {
+						undo := func() string { return i18n.T(c, "turn_changes_undo_all") }
+						kit.GhostLook(c, ui.ButtonBase().Label(undo), false).Style(style.Height(28), style.PaddingX(8), style.Gap(6), style.BorderWidth(1), style.BorderColor(p.Border)).Children(func() {
 							ui.Icon(icons.Restore).Style(style.FontSize(14))
 							ui.Text(undo).Style(style.FontSize(kit.RowFont))
 						}).OnClick(func() {
 							defer s.updates.notify()
 							if s.Actions != nil && s.Actions.Restore != nil {
 								actions := s.Actions
-								s.historyConfirm = confirm{open: true, title: undo, message: i18n.T(c, "workspace_restore_confirm"), target: cp.Turn, run: func(c *ui.Context) { actions.Restore(c, cp.ID) }}
+								s.historyConfirm = confirm{open: true, target: cp.Turn, run: func(c *ui.Context) { actions.Restore(c, cp.ID) }}
 							} else if s.Actions == nil && s.Demo {
 								// The demo asks as the application does, then drops the
 								// checkpoint from its memory.
-								s.historyConfirm = confirm{open: true, title: undo, message: i18n.T(c, "workspace_restore_confirm"), target: cp.Turn, run: func(*ui.Context) {
+								s.historyConfirm = confirm{open: true, target: cp.Turn, run: func(*ui.Context) {
 									s.Data.Checkpoints = slices.DeleteFunc(s.Data.Checkpoints, func(x preview.Checkpoint) bool { return x.ID == cp.ID })
 								}}
 							} else {
@@ -985,13 +997,16 @@ func (s *State) history(c *ui.Context) {
 	ui.Show(func() bool { s.updates.read(); return s.historyConfirm.open }, func() {
 		q := s.historyConfirm
 		open := ui.NewSignal(true)
-		kit.AlertDialog(c, open, q.title, q.message+"\n"+q.target, func(index int) {
+		kit.Confirm(c, open, func() kit.Confirmation {
+			title := i18n.T(c, "turn_changes_undo_all")
+			return kit.Confirmation{Title: title, Message: i18n.T(c, "workspace_restore_confirm") + "\n" + q.target, Buttons: []string{i18n.T(c, "settings_cancel"), title}, Default: 1}
+		}, func(index int) {
 			s.historyConfirm.open = false
 			if index == 1 && q.run != nil {
 				q.run(c)
 			}
 			s.Refresh()
-		}, i18n.T(c, "settings_cancel"), q.title)
+		})
 	})
 }
 
@@ -1020,14 +1035,16 @@ func (s *State) document(c *ui.Context, id string) {
 // empty fills a tab that has nothing to show with the standard empty state:
 // the icon and a short title, centered.
 func empty(c *ui.Context, icon *ui.SVG, key string) {
-	kit.Result(c, kit.ResultProps{Icon: icon, Title: i18n.T(c, key)}).Style(style.Grow(1), style.Justify(style.Center))
+	ui.DynamicOn(func() string { return i18n.T(c, key) }, func(title string) {
+		kit.Result(c, kit.ResultProps{Icon: icon, Title: title}).Style(style.Grow(1), style.Justify(style.Center))
+	})
 }
 
 // vacant fills a session resource's tab without content: a spinner while
 // the session's are read, else the resource's empty state.
 func (s *State) vacant(c *ui.Context, k Kind, key string) {
 	if s.Actions != nil && s.Actions.Loading != nil && s.Actions.Loading(k) {
-		ui.Column().Key("loading").Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { kit.Loader(c, 20).Label(i18n.T(c, ResourceOf(k).Label)) })
+		ui.Column().Key("loading").Style(style.Grow(1), style.Align(style.Center), style.Justify(style.Center)).Children(func() { kit.Loader(c, 20).Label(func() string { return i18n.T(c, ResourceOf(k).Label) }) })
 		return
 	}
 	empty(c, ResourceOf(k).Icon, key)

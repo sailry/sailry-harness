@@ -34,7 +34,7 @@ func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 		})
 		muted := func() style.Color { return theme.Of(c).MutedForeground }
 		for _, cell := range page.Cells {
-			label := i18n.T(c, "notebook_cell", "number", cell.Index+1)
+			label := func() string { return i18n.T(c, "notebook_cell", "number", cell.Index+1) }
 			ui.Column().Key(cell.Index).Style(style.Gap(8), style.Padding(12), style.BorderWidth(1), border).Children(func() {
 				ui.Row().Style(style.Gap(8)).Children(func() {
 					ui.Text(label)
@@ -51,11 +51,11 @@ func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 				for _, image := range cell.Images {
 					width, height := float32(image.Width), float32(image.Height)
 					if width > 0 && height > 0 {
-						kit.Image(c, image.Source, kit.ImageProps{Contain: true, Variant: kit.ImageBorderless, Alt: label}).Style(style.MaxWidth(width), style.MaxHeight(512), style.AspectRatio(width/height))
+						kit.Image(c, image.Source, kit.ImageProps{Contain: true, Variant: kit.ImageBorderless}).Label(label).Style(style.MaxWidth(width), style.MaxHeight(512), style.AspectRatio(width/height))
 					}
 				}
 				if cell.Truncated {
-					ui.Text(i18n.T(c, "files_content_partial")).Style(style.FontSize(kit.CaptionFont), style.TextColor(muted))
+					ui.Text(func() string { return i18n.T(c, "files_content_partial") }).Style(style.FontSize(kit.CaptionFont), style.TextColor(muted))
 				}
 			})
 		}
@@ -66,7 +66,8 @@ func (pr *Project) notebookEditorPreview(c *ui.Context, path string, own bool) {
 		if page.Failed {
 			label = "chat_retry"
 		}
-		kit.Ghost(c, i18n.T(c, label), false).Style(style.Height(32), style.Width(style.Fill)).Disabled(page.Loading || pr.Actions.ReadNotebook == nil).Children(func() { ui.Text(i18n.T(c, label)).Style(style.FontSize(kit.CaptionFont)) }).OnClick(func() {
+		text := func() string { return i18n.T(c, label) }
+		kit.GhostLook(c, ui.ButtonBase().Label(text), false).Style(style.Height(32), style.Width(style.Fill)).Disabled(page.Loading || pr.Actions.ReadNotebook == nil).Children(func() { ui.Text(text).Style(style.FontSize(kit.CaptionFont)) }).OnClick(func() {
 			offset := uint64(0)
 			if page.Next != nil {
 				offset = *page.Next
