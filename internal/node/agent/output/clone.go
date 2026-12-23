@@ -232,14 +232,15 @@ func cloneMetadata(src canonical.Metadata) canonical.Metadata {
 	}
 	if src.Runtime != nil {
 		rt := &canonical.Runtime{
-			Created:            clonePtr(src.Runtime.Created),
-			After:              clonePtr(src.Runtime.After),
-			UserVisible:        src.Runtime.UserVisible,
-			AgentVisible:       src.Runtime.AgentVisible,
-			OutputLimitReached: src.Runtime.OutputLimitReached,
-			Steer:              src.Runtime.Steer,
-			TurnContext:        src.Runtime.TurnContext,
-			Logs:               cloneOptionalSlice(src.Runtime.Logs),
+			CompactionInputAfter: src.Runtime.CompactionInputAfter,
+			Created:              clonePtr(src.Runtime.Created),
+			After:                clonePtr(src.Runtime.After),
+			UserVisible:          src.Runtime.UserVisible,
+			AgentVisible:         src.Runtime.AgentVisible,
+			OutputLimitReached:   src.Runtime.OutputLimitReached,
+			Steer:                src.Runtime.Steer,
+			TurnContext:          src.Runtime.TurnContext,
+			Logs:                 cloneOptionalSlice(src.Runtime.Logs),
 		}
 		if src.Runtime.Inference != nil {
 			rt.Inference = &canonical.Inference{

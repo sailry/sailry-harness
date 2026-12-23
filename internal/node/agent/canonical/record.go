@@ -307,3 +307,27 @@ func (r Record) Validate() error {
 	}
 	return nil
 }
+
+// VisitTail restores model order without changing the append-only log.
+// A split turn's original input is saved after the checkpoint, while its
+// tool calls and evidence were saved before it. A later boundary supersedes
+// these copies even when they physically follow the new boundary. A native
+// checkpoint's readable replacement uses the same boundary and keeps them.
+func VisitTail(records []Record, boundary string, visit func(Record)) {
+	if boundary != "" {
+		for i := range records {
+			if rt := records[i].Metadata.Runtime; rt != nil && rt.CompactionInputAfter == boundary {
+				visit(records[i])
+			}
+		}
+	}
+	for i := range records {
+		if records[i].Kind == "compaction" {
+			continue
+		}
+		if rt := records[i].Metadata.Runtime; boundary != "" && rt != nil && rt.CompactionInputAfter != "" {
+			continue
+		}
+		visit(records[i])
+	}
+}

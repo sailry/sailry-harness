@@ -261,7 +261,8 @@ func CompactSession(ctx context.Context, languageModel fantasy.LanguageModel, ca
 	if err != nil {
 		return err
 	}
-	system, digests, err := call.ProviderOptions[pluginRequestKey].(*pluginCallRequest).acpHistory(request)
+	carrier := call.ProviderOptions[pluginRequestKey].(*pluginCallRequest)
+	system, digests, err := carrier.acpHistory(request)
 	if err != nil {
 		return err
 	}
@@ -283,8 +284,11 @@ func CompactSession(ctx context.Context, languageModel fantasy.LanguageModel, ca
 	// first compacted message it has seen. What follows that run, such as a
 	// tool result or user input that was not yet sent, is new to the session
 	// even where an earlier message reads the same.
+	// An input copied next to a checkpoint can match the original request
+	// before an omitted span. Match the contiguous retained exchanges only.
 	seen := 0
-	if start := slices.IndexFunc(digests, func(digest string) bool { return slices.Contains(slot.seen, digest) }); start >= 0 {
+	if start := slices.IndexFunc(digests[carrier.checkpointPrefix:], func(digest string) bool { return slices.Contains(slot.seen, digest) }); start >= 0 {
+		start += carrier.checkpointPrefix
 		for from, digest := range slot.seen {
 			if digest != digests[start] {
 				continue

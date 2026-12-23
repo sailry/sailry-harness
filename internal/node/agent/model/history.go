@@ -393,11 +393,7 @@ func VisibleRecords(records []canonical.Record) []canonical.Record {
 	if summary >= 0 {
 		appendRecord(records[summary])
 	}
-	for index, record := range records {
-		if index > boundary && record.Kind != "compaction" {
-			appendRecord(record)
-		}
-	}
+	canonical.VisitTail(records[boundary+1:], boundaryID, appendRecord)
 	return result
 }
 

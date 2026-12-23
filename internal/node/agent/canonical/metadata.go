@@ -126,6 +126,10 @@ type Maintenance struct {
 	Failure           *protocol.ConversationCompactionFailure `json:"failure,omitempty"`
 }
 type Runtime struct {
+	// CompactionInputAfter places a copied request before the retained
+	// exchanges, immediately after the checkpoint covering this boundary.
+	CompactionInputAfter string `json:"compaction_input_after,omitempty"`
+
 	Created            *int64                       `json:"created,omitempty"`
 	After              *string                      `json:"after,omitempty"`
 	UserVisible        bool                         `json:"user_visible"`

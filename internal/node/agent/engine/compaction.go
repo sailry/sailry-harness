@@ -227,10 +227,10 @@ type compactionPlan struct {
 	selection          handoff.Selection
 	manual, keepRecent bool
 	// native allows the route's own compaction to be tried first.
-	native      bool
-	preserved   []canonical.Record
-	retainMedia bool
-	window      uint32
+	native                 bool
+	preserved              []canonical.Record
+	processed, retainMedia bool
+	window                 uint32
 	// carry is the opaque checkpoint whose readable handoff this compaction
 	// writes; the new checkpoint keeps its items for their own route.
 	carry *canonical.NativeCompaction
@@ -257,7 +257,7 @@ func (r *Runtime) compactWith(x *execution, binding model.Binding, route model.R
 		return nil
 	}
 	var preserved []canonical.Record
-	var retainMedia bool
+	var processedInput, retainMedia bool
 	if !manual {
 		if latest, _ := latestCompactionInput(selection.Tail); latest < 0 {
 			if latest, processed := latestCompactionInput(selection.Prefix); latest >= 0 {
@@ -274,13 +274,14 @@ func (r *Runtime) compactWith(x *execution, binding model.Binding, route model.R
 					latest = previous
 				}
 				slices.Reverse(preserved)
+				processedInput = processed
 				retainMedia = keepRecent || !processed
 			}
 		}
 	}
 	// The route's own compaction needs the history to still fit its window
 	// and a route that is not an agent session.
-	return r.summarize(x, binding, route, state, compactionPlan{selection: selection, manual: manual, keepRecent: keepRecent, native: native && keepRecent && !route.Session, preserved: preserved, retainMedia: retainMedia, window: window, focus: strings.TrimSpace(focus)})
+	return r.summarize(x, binding, route, state, compactionPlan{selection: selection, manual: manual, keepRecent: keepRecent, native: native && keepRecent && !route.Session, preserved: preserved, processed: processedInput, retainMedia: retainMedia, window: window, focus: strings.TrimSpace(focus)})
 }
 
 // summarize writes the checkpoint for plan: natively where the route can,
@@ -909,7 +910,9 @@ func (r *Runtime) saveCompaction(x *execution, state store.AgentState, plan comp
 	records = append(records, record)
 	if len(selection.Tail) == 0 {
 		continuation := "Context was compacted. The preceding summary covers the earlier conversation. Do not mention the summary or compaction. Continue calling tools as necessary to complete the task."
-		if len(preserved) > 0 {
+		if plan.processed {
+			continuation += " The following messages restate the task already in progress. Resume from the recorded progress without repeating completed steps or earlier replies."
+		} else if len(preserved) > 0 {
 			continuation += " The following user messages are in chronological order. Address the latest question or correction first, even if the summary suggests a different next step."
 		}
 		if manual {
@@ -925,7 +928,14 @@ func (r *Runtime) saveCompaction(x *execution, state store.AgentState, plan comp
 	}
 	for _, input := range preserved {
 		var blocks []canonical.Block
-		for _, block := range input.Message().Content {
+		message, _, err := input.ModelContent()
+		if err != nil {
+			return err
+		}
+		if message == nil {
+			continue
+		}
+		for _, block := range message.Content {
 			switch block.Kind {
 			case "text":
 			case "image", "document", "file":
@@ -943,7 +953,11 @@ func (r *Runtime) saveCompaction(x *execution, state store.AgentState, plan comp
 			// and original attachment binding alongside the retained exchanges.
 			carry := canonical.NewRecord(input.Turn, "message", canonical.NewMessage(canonical.User, blocks...), r.clock.Now())
 			carry.Provenance.Author = "assistant"
-			carry.Metadata.Runtime = &runtime
+			placement := runtime
+			if len(selection.Tail) != 0 {
+				placement.CompactionInputAfter = boundary.ID
+			}
+			carry.Metadata.Runtime = &placement
 			records = append(records, carry)
 		}
 	}
@@ -953,11 +967,14 @@ func (r *Runtime) saveCompaction(x *execution, state store.AgentState, plan comp
 func latestCompactionInput(records []canonical.Record) (index int, processed bool) {
 	for i := len(records) - 1; i >= 0; i-- {
 		record := records[i]
-		if compactionUsage(record) || record.Metadata.Runtime != nil && record.Metadata.Runtime.TurnContext {
+		if record.Kind != "message" || compactionUsage(record) || record.Metadata.Runtime != nil && record.Metadata.Runtime.TurnContext {
 			continue
 		}
-		message := record.Message()
-		if message == nil {
+		if input := record.Metadata.Input; input != nil && input.Source != nil && *input.Source == canonical.InputNotice {
+			continue
+		}
+		message, _, err := record.ModelContent()
+		if err != nil || message == nil {
 			continue
 		}
 		if message.Role == canonical.Assistant && message.Error == nil {

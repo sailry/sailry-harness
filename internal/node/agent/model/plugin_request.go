@@ -18,9 +18,10 @@ const pluginRequestKey = "sailry.plugin.request"
 type pluginCallRequest struct {
 	Body json.RawMessage
 	// Local ACP state. The plugin receives only Body, with attributed text.
-	replies         map[int]string
-	runtimeMessages map[int]bool
-	speaker         *canonical.Presentation
+	replies          map[int]string
+	runtimeMessages  map[int]bool
+	checkpointPrefix int
+	speaker          *canonical.Presentation
 }
 
 func (*pluginCallRequest) Options() {}
@@ -196,6 +197,9 @@ func (carrier *pluginCallRequest) build(binding Binding, request Request) (proto
 					if record.Provenance.HostInitiated {
 						carrier.markRuntime(len(input.Messages))
 					}
+				}
+				if rt := record.Metadata.Runtime; rt != nil && rt.CompactionInputAfter != "" {
+					carrier.checkpointPrefix = len(input.Messages) + 1
 				}
 				wire := protocol.PluginModelAdapterWireMessage{Kind: role, Data: data}
 				speaker := record.Metadata.Presentation

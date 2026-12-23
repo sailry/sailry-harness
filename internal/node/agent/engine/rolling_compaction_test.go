@@ -9,6 +9,7 @@ import (
 	"charm.land/fantasy"
 	"github.com/sailry/sailry-harness/internal/node/agent/canonical"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
+	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -198,11 +199,159 @@ func TestRollingCompactionAdvancesWithinOneLongToolTurn(t *testing.T) {
 	}
 	summary := after.Records[len(before.Records)]
 	projected := model.VisibleRecords(after.Records)
-	if summary.Data.(*canonical.Compaction).Boundary != old[1].ID || len(projected) != 4 || projected[0].ID != summary.ID || !reflect.DeepEqual(projected[1:3], tail) || !reflect.DeepEqual(model.Answered(projected), projected) {
+	if summary.Data.(*canonical.Compaction).Boundary != old[1].ID || len(projected) != 4 || projected[0].ID != summary.ID || !reflect.DeepEqual(projected[2:], tail) || !reflect.DeepEqual(model.Answered(projected), projected) {
 		t.Fatal("long-turn compaction split or copied the newest tool exchange")
 	}
-	carried := projected[3].Message()
+	carried := projected[1].Message()
 	if carried == nil || carried.Role != canonical.User || len(carried.Content) != 1 || carried.Content[0].Data.(*canonical.TextContent).Text != "Original task" {
 		t.Fatal("long-turn compaction did not carry the original user input")
+	}
+}
+
+// The second boundary precedes the first checkpoint in the append-only log.
+// An earlier input copy must not survive as a fresh instruction after a
+// retained tool exchange or a child's reply.
+func TestRollingCompactionResumesWorkInOrder(t *testing.T) {
+	t.Parallel()
+	const plan = `{"title":"Release checks","steps":[{"description":"Inspect","state":"completed"},{"description":"Build","state":"completed"},{"description":"Review","state":"in_progress"},{"description":"Report","state":"pending"}]}`
+	const earlyGuide = "Include accessibility in review"
+	const correction = "Only report remaining checks"
+	m := &scriptedModel{scripts: []script{
+		response(text(`{"current_work":"Inspect and build finished"}`), finish()),
+		response(text(`{"current_work":"Already built and checked"}`), finish()),
+		response(text("Resuming review"), finish()),
+	}}
+	f, x, binding, _ := compactionFixture(t, m)
+	if err := f.r.captureTools(x); err != nil {
+		t.Fatal(err)
+	}
+	now, turn := f.r.clock.Now(), x.inv.Run.Turn
+	save := func(records ...canonical.Record) {
+		t.Helper()
+		if err := f.r.save(x.ctx, f.session.ID, records...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	pair := func(req canonical.ToolRequest, result ToolResult) {
+		request := canonical.NewRecord(turn, "message", canonical.NewMessage(canonical.Assistant, canonical.Block{Kind: "tool_request", Data: &req}), now)
+		request.Provenance.Author = "assistant"
+		receipt := canonical.NewRecord(turn, "message", canonical.NewMessage(canonical.User, responseBlock(0, req, result)), now)
+		receipt.Provenance.Author = "tool"
+		save(request, receipt)
+	}
+	steer := func(text string) {
+		t.Helper()
+		guide := inputRecord(turn, protocol.ConversationInput{Text: text}, f.r)
+		guide.Metadata.Runtime = &canonical.Runtime{UserVisible: true, AgentVisible: true, Steer: true}
+		save(guide)
+	}
+	steer(earlyGuide)
+	task := canonical.ToolRequest{ID: "plan", Name: operations.UpdatePlanTool, Arguments: json.RawMessage(plan)}
+	pair(task, updatePlanTool().Execute(x.ctx, task))
+	read := func(id, value string) {
+		pair(canonical.ToolRequest{ID: id, Name: "read_file", Arguments: json.RawMessage(`{"path":"checks.go"}`)}, ToolResult{Value: value})
+	}
+	read("old", strings.Repeat("archived0123456789XYZ ", 6000))
+	read("middle", strings.Repeat("middle0123456789XYZ ", 460))
+	read("newest", "Confirmed final tool evidence")
+	child := protocol.NewTurnID()
+	background := canonical.NewRecord(turn, "background", &canonical.Background{CompactSummary: true, Results: []canonical.BackgroundResult{{
+		Notice: protocol.ConversationBackgroundNotice{
+			ID:      "agent:" + child.String(),
+			Kind:    protocol.ConversationBackgroundKind{Kind: "agent", Data: protocol.ConversationBackgroundKindAgentPayload{Session: protocol.NewSessionID(), Turn: child}},
+			Outcome: protocol.ConversationBackgroundOutcomeCompleted,
+		},
+		Response: new("Child finished accessibility checks"),
+	}}}, now)
+	background.Provenance.Author = "system"
+	background.Metadata.Runtime = &canonical.Runtime{AgentVisible: true}
+	save(background)
+	check := func(call fantasy.Call, middle bool) {
+		t.Helper()
+		body := promptText(call)
+		at := -1
+		for _, part := range []string{"Original task", earlyGuide, "Confirmed final tool evidence", "Child finished accessibility checks"} {
+			next := strings.Index(body, part)
+			if strings.Count(body, part) != 1 || next <= at {
+				t.Fatalf("part %q missing, repeated, or out of order (index %d after %d)", part, next, at)
+			}
+			at = next
+		}
+		var actual []string
+		for _, msg := range call.Prompt {
+			for _, part := range msg.Content {
+				switch v := part.(type) {
+				case fantasy.ToolCallPart:
+					actual = append(actual, "call:"+v.ToolCallID)
+				case fantasy.ToolResultPart:
+					actual = append(actual, "result:"+v.ToolCallID)
+				}
+			}
+		}
+		want := []string{"call:newest", "result:newest"}
+		if middle {
+			want = append([]string{"call:middle", "result:middle"}, want...)
+		}
+		if !reflect.DeepEqual(actual, want) {
+			t.Fatalf("tool exchanges %v, want %v", actual, want)
+		}
+	}
+	for i, window := range []uint32{48000, 8000} {
+		binding.Provider.Models[0].Context = window
+		if err := f.r.compact(x, binding, model.Route{}, f.state(), false); err != nil {
+			t.Fatal(err)
+		}
+		if m.count() != i+1 {
+			t.Fatalf("expected checkpoint %d", i+1)
+		}
+		request, err := f.r.mainRequest(x, binding, f.state(), "Continue", true)
+		if err != nil {
+			t.Fatal(err)
+		}
+		final, err := model.BuildVisibleProjectedCall(binding, request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		check(final, i == 0)
+	}
+	steer(correction)
+	x.timeline = newTimeline(f.r.clock)
+	if err := f.r.infer(x, binding, m, f.state(), childBudget{}); err != nil {
+		t.Fatal(err)
+	}
+	final := m.calls[2]
+	check(final, false)
+	body := promptText(final)
+	if strings.Count(body, correction) != 1 || strings.Index(body, correction) < strings.Index(body, "Child finished accessibility checks") || strings.Count(body, plan) != 1 {
+		t.Fatal("final request lost the current correction or four-step plan")
+	}
+}
+
+func TestCompactionResumesProcessedInputWithoutReplayingNotices(t *testing.T) {
+	t.Parallel()
+	m := &scriptedModel{scripts: []script{response(text(`{"current_work":"The first check passed"}`), finish())}}
+	f, x, binding, _ := compactionFixture(t, m)
+	turn, now := x.inv.Run.Turn, f.r.clock.Now()
+	done := canonical.NewRecord(turn, "message", canonical.NewMessage(canonical.Assistant, canonical.Text(0, "Check completed")), now)
+	notice := inputRecord(turn, protocol.ConversationInput{Text: "Background-only notice"}, f.r)
+	source := canonical.InputNotice
+	notice.Metadata.Input.Source = &source
+	if err := f.r.save(f.ctx, f.session.ID, done, notice); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.r.compact(x, binding, model.Route{}, compactionOverflow(t, f, x), false); err != nil {
+		t.Fatal(err)
+	}
+	request, err := f.r.mainRequest(x, binding, f.state(), "Continue", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	final, err := model.BuildVisibleProjectedCall(binding, request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := promptText(final)
+	if strings.Count(body, "Original task") != 1 || strings.Contains(body, "Background-only notice") || !strings.Contains(body, "Resume from the recorded progress") {
+		t.Fatalf("bad overflow continuation: %q", body)
 	}
 }
