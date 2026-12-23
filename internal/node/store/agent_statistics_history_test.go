@@ -3,6 +3,7 @@ package store
 import (
 	"database/sql"
 	"fmt"
+	"maps"
 	"reflect"
 	"strings"
 	"testing"
@@ -363,11 +364,99 @@ func TestAgentStatisticsHistoryMembershipAndVisibility(t *testing.T) {
 	}
 }
 
+func TestAgentStatisticsAfterAppend(t *testing.T) {
+	t.Parallel()
+	storage, node, session, first, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		_, previous, err := ReadAgentStatisticsReusing(ctx, db, session.ID, nil)
+		if err != nil {
+			return err
+		}
+		appendResponse := func(turn protocol.TurnID) error {
+			message := canonical.NewMessage(canonical.Assistant, canonical.Text(0, "Streaming response"))
+			message.Usage = &canonical.Usage{Input: ptr(uint64(30)), Output: ptr(uint64(5))}
+			record := canonical.NewRecord(turn, "message", &message, now)
+			record.Provenance.Author = "assistant"
+			_, _, err := AppendCanonical(ctx, db, session.ID, record)
+			return err
+		}
+		check := func(name string, advance bool) error {
+			old := maps.Clone(previous.turns)
+			got, next, err := ReadAgentStatisticsAfterAppend(ctx, db, session.ID, previous)
+			if err != nil {
+				return err
+			}
+			want, cold, err := ReadAgentStatisticsReusing(ctx, db, session.ID, nil)
+			if err != nil {
+				return err
+			}
+			if !maps.Equal(previous.turns, old) || !maps.Equal(next.turns, cold.turns) || !reflect.DeepEqual(got, want) || next.work.advancedTurn != advance {
+				return fmt.Errorf("%s: append and cold histories differ or wrong validation path, work=%+v", name, next.work)
+			}
+			previous = next
+			return nil
+		}
+		if err := appendResponse(first); err != nil {
+			return err
+		}
+		if err := check("first response", true); err != nil {
+			return err
+		}
+		for range 3 {
+			if err := appendResponse(first); err != nil {
+				return err
+			}
+		}
+		if err := check("batch", true); err != nil {
+			return err
+		}
+		if err := check("unchanged", false); err != nil {
+			return err
+		}
+		if _, _, err := FinishTurn(ctx, db, first, protocol.ConversationStatusCompleted, nil, now); err != nil {
+			return err
+		}
+		second, err := delegationFixtureParent(ctx, db, node, session, now)
+		if err != nil {
+			return err
+		}
+		if err := appendResponse(second); err != nil {
+			return err
+		}
+		if err := check("new turn", false); err != nil {
+			return err
+		}
+		if err := appendResponse(first); err != nil {
+			return err
+		}
+		if err := appendResponse(second); err != nil {
+			return err
+		}
+		if err := check("mixed turns", false); err != nil {
+			return err
+		}
+		if err := appendResponse(first); err != nil {
+			return err
+		}
+		return check("terminal turn", false)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
 func BenchmarkReadAgentStatisticsHistory(b *testing.B) {
+	benchmarkReadAgentStatisticsHistory(b, 20, 8)
+}
+
+func BenchmarkReadAgentStatisticsLongHistory(b *testing.B) {
+	benchmarkReadAgentStatisticsHistory(b, 100, 2)
+}
+
+func benchmarkReadAgentStatisticsHistory(b *testing.B, turns, responses int) {
 	storage, node, session, turn, now := agentHistoryFixture(b, protocol.WorkModeCode)
 	ctx := b.Context()
 	text := strings.Repeat("a", 8<<10)
-	const turns, responses = 20, 8
 	var prefix *AgentStatisticsHistory
 	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
 		for i := range turns {
@@ -393,10 +482,10 @@ func BenchmarkReadAgentStatisticsHistory(b *testing.B) {
 					return err
 				}
 			}
-			if _, _, err := FinishTurn(ctx, db, turn, protocol.ConversationStatusCompleted, nil, now); err != nil {
-				return err
-			}
 			if i+1 < turns {
+				if _, _, err := FinishTurn(ctx, db, turn, protocol.ConversationStatusCompleted, nil, now); err != nil {
+					return err
+				}
 				var err error
 				if turn, err = delegationFixtureParent(ctx, db, node, session, now); err != nil {
 					return err
@@ -416,23 +505,33 @@ func BenchmarkReadAgentStatisticsHistory(b *testing.B) {
 		b.Fatal(err)
 	}
 	for _, test := range []struct {
-		name  string
-		prior *AgentStatisticsHistory
-	}{{"full_aggregation", nil}, {"reuse_unchanged", committed}, {"append_response", prefix}} {
+		name       string
+		prior      *AgentStatisticsHistory
+		appendOnly bool
+	}{
+		{"full_aggregation", nil, false},
+		{"reuse_unchanged", committed, false},
+		{"append_response", prefix, false},
+		{"append_live", prefix, true},
+	} {
 		b.Run(test.name, func(b *testing.B) {
 			b.ReportAllocs()
 			var next *AgentStatisticsHistory
 			ctx := b.Context()
+			read := ReadAgentStatisticsReusing
+			if test.appendOnly {
+				read = ReadAgentStatisticsAfterAppend
+			}
 			for b.Loop() {
 				if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
 					var err error
-					_, next, err = ReadAgentStatisticsReusing(ctx, db, session.ID, test.prior)
+					_, next, err = read(ctx, db, session.ID, test.prior)
 					return err
 				}); err != nil {
 					b.Fatal(err)
 				}
 			}
-			if !reflect.DeepEqual(next.result, committed.result) || next.result.Responses != turns*responses {
+			if next.work.advancedTurn != test.appendOnly || !reflect.DeepEqual(next.turns, committed.turns) || !reflect.DeepEqual(next.result, committed.result) || next.result.Responses != uint64(turns*responses) {
 				b.Fatal("statistics fixture lost a recorded response or changed the aggregate")
 			}
 			b.ReportMetric(float64(next.work.usageRows), "usage-rows/op")
@@ -475,6 +574,8 @@ func TestAgentStatisticsSharedCapturesKeepTurnFacts(t *testing.T) {
 			{`UPDATE agent_runs SET provider=json_set(provider,'$.name','Renamed') WHERE turn=?1`, false},
 			{`UPDATE agent_runs SET provider=json_set(provider,'$.models[0].context',64000) WHERE turn=?1`, true},
 			{`UPDATE agent_runs SET provider=json_set(provider,'$.models[0].context',32000) WHERE turn=?1`, false},
+			{`UPDATE agent_runs SET provider=json_set(provider,'$.billing_rate_bps',3500) WHERE turn=?1`, true},
+			{`UPDATE agent_runs SET provider=json_remove(provider,'$.billing_rate_bps') WHERE turn=?1`, false},
 			{`UPDATE turns SET config_override='{"model":"different"}' WHERE id=?1`, true},
 		} {
 			if _, err := db.ExecContext(ctx, tc.statement, second.String()); err != nil {

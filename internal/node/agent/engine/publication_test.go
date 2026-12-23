@@ -102,7 +102,7 @@ func TestConversationPublication(t *testing.T) {
 					t.Fatal("new subscriber missed statistics from an unobserved commit")
 				}
 				f.r.statisticsMu.Lock()
-				cached := len(f.r.statisticsHistory) == 1 && f.r.statisticsHistory[0].session == f.session.ID
+				cached := len(f.r.statisticsHistory) == 1 && f.r.statisticsHistory[0].session == f.session.ID && f.r.statisticsHistory[0].current
 				f.r.statisticsMu.Unlock()
 				if !cached {
 					t.Fatal("completed statistics were not retained")
@@ -112,6 +112,12 @@ func TestConversationPublication(t *testing.T) {
 				second.Provenance.Author = "assistant"
 				if err := f.r.save(f.ctx, f.session.ID, second); err != nil {
 					t.Fatal(err)
+				}
+				f.r.statisticsMu.Lock()
+				current := len(f.r.statisticsHistory) != 1 || f.r.statisticsHistory[0].current
+				f.r.statisticsMu.Unlock()
+				if current {
+					t.Fatal("unobserved append did not retain a prefix requiring revalidation")
 				}
 				unlock = f.r.LockPublication()
 				reservation = f.r.feed.Reserve(f.session.ID, make(chan struct{}))
@@ -287,7 +293,9 @@ func TestConversationPublication(t *testing.T) {
 			if f.r.finishStatistics(stale, old, nil) || f.r.feed.Sequence(f.session.ID) != before || len(f.r.statisticsHistory) != 0 {
 				t.Fatal("dirty statistical snapshot was published")
 			}
-			f.r.beginStatisticsRead(f.session.ID)
+			if _, dirty := f.r.beginStatisticsRead(f.session.ID); !dirty {
+				t.Fatal("an intervening commit did not invalidate direct append eligibility")
+			}
 			var current protocol.ConversationStatistics
 			if err := f.db.Node.Read(f.ctx, func(db *sql.Conn) error {
 				var err error

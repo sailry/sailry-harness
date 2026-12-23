@@ -928,7 +928,7 @@ func (r *Runtime) saveWithProvider(ctx context.Context, session protocol.Session
 	if queue != nil {
 		r.feed.Publish(session, protocol.ConversationChange{Kind: "queue", Data: *queue})
 	}
-	r.refreshStatisticsForTurnsCommitted(session, turns)
+	r.refreshStatisticsForTurnsCommitted(session, turns, true)
 	return nil
 }
 

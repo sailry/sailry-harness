@@ -629,7 +629,7 @@ func (r *Runtime) RefreshCommitted(session protocol.SessionID, changedChildren .
 	// observer reserves and reads current durable state under publication.
 	if !r.feed.Observed(session) {
 		if len(changedChildren) > 0 {
-			r.refreshStatisticsForTurnsCommitted(session, changedChildren)
+			r.refreshStatisticsForTurnsCommitted(session, changedChildren, false)
 		}
 		return
 	}
@@ -639,6 +639,7 @@ func (r *Runtime) RefreshCommitted(session protocol.SessionID, changedChildren .
 		activity, err = store.ReadConversationActivity(r.ctx, db, session, 20, changedChildren...)
 		return err
 	}); err != nil {
+		r.refreshStatisticsForTurnsCommitted(session, changedChildren, false)
 		return
 	}
 	for _, run := range activity.Runs {
@@ -655,7 +656,7 @@ func (r *Runtime) RefreshCommitted(session protocol.SessionID, changedChildren .
 	for _, v := range activity.Questions {
 		r.feed.Publish(session, protocol.ConversationChange{Kind: "question", Data: v})
 	}
-	r.refreshStatisticsForTurnsCommitted(session, changedChildren)
+	r.refreshStatisticsForTurnsCommitted(session, changedChildren, false)
 }
 
 // OperationContext borrows a running turn's cancellation owner. The caller must

@@ -27,6 +27,7 @@ type statisticsCompleted struct {
 	session protocol.SessionID
 	history *store.AgentStatisticsHistory
 	weight  int
+	current bool
 }
 
 type statisticsDependencies struct {
@@ -54,24 +55,27 @@ func (r *Runtime) RefreshStatistics(session protocol.SessionID) {
 func (r *Runtime) RefreshStatisticsCommitted(session protocol.SessionID) {
 	r.statisticsMu.Lock()
 	defer r.statisticsMu.Unlock()
-	r.refreshStatisticsLocked(session)
+	r.refreshStatisticsLocked(session, false)
 }
 
 // Appends also affect observers of inherited turns and delegated usage, even
 // when nobody is observing the writer's conversation.
-func (r *Runtime) refreshStatisticsForTurnsCommitted(session protocol.SessionID, turns []protocol.TurnID) {
+func (r *Runtime) refreshStatisticsForTurnsCommitted(session protocol.SessionID, turns []protocol.TurnID, appendOnly bool) {
 	r.statisticsMu.Lock()
 	defer r.statisticsMu.Unlock()
-	r.refreshStatisticsLocked(session)
-	if len(turns) == 0 || r.statisticsStopped || r.ctx.Err() != nil {
-		return
+	if r.statisticsChanges.revision != r.statisticsChanges.resolved {
+		// An earlier commit might also have changed this session's totals.
+		appendOnly = false
 	}
-	for _, candidate := range r.feed.Sessions() {
-		if candidate != session && r.feed.Observed(candidate) {
-			r.queueStatisticsDependenciesLocked(session, turns)
-			return
+	if len(turns) != 0 && !r.statisticsStopped && r.ctx.Err() == nil {
+		for _, candidate := range r.feed.Sessions() {
+			if candidate != session && r.feed.Observed(candidate) {
+				r.queueStatisticsDependenciesLocked(session, turns)
+				break
+			}
 		}
 	}
+	r.refreshStatisticsLocked(session, appendOnly)
 }
 
 func (r *Runtime) queueStatisticsDependenciesLocked(session protocol.SessionID, turns []protocol.TurnID) {
@@ -157,7 +161,7 @@ func (r *Runtime) finishStatisticsDependencies(revision uint64, affected []proto
 		if flight, pending := r.statistics[session]; pending && flight.revision >= revision {
 			continue // This read already follows the entire batch.
 		}
-		r.refreshStatisticsLocked(session)
+		r.refreshStatisticsLocked(session, false)
 	}
 	r.statisticsChanges.resolved = revision
 }
@@ -169,7 +173,7 @@ func (r *Runtime) RequestStatisticsCommitted(session protocol.SessionID) {
 	r.RefreshStatisticsCommitted(session)
 }
 
-func (r *Runtime) refreshStatisticsLocked(session protocol.SessionID) {
+func (r *Runtime) refreshStatisticsLocked(session protocol.SessionID, appendOnly bool) {
 	if r.statisticsStopped {
 		return
 	}
@@ -177,6 +181,19 @@ func (r *Runtime) refreshStatisticsLocked(session protocol.SessionID) {
 		flight.dirty = true
 		r.statistics[session] = flight
 		return
+	}
+	// A failed, skipped or abandoned refresh leaves a reusable prefix,
+	// but only a successfully published snapshot permits a direct append.
+	var previous *store.AgentStatisticsHistory
+	for i, cached := range r.statisticsHistory {
+		if cached.session == session {
+			previous = cached.history
+			if !cached.current {
+				appendOnly = false
+			}
+			r.statisticsHistory[i].current = false
+			break
+		}
 	}
 	// Statistics are derived from durable history. A new subscription requests
 	// current totals after reserving its stream, including changes made unseen.
@@ -188,25 +205,26 @@ func (r *Runtime) refreshStatisticsLocked(session protocol.SessionID) {
 		return
 	}
 	r.statistics[session] = statisticsFlight{}
-	var previous *store.AgentStatisticsHistory
-	for _, cached := range r.statisticsHistory {
-		if cached.session == session {
-			previous = cached.history
-			break
-		}
-	}
+	revision := r.statisticsChanges.revision
 	r.statisticsOwners.Add(1)
 	go func() {
 		defer r.statisticsOwners.Done()
 		for {
-			r.beginStatisticsRead(session)
+			if current, dirty := r.beginStatisticsRead(session); dirty || current != revision {
+				appendOnly = false
+			}
 			var statistics protocol.ConversationStatistics
 			completed := statisticsCompleted{session: session}
 			err := r.db.Read(r.ctx, func(db *sql.Conn) error {
 				var err error
-				statistics, completed.history, err = store.ReadAgentStatisticsReusing(r.ctx, db, session, previous)
+				read := store.ReadAgentStatisticsReusing
+				if appendOnly {
+					read = store.ReadAgentStatisticsAfterAppend
+				}
+				statistics, completed.history, err = read(r.ctx, db, session, previous)
 				return err
 			})
+			appendOnly = false
 			if err == nil {
 				completed.weight = completed.history.Weight()
 				if completed.weight <= statisticsHistoryBudget {
@@ -226,10 +244,13 @@ func (r *Runtime) refreshStatisticsLocked(session protocol.SessionID) {
 
 // Requests and commits before this boundary share the next snapshot. A later
 // request cannot prove it was included in the read about to publish.
-func (r *Runtime) beginStatisticsRead(session protocol.SessionID) {
+func (r *Runtime) beginStatisticsRead(session protocol.SessionID) (uint64, bool) {
 	r.statisticsMu.Lock()
-	r.statistics[session] = statisticsFlight{revision: r.statisticsChanges.revision}
-	r.statisticsMu.Unlock()
+	defer r.statisticsMu.Unlock()
+	flight := statisticsFlight{revision: r.statisticsChanges.revision}
+	dirty := r.statistics[session].dirty
+	r.statistics[session] = flight
+	return flight.revision, dirty
 }
 
 func (r *Runtime) finishStatistics(completed statisticsCompleted, statistics protocol.ConversationStatistics, err error) bool {
@@ -279,5 +300,6 @@ func (r *Runtime) rememberStatisticsLocked(completed statisticsCompleted) {
 		}
 		first--
 	}
+	completed.current = true
 	r.statisticsHistory = append(slices.Delete(r.statisticsHistory, 0, first), completed)
 }

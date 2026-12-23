@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -26,6 +27,7 @@ type AgentStatisticsHistory struct {
 }
 
 type agentStatisticsWork struct {
+	advancedTurn                             bool
 	usageRows, eventRows                     int
 	callReads, contextReads, compactionReads int
 }
@@ -69,6 +71,7 @@ const agentStatisticsTurns = `WITH membership AS (
  CASE WHEN json_valid(settings) THEN json_extract(settings,'$.model') ELSE CAST(settings AS TEXT) END,
  CASE WHEN json_valid(provider) THEN json_array(json_extract(provider,'$.id'),json_extract(provider,'$.api'),
   json_extract(provider,'$.preset.source.kind'),json_extract(provider,'$.preset.id'),
+  json_extract(provider,'$.authentication'),json_extract(provider,'$.billing_rate_bps'),
   (SELECT json_extract(model.value,'$.context') FROM json_each(provider,'$.models') model
    WHERE CASE WHEN json_valid(model.value) AND json_valid(settings) THEN json_extract(model.value,'$.id')=json_extract(settings,'$.model') END LIMIT 1))
  ELSE CAST(provider AS TEXT) END,CAST(media_body AS TEXT))
@@ -200,12 +203,27 @@ const agentStatisticsVisibleTail = `SELECT
  WHERE h.session=?1 AND h.sequence>?2 AND (json_extract(e.body,'$.kind')='compaction' OR json_type(e.body,'$.metadata.compaction.failure')='object')),
  EXISTS(SELECT 1 FROM conversation_events h CROSS JOIN agent_events e ON e.sequence=h.sequence
  WHERE h.session=?1 AND h.sequence>?2 AND ((` + agentContextCandidates + `) OR (?3 AND ((` + agentContextTail + `)
- OR (json_extract(e.body,'$.kind')='operation' AND json_extract(e.body,'$.operation')='visibility')))))`
+ OR (json_extract(e.body,'$.kind')='operation' AND json_extract(e.body,'$.operation')='visibility'))))),
+ CASE WHEN ?4 THEN (SELECT CASE WHEN min(e.turn)=max(e.turn) THEN min(e.turn) END
+  FROM conversation_events h CROSS JOIN agent_events e ON e.sequence=h.sequence
+  WHERE h.session=?1 AND h.sequence>?2) END`
 
 // ReadAgentStatisticsReusing validates and extends the historical segments in
 // the caller's snapshot. Keep previous and the returned projection read-only;
 // do not retain a new projection from an unsuccessful transaction.
 func ReadAgentStatisticsReusing(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous *AgentStatisticsHistory) (protocol.ConversationStatistics, *AgentStatisticsHistory, error) {
+	return readAgentStatistics(ctx, db, session, previous, false)
+}
+
+// ReadAgentStatisticsAfterAppend can advance an active turn without scanning
+// every historical provider catalog. Use it only for canonical appends fenced
+// by publication. Subscription, lifecycle and dependency changes must instead
+// use ReadAgentStatisticsReusing to revalidate the entire membership.
+func ReadAgentStatisticsAfterAppend(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous *AgentStatisticsHistory) (protocol.ConversationStatistics, *AgentStatisticsHistory, error) {
+	return readAgentStatistics(ctx, db, session, previous, true)
+}
+
+func readAgentStatistics(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous *AgentStatisticsHistory, appendOnly bool) (protocol.ConversationStatistics, *AgentStatisticsHistory, error) {
 	result := protocol.DefaultConversationStatistics()
 	current, err := readSessionDefinition(ctx, db, session)
 	if err != nil {
@@ -220,6 +238,7 @@ func ReadAgentStatisticsReusing(ctx context.Context, db *sql.Conn, session proto
 	}
 	rewrote := previous == nil || previous.revision != next.revision || previous.visible > next.visible
 	newContext, newObservation, newCompaction := rewrote, rewrote, rewrote
+	var appended sql.NullString
 	var old map[string]agentStatisticsTurn
 	if previous != nil {
 		old, result = previous.turns, previous.result
@@ -227,15 +246,32 @@ func ReadAgentStatisticsReusing(ctx context.Context, db *sql.Conn, session proto
 		next.untrackedCalls = previous.untrackedCalls
 		next.calls = previous.calls
 		if !rewrote && previous.visible != next.visible {
-			err = db.QueryRowContext(ctx, agentStatisticsVisibleTail, session.String(), previous.visible, result.ContextEstimate != nil).Scan(&newObservation, &newCompaction, &newContext)
+			err = db.QueryRowContext(ctx, agentStatisticsVisibleTail, session.String(), previous.visible, result.ContextEstimate != nil, appendOnly).Scan(&newObservation, &newCompaction, &newContext, &appended)
 			if err != nil {
 				return result, nil, err
 			}
 		}
 	}
-	next.turns, result.Turns, err = readAgentStatisticsTurns(ctx, db, session)
-	if err != nil {
-		return result, nil, err
+	// AppendCanonical inserts the canonical event and its conversation
+	// membership atomically. Only an already observed active turn can use
+	// its new visible sequence as the append cursor.
+	if appended.Valid {
+		id := appended.String
+		if turn := old[id]; turn.own && !turn.terminal && turn.sequence < next.visible {
+			next.work.advancedTurn = true
+			next.turns = maps.Clone(old)
+			if turn.task && turn.sequence == 0 {
+				result.Turns++
+			}
+			turn.sequence = next.visible
+			next.turns[id] = turn
+		}
+	}
+	if next.turns == nil {
+		next.turns, result.Turns, err = readAgentStatisticsTurns(ctx, db, session)
+		if err != nil {
+			return result, nil, err
+		}
 	}
 	changes := next.changes(previous, rewrote)
 	prices := agentStatisticsPricing{presets: map[string]sql.NullString{}, prices: map[agentStatisticsPriceKey]agentStatisticsPrice{}}
