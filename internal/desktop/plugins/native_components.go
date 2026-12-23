@@ -59,6 +59,17 @@ func (binding *NativeBinding) components() []NativeComponent {
 		add("sailry/ui", name, binding.renderChart)
 	}
 	add("sailry/card", "Action", binding.renderCardAction)
+	// These built-ins dispatch through their native ID and use only their
+	// props to construct a workspace slot. A custom renderer replacing one
+	// of them must not inherit that guarantee.
+	for i := range components {
+		if components[i].Module == "sailry/ui" {
+			switch components[i].Export {
+			case "PanelHeader", "IconButton", "Menu", "NativeContextMenu", "ResourceTree":
+				components[i].stableSlot = true
+			}
+		}
+	}
 	for _, entry := range []struct{ module, name string }{
 		{"sailry", "Image"}, {"sailry", "Terminal"}, {"sailry", "BrowserAnnotationImage"}, {"sailry", "BrowserSurface"}, {"sailry", "Conversation"},
 		{"sailry/ui", "FilePreview"}, {"sailry/documents", "DocumentSurface"}, {"sailry/artifacts", "ArtifactSurface"}, {"sailry/card", "Qr"},

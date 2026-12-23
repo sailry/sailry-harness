@@ -502,3 +502,73 @@ func TestDetailsHeaderJoinsSidebar(t *testing.T) {
 		})
 	}
 }
+
+func TestWorkspaceRetainsFileTreeDuringBodyChanges(t *testing.T) {
+	native := NewNativeBinding(t.Context())
+	defer native.close()
+	revision := ui.NewSignal(uint64(0))
+	var details func(*ui.Context) error
+	native.Details = func(render func(*ui.Context) error) { details = render }
+	components, err := NativeComponents(native)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, mounted := runtimeFixture(t, `
+import {View,div} from "gpui-kit";
+import {Button} from "gpui-component";
+import {Workspace,PanelHeader,Menu,IconButton,NativeContextMenu,ResourceTree} from "sailry/ui";
+export default class Example extends View {
+  render(){
+    const update = new Button("update").label("Update body").on_click((_,cx)=>{this.n=(this.n||0)+1;cx.notify()});
+    const label = this.n>=4 ? "revised.go" : "original.go";
+    const body = div().child(update).child("Document "+(this.n||0));
+    const header = PanelHeader.new("heading",{}).child(Menu.new("create",{label:"Create",items:[]}))
+      .child(IconButton.new("search",{label:"Search files",icon:"search"}));
+    const tree = ResourceTree.new("files",{items:JSON.stringify([{id:"entry",label}])});
+    const sidebar = div().v_flex().child(header).child(NativeContextMenu.new("root",{items:[]}).child(tree));
+    return Workspace.new("project",{has_details:true}).child(body).child(sidebar);
+  }
+}`, RuntimeBindings{Components: components})
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		ui.Row().Style(sty.Size(sty.Fill)).Children(func() {
+			ui.Column().Style(sty.Width(300), sty.Height(sty.Fill)).Children(func() {
+				if _, err := mounted.Render(c); err != nil {
+					t.Fatal(err)
+				}
+			})
+			ui.Column().Style(sty.Width(300), sty.Height(sty.Fill)).Children(func() {
+				ui.Dynamic(func() {
+					if revision.Get() != 0 && details != nil {
+						if err := details(c); err != nil {
+							t.Fatal(err)
+						}
+					}
+				})
+			})
+		})
+	}, 620, 420)
+	defer tt.Close()
+	tt.Frame()
+	start := native.WorkspaceSlotRevision()
+	revision.Set(start)
+	tt.Frame()
+	if start == 0 || details == nil || !tt.HasText("original.go") {
+		t.Fatal("missing file panel")
+	}
+	for i := range 4 {
+		if err := tt.Click("Update body"); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		revision.Set(native.WorkspaceSlotRevision())
+		tt.Frame()
+		if i < 3 && native.WorkspaceSlotRevision() != start {
+			t.Fatal("body-only update replaced file panel")
+		}
+	}
+	if native.WorkspaceSlotRevision() != start+1 || !tt.HasText("Document 4") || !tt.HasText("revised.go") || tt.HasText("original.go") {
+		t.Fatalf("missing file panel or document change: %v", tt.Texts())
+	}
+}

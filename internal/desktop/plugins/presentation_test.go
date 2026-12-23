@@ -32,3 +32,24 @@ func TestRetainScriptPresentation(t *testing.T) {
 		}
 	}
 }
+
+func TestNativeSlotRetentionRequiresStableControlIdentity(t *testing.T) {
+	const key = "sailry/ui/ResourceTree"
+	runtime := &Runtime{components: map[string]NativeComponent{key: {stableSlot: true}}}
+	mounted := &Mounted{runtime: runtime}
+	tree := func(id uint64, props string) *NativeElement {
+		return &NativeElement{ID: id, Module: "sailry/ui", Export: "ResourceTree", Props: []byte(props)}
+	}
+	const props = `{"id":"files","items":"[]"}`
+	prev, next := tree(10, props), tree(11, props)
+	if !mounted.retainSlot(prev, next) || mounted.retainPresentation(prev, next) {
+		t.Fatal("stable native controls should only be retained in workspace slots")
+	}
+	if mounted.retainSlot(tree(10, "{}"), tree(11, "{}")) {
+		t.Fatal("a missing native ID would target the previous node")
+	}
+	runtime.components[key] = NativeComponent{}
+	if mounted.retainSlot(prev, next) {
+		t.Fatal("a custom renderer inherited native retention")
+	}
+}

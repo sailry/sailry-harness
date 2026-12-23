@@ -81,7 +81,16 @@ func (p *presentationCheck) equal(a, b *NativeElement) bool {
 			return false
 		}
 	default:
-		return false
+		// Changes in a document or dialog must not republish its unchanged
+		// file sidebar. Without an explicit ID, native events target the
+		// generation-specific node, so even identical props need a redraw.
+		if p.updateText || len(a.Callbacks) != 0 || !p.mounted.runtime.components[kind].stableSlot {
+			return false
+		}
+		_, props, err := nativeElementProps(a)
+		if err != nil || nativeProp(props, "id", "") == "" {
+			return false
+		}
 	}
 	if a.cache != nil && a.cache.text != nil {
 		changed := a.cache.text.Peek() != b.Text

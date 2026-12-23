@@ -56,10 +56,11 @@ type NativeElement struct {
 }
 
 type NativeComponent struct {
-	Module    string
-	Export    string
-	Render    func(*ui.Context, NativeElement, func(), func(CallbackRef, json.RawMessage)) (ui.Element, error)
-	workspace *NativeBinding
+	Module     string
+	Export     string
+	Render     func(*ui.Context, NativeElement, func(), func(CallbackRef, json.RawMessage)) (ui.Element, error)
+	workspace  *NativeBinding
+	stableSlot bool
 }
 
 type ContributionHooks struct {
