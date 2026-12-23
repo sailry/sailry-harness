@@ -14,6 +14,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 var testCatalog = i18n.New(Locales)
@@ -45,17 +46,18 @@ func TestDeclaredPackageIcons(t *testing.T) {
 			m.Packages = append(m.Packages, row)
 		}
 	}
-	page, mode := 0, theme.Dark
+	page := 0
 	scene := ui.NewSignal(0)
 	// Keep the scenic banner still while comparing the plugin icons.
 	tt := ui.NewTesterWith(func() {
 		c := ui.Current()
 		i18n.Bind(c, testCatalog)
-		ui.DynamicOn(scene.Get, func(int) {
-			theme.Apply(c, "", mode)
-			p := theme.Of(c)
-			ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Background(p.Background), style.TextColor(p.Foreground)).Children(func() {
-				switch page {
+		theme.Apply(c, "", theme.System)
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill),
+			style.Background(func() style.Color { return theme.Of(c).Background }),
+			style.TextColor(func() style.Color { return theme.Of(c).Foreground })).Children(func() {
+			ui.DynamicOn(scene.Get, func(current int) {
+				switch current {
 				case 0:
 					r.render(c, s)
 				case 1:
@@ -67,10 +69,12 @@ func TestDeclaredPackageIcons(t *testing.T) {
 		})
 	}, 900, 2500, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 	t.Cleanup(tt.Close)
+	defer uitest.CheckSignals(t, tt)
+	tt.SetDark(true)
 	tt.SetLocale("zh-CN")
 	shots := t.TempDir()
 	settle := func() {
-		scene.Set(page*10 + int(mode))
+		scene.Set(page)
 		s.Refresh()
 		t.Helper()
 		tt.Frame()
@@ -177,12 +181,10 @@ func TestDeclaredPackageIcons(t *testing.T) {
 		declared := step.of.Icon
 		drawn := mark(step.of.Name)
 		for _, dark := range []bool{true, false} {
-			mode = map[bool]theme.Mode{true: theme.Dark, false: theme.Light}[dark]
 			tt.SetDark(dark)
 			settle()
 			save(step.name + "-icons-zh-CN-" + map[bool]string{true: "dark", false: "light"}[dark])
 		}
-		mode = theme.Dark
 		tt.SetDark(true)
 		if again := mark(step.of.Name); again != drawn {
 			t.Errorf("%s: the icon at rest changed between frames", step.name)

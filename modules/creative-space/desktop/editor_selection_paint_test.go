@@ -18,43 +18,40 @@ func TestEditorSelectionPaint(t *testing.T) {
 	} {
 		t.Run(n.ID, func(t *testing.T) {
 			for _, mode := range []theme.Mode{theme.Light, theme.Dark} {
-				var selected, hover bool
-				updates := ui.NewSignal(0)
+				selected, hover := ui.NewSignal(false), ui.NewSignal(false)
 				v := uitest.New(func(c *ui.Context) {
 					theme.Apply(c, "", mode)
-					p := theme.Of(c)
-					ui.Box().Style(st.Size(st.Fill), st.Background(p.Background)).Children(func() {
+					ui.Box().Style(st.Size(st.Fill), st.Background(func() st.Color { return theme.Of(c).Background })).Children(func() {
 						ui.Dynamic(func() {
-							updates.Get()
-							editorCard(c, p, n, ui.Rect{X: 10, Y: 10, W: 180, H: 120}, selected, func(string) bool { return hover }, nil, false)
+							editorCard(c, theme.Of(c), n, ui.Rect{X: 10, Y: 10, W: 180, H: 120}, selected.Get(), func(string) bool { return hover.Get() }, nil, false)
 						})
 					})
 				}, 200, 140, 1, "en", uitest.Quiet)
 				t.Cleanup(v.Close)
+				defer uitest.CheckSignals(t, v)
 				v.Frame()
 				body, ok := v.Find(n.Text)
 				if !ok {
 					t.Fatalf("missing body: %q", v.Texts())
 				}
-				for _, hover = range []bool{false, true} {
-					selected = false
-					updates.Set(updates.Peek() + 1)
+				for _, over := range []bool{false, true} {
+					hover.Set(over)
+					selected.Set(false)
 					v.Frame()
 					fill := v.Image().RGBAAt(100, 110)
-					selected = true
-					updates.Set(updates.Peek() + 1)
+					selected.Set(true)
 					v.Frame()
 					if got, ok := v.Find(n.Text); !ok || got != body {
-						t.Errorf("mode %v hover %t: body moved from %v to %v", mode, hover, body, got)
+						t.Errorf("mode %v hover %t: body moved from %v to %v", mode, over, body, got)
 					}
 					img := v.Image()
 					inside := img.RGBAAt(100, 110)
 					if inside == fill {
-						t.Errorf("mode %v hover %t: selection did not tint the fill", mode, hover)
+						t.Errorf("mode %v hover %t: selection did not tint the fill", mode, over)
 					}
 					// The second pixel from the left must still be interior, not a wider stroke.
 					if img.RGBAAt(11, 110) != inside {
-						t.Errorf("mode %v hover %t: selection widened the border", mode, hover)
+						t.Errorf("mode %v hover %t: selection widened the border", mode, over)
 					}
 				}
 			}
