@@ -208,13 +208,14 @@ func (feed *conversationFeed) retainsAppendedSources(page protocol.ConversationP
 }
 
 // A history prepend keeps the previous runs and their immutable entries
-// as a suffix. Only extend that binding for ordinary files with new IDs
+// as a suffix. A read_turn page fills an already mounted run and adds
+// entries only. Extend that binding only for ordinary files with new IDs
 // on known worktrees. Images and tool references can change Markdown
 // resolution elsewhere, as can a new worktree or a replaced attachment.
 func (feed *conversationFeed) retainsHistorySources(page protocol.ConversationPage, parts []attachmentPart) bool {
 	old := feed.boundPage
 	runs, entries := len(page.Runs)-len(old.Runs), len(page.Entries)-len(old.Entries)
-	if runs <= 0 || entries <= 0 || len(old.Runs) == 0 || old.Session != page.Session {
+	if runs < 0 || entries <= 0 || len(old.Runs) == 0 || old.Session != page.Session {
 		return false
 	}
 	tail := page
@@ -222,13 +223,15 @@ func (feed *conversationFeed) retainsHistorySources(page protocol.ConversationPa
 	if !feed.retainsAppendedSources(tail, nil) {
 		return false
 	}
-	known := map[protocol.WorktreeID]bool{}
-	for _, run := range old.Runs {
-		known[run.Worktree] = true
-	}
-	for _, run := range page.Runs[:runs] {
-		if !known[run.Worktree] || run.Joined != nil || run.Input != nil && len(run.Input.Attachments) != 0 {
-			return false
+	if runs > 0 {
+		known := map[protocol.WorktreeID]bool{}
+		for _, run := range old.Runs {
+			known[run.Worktree] = true
+		}
+		for _, run := range page.Runs[:runs] {
+			if !known[run.Worktree] || run.Joined != nil || run.Input != nil && len(run.Input.Attachments) != 0 {
+				return false
+			}
 		}
 	}
 	for _, source := range parts {

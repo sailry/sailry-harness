@@ -127,8 +127,12 @@ func TestConversationFeedSwitchPartialTurnFirstFrame(t *testing.T) {
 			if reads != visit || len(first.Snapshot.Missing) != 1 || len(cv.Turns) != 1 || !cv.Session.LoadingOlder {
 				t.Fatalf("visit %d did not publish the pending tail: reads=%d missing=%v", visit, reads, first.Snapshot.Missing)
 			}
+			resources := r.conversationFeeds[id].resourceRevision
 			synctest.Wait()
 			merged := cacheTestFrame(t, r, cv, id)
+			if resources == 0 || r.conversationFeeds[id].resourceRevision != resources {
+				t.Fatalf("partial turn history replaced unrelated resources on visit %d", visit)
+			}
 			if len(merged.Snapshot.Missing) != 0 || len(cv.Turns) != 1 || cv.Turns[0].User != "Latest input" || cv.Session.LoadingOlder {
 				t.Fatalf("visit %d did not merge the prefix: missing=%v", visit, merged.Snapshot.Missing)
 			}

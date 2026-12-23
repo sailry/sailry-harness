@@ -557,3 +557,62 @@ func TestTranscriptInputHandoffRejectsMissingAndReplacedFiles(t *testing.T) {
 		t.Fatal("same attachment ID masked a changed source")
 	}
 }
+
+// Filling one long turn can take several read_turn responses. The other
+// mounted turn owns links and a large table across the entire sequence.
+func TestPartialTurnHistoryKeepsSiblingMounted(t *testing.T) {
+	id := protocol.SessionID{1}
+	snapshot := protocol.DefaultConversationSnapshot()
+	snapshot.Node, snapshot.Sequence = protocol.NodeID{1}, 100
+	page := cacheTestPage(id, 8, "Earlier request")
+	page.Entries = page.Entries[1:]
+	next := cacheTestPage(id, 9, "Read report")
+	next.Entries[1].Parts[0].Data = "[Open report](report.html)\n\n| Check | Result |\n|---|---|\n" + strings.Repeat("| Chart | Visible |\n", 20)
+	page.Runs = append(page.Runs, next.Runs...)
+	page.Entries = append(page.Entries, next.Entries...)
+	snapshot.Page = page
+	r, cv, _, _ := watchCallbackTranscript(t, snapshot)
+	r.initAttachments()
+	defer r.closeAttachments()
+	var actions *conversationActions
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		actions = &conversationActions{r: r, c: c, cv: cv, comp: r.App.Composer(cv.ID)}
+		state := r.conversationCache[id].state
+		r.projectWatchedConversation(c, cv, id, state)
+		conversation.View(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, actions)
+	}, 1024, 1800, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	revision := actions.TranscriptResourceRevision()
+	if revision == 0 || !tt.HasText("Chart") {
+		t.Fatalf("missing fixture: %d %q", revision, tt.Texts())
+	}
+	for i := range 5 {
+		entry := protocol.ConversationEntry{Turn: page.Runs[0].Turn, ID: fmt.Sprint("part-", i), Sequence: uint64(15 - i), Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "text", Data: fmt.Sprint("Older text ", i)}}}
+		page.Entries = append([]protocol.ConversationEntry{entry}, page.Entries...)
+		state := r.conversationCache[id].state
+		state.Snapshot.Page = page
+		p := r.prepareConversation(id, state, "en")
+		r.bindTranscriptPage(id, p)
+		cv.Turns, cv.Session = p.view.Turns, p.view.Session
+		current := r.conversationPresentations[cv]
+		current.generation++
+		r.saveConversationPresentation(cv, current)
+		before := len(tt.Remakes())
+		r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, actions)
+		tt.Frame()
+		if !tt.HasText("Chart") || !strings.Contains(strings.Join(tt.Texts(), " "), fmt.Sprint("Older text ", i)) {
+			t.Fatalf("missing prefix %d: %q", i, tt.Texts())
+		}
+		for _, rec := range tt.Remakes()[before:] {
+			if rec.Remade() && strings.Contains(rec.At, "transcript_list.go:") && rec.Made > 100 {
+				t.Errorf("page %d rebuilt unchanged table: %+v", i, rec)
+			}
+		}
+		if actions.TranscriptResourceRevision() != revision {
+			t.Errorf("page %d changed unrelated resources", i)
+		}
+	}
+}
