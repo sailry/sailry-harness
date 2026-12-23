@@ -104,9 +104,14 @@ func (m *page) authenticate(s *preview.Service) {
 
 func connectorAuthorizationDialog(c *ui.Context, m *page) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	if m.Live && m.ConnectorActions != nil {
-		actions := m.ConnectorActions
-		if consent := actions.Consent; consent != nil && consent.Open {
+	confirmation := settings.ObserveValue(m.Model, func() *settings.ConnectorConsent {
+		if a := m.ConnectorActions; m.Live && a != nil && a.Consent != nil && a.Consent.Open {
+			return a.Consent
+		}
+		return nil
+	})
+	ui.Dynamic(func() {
+		if consent := confirmation(); consent != nil {
 			lines := []string{t("connector_consent_effect")}
 			for _, change := range consent.Changes {
 				lines = append(lines, t("connector_changed_"+change))
@@ -118,14 +123,40 @@ func connectorAuthorizationDialog(c *ui.Context, m *page) {
 				m.update()
 			})
 		}
+	})
+	// The pasted callback belongs to the mounted field. Only a new flow
+	// owner or a change to the visible sign-in state should replace it.
+	type login struct {
+		owner                      *settings.ConnectorActions
+		title, code, url, expires  string
+		flow                       settings.Flow
+		callback, busy, cancelling bool
+	}
+	signIn := settings.ObserveValue(m.Model, func() login {
+		actions := m.ConnectorActions
+		if !m.Live || actions == nil || !actions.Authorization.Open {
+			return login{}
+		}
+		a := &actions.Authorization
+		return login{actions, a.Title, a.Code, a.URL, a.Expires, a.Flow, a.Callback, a.Busy, a.Cancelling}
+	})
+	ui.Dynamic(func() {
+		actions := signIn().owner
+		if actions == nil {
+			return
+		}
 		settings.AuthorizationDialog(c, "connector-login", &actions.Authorization, func() {
 			serviceTile(c, actions.Authorization.Title, "")
-		}, actions.Retry, func() {
+		}, func() {
+			if actions.Retry != nil {
+				actions.Retry()
+			}
+		}, func() {
 			if actions.Submit != nil {
 				actions.Submit(actions.Authorization.Pasted)
 			}
 		})
-	}
+	})
 }
 
 // connectorDialog is the connector list to choose from, then the connector's

@@ -98,15 +98,18 @@ func render(c *ui.Context, s *settings.State) {
 	// The package form owns its field bindings and editor lifetime. Keep
 	// it outside the connector dialogs, even when none of them are open.
 	settings.PackageConfigurationDialog(c, m.Model)
-	prompt := settings.ObserveValue(s.Model, func() bool {
-		a := m.ConnectorActions
-		return m.connDetails != "" || m.connRemoving != "" ||
-			m.Live && a != nil && (a.Authorization.Open || a.Consent != nil && a.Consent.Open)
+	m.watchDetails(c)
+	connectorAuthorizationDialog(c, m)
+	type removal struct{ id, name string }
+	removing := settings.ObserveValue(m.Model, func() removal {
+		if s := m.service(m.connRemoving); s != nil {
+			return removal{s.ID, s.Name}
+		}
+		return removal{}
 	})
 	ui.Dynamic(func() {
-		if prompt() {
-			settings.Title(c, s)
-			m.prompts(c)
+		if target := removing(); target.id != "" {
+			m.confirmRemoval(c, target.id, target.name)
 		}
 	})
 }
@@ -174,33 +177,30 @@ func (m *page) cards(c *ui.Context, observe func()) {
 	})
 }
 
-func (m *page) prompts(c *ui.Context) {
+func (m *page) confirmRemoval(c *ui.Context, id, name string) {
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
-	// A package's settings form is where its servers are configured; the
-	// connector's editor opens from the service's card.
-	serviceDetails(c, m)
-	connectorAuthorizationDialog(c, m)
-	if s := m.service(m.connRemoving); s != nil {
-		open := true
-		settings.Confirm(c, "remove", &open, t("connector_remove"), t("connector_remove_effect", "name", s.Name), t("connector_remove"), func(ok bool) {
-			m.connRemoving = ""
-			defer m.update()
-			if !ok {
-				return
-			}
-			if m.Live && m.ConnectorActions != nil && m.ConnectorActions.Remove != nil {
-				m.ConnectorActions.Remove(s.ID)
-			} else {
-				m.Services = slices.DeleteFunc(m.Services, func(x preview.Service) bool { return x.ID == s.ID })
-				kit.Toast(c, kit.Done, t("connector_removed"))
-			}
-		})
-	}
+	open := true
+	settings.Confirm(c, "remove", &open, t("connector_remove"), t("connector_remove_effect", "name", name), t("connector_remove"), func(ok bool) {
+		m.connRemoving = ""
+		defer m.update()
+		if !ok {
+			return
+		}
+		if m.Live && m.ConnectorActions != nil && m.ConnectorActions.Remove != nil {
+			m.ConnectorActions.Remove(id)
+		} else {
+			m.Services = slices.DeleteFunc(m.Services, func(x preview.Service) bool { return x.ID == id })
+			kit.Toast(c, kit.Done, t("connector_removed"))
+		}
+	})
 }
 
 func (m *page) service(id string) *preview.Service {
+	if id == "" {
+		return nil
+	}
 	for i := range m.Services {
-		if id != "" && m.Services[i].ID == id {
+		if m.Services[i].ID == id {
 			return &m.Services[i]
 		}
 	}
@@ -548,22 +548,71 @@ func (m *page) connType(id string) *preview.ConnectorType {
 	return nil
 }
 
-// serviceDetails is the service with its summary over each server's facts,
-// Close and Reconnect.
-func serviceDetails(c *ui.Context, m *page) {
-	s := m.service(m.connDetails)
-	if s == nil {
-		return
-	}
+// Keep the portal mounted across server updates. CatalogEditor binds the
+// server facts and actions independently, including for in-place updates.
+func (m *page) watchDetails(c *ui.Context) {
+	type header struct{ id, name, icon string }
+	target := settings.ObserveValue(m.Model, func() header {
+		if s := m.service(m.connDetails); s != nil {
+			return header{s.ID, s.Name, s.Icon}
+		}
+		return header{}
+	})
+	ui.Dynamic(func() {
+		if h := target(); h.id != "" {
+			serviceDetails(c, m, h.id, h.name, h.icon)
+		}
+	})
+}
+
+func serviceDetails(c *ui.Context, m *page, id, name, icon string) {
 	p := theme.Of(c)
 	t := func(k string, a ...any) string { return i18n.T(c, k, a...) }
+	type summary struct {
+		status      settings.ConnStatus
+		description string
+	}
+	info := settings.ObserveValue(m.Model, func() summary {
+		if s := m.service(id); s != nil {
+			return summary{settings.StatusOf(s), s.Description}
+		}
+		return summary{}
+	})
+	type serverFact struct {
+		name, updated, problem, err string
+		state                       preview.ServerState
+		tools                       int
+		allowed                     bool
+	}
+	servers := settings.ObserveRowsBy(m.Model, func() []preview.Server {
+		if s := m.service(id); s != nil {
+			return s.Servers
+		}
+		return nil
+	}, func(x preview.Server) serverFact {
+		return serverFact{x.Name, x.Updated, x.Problem, x.Error, x.State, x.Tools, x.Allowed}
+	})
+	type controls struct{ busy, configure, reconnect, connecting bool }
+	actions := settings.ObserveValue(m.Model, func() controls {
+		s := m.service(id)
+		if s == nil {
+			return controls{}
+		}
+		a := m.ConnectorActions
+		live := m.Live && a != nil
+		return controls{busy: live && a.Busy != nil && a.Busy(id), configure: live && !s.Manual && a.ConfigureMCP != nil, reconnect: reconnectable(s), connecting: live && info().status.Connecting}
+	})
 	open := true
-	live := m.Live && m.ConnectorActions != nil
-	busy := live && m.ConnectorActions.Busy != nil && m.ConnectorActions.Busy(s.ID)
-	st := settings.StatusOf(s)
-	kit.CatalogEditor(c, draft(&open, func() { m.connDetails = ""; m.update() }), t("connector_details"), s.Name, func() {
-		serviceTile(c, s.Name, s.Icon)
+	kit.CatalogEditor(c, draft(&open, func() { m.connDetails = ""; m.update() }), t("connector_details"), name, func() {
+		serviceTile(c, name, icon)
 	}, func() {
+		v := info()
+		st := v.status
+		servers()
+		s := m.service(id)
+		if s == nil {
+			return
+		}
 		var tags []string
 		switch {
 		case st.Tools >= 0:
@@ -577,8 +626,8 @@ func serviceDetails(c *ui.Context, m *page) {
 		}
 		if len(tags) > 0 {
 			kit.Tags(c, tags...).Style(style.Wrap(true))
-		} else if s.Description != "" {
-			ui.Text(s.Description).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+		} else if v.description != "" {
+			ui.Text(v.description).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 		}
 		if st.Reason != "" {
 			ui.Text(st.Reason).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground)).Selectable()
@@ -614,23 +663,27 @@ func serviceDetails(c *ui.Context, m *page) {
 			}
 		})
 	}, nil, func() {
+		buttons := actions()
 		kit.DialogFooter(c, func() {
 			// A click is handled after this pass, so it closes through the
 			// model, not through this pass's open.
 			kit.Secondary(c, t("close")).Key("close").OnClick(func() { m.connDetails = ""; m.update() })
-			if live && !s.Manual && m.ConnectorActions.ConfigureMCP != nil {
+			if buttons.configure {
 				// A plugin's own servers: its settings form, or the server's
 				// editor. A server added by hand has Configure in its menu.
-				kit.Secondary(c, t("connector_configure")).Key("configure").Disabled(busy).OnClick(func() {
+				kit.Secondary(c, t("connector_configure")).Key("configure").Disabled(buttons.busy).OnClick(func() {
+					current := m.service(id)
 					m.connDetails = ""
-					m.configurePackage(s)
+					if current != nil {
+						m.configurePackage(current)
+					}
 					m.update()
 				})
 			}
-			if connecting := st.Connecting && live; connecting || reconnectable(s) {
-				pendingButton(c, "reconnect", t("connector_mcp_reconnect"), busy, connecting).OnClick(func() {
-					if !busy && reconnectable(s) {
-						m.serviceAction(c, s, "connector_mcp_reconnect")
+			if buttons.connecting || buttons.reconnect {
+				pendingButton(c, "reconnect", t("connector_mcp_reconnect"), buttons.busy, buttons.connecting).OnClick(func() {
+					if current := m.service(id); !buttons.busy && current != nil && reconnectable(current) {
+						m.serviceAction(c, current, "connector_mcp_reconnect")
 					}
 				})
 			}

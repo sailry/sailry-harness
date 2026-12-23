@@ -1033,3 +1033,91 @@ func TestClosedConnectorDialogsIgnoreSettingsNotifications(t *testing.T) {
 		t.Fatal("connector consent did not appear")
 	}
 }
+
+func TestConnectorPromptsIgnoreUnrelatedRefresh(t *testing.T) {
+	for _, dialog := range []string{"consent", "login", "details", "remove"} {
+		t.Run(dialog, func(t *testing.T) {
+			s := settings.NewLive()
+			s.ConnectorActions = &settings.ConnectorActions{}
+			s.Services = []preview.Service{{ID: "test", Name: "Example", Servers: []preview.Server{{Name: "Sample server", Allowed: true}}}, {ID: "other", Name: "Other"}}
+			m := pageFor(s.Model)
+			tt := uitest.Fast(func(c *ui.Context) {
+				i18n.Bind(c, testCatalog)
+				Page().Render(c, s)
+			}, 1000, 700, "en")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			tt.Frame()
+			switch dialog {
+			case "consent":
+				s.ConfirmConnectorConsent("Test", nil, func(bool) {})
+			case "login":
+				s.ConnectorActions.Authorization = settings.Authorization{Open: true, Title: "Sign in", Flow: settings.FlowBrowser, Callback: true}
+			case "details":
+				m.connDetails = "test"
+			case "remove":
+				m.connRemoving = "test"
+			}
+			s.Refresh()
+			tt.Frame()
+			tt.Frame()
+			if dialog == "login" {
+				field, ok := tt.AccessByRole(ui.RoleTextField, testCatalog.In("en", "provider_login_callback"))
+				if !ok {
+					t.Fatalf("callback not shown: %q", tt.Texts())
+				}
+				tt.ClickAt(field.Bounds.Center())
+				tt.Type("first")
+				tt.Frame()
+			}
+			before := len(tt.Remakes())
+			for range 3 {
+				s.Services = slices.Clone(s.Services)
+				s.Services[0].Servers = slices.Clone(s.Services[0].Servers)
+				s.Services[1].Revision++
+				s.Refresh()
+				tt.Frame()
+			}
+			for _, r := range tt.Remakes()[before:] {
+				if r.Remade() {
+					t.Fatalf("unrelated update replaced %s: %+v", dialog, r)
+				}
+			}
+			switch dialog {
+			case "login":
+				tt.Type("-second")
+				tt.Frame()
+				if got := s.ConnectorActions.Authorization.Pasted; got != "first-second" {
+					t.Fatalf("callback lost focus: %q", got)
+				}
+				s.ConnectorActions.Authorization.Flow = settings.FlowExpired
+				s.Refresh()
+				tt.Frame()
+				if !tt.HasText(testCatalog.In("en", "authorization_refresh")) {
+					t.Fatal(tt.Texts())
+				}
+			case "details":
+				s.Services[0].Servers[0].Name = "New server"
+				s.Refresh()
+				tt.Frame()
+				if !tt.HasText("New server") {
+					t.Fatal(tt.Texts())
+				}
+			case "remove":
+				s.Services[0].Name = "Renamed"
+				s.Refresh()
+				tt.Frame()
+				if !tt.HasText(testCatalog.In("en", "connector_remove_effect", "name", "Renamed")) {
+					t.Fatal(tt.Texts())
+				}
+			case "consent":
+				s.ConfirmConnectorConsent("New target", nil, func(bool) {})
+				s.Refresh()
+				tt.Frame()
+				if !tt.HasText(testCatalog.In("en", "connector_confirm") + " New target") {
+					t.Fatal(tt.Texts())
+				}
+			}
+		})
+	}
+}
