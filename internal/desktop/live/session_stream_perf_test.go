@@ -13,15 +13,25 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+	"github.com/sailry/sailry-harness/internal/node/agent/compact"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+const sessionStreamPrompt = "Stream a table and a checklist"
 
 type incrementalReplyModel struct {
 	staticReplyModel
 	chunks <-chan string
 }
 
-func (m incrementalReplyModel) Stream(ctx context.Context, _ fantasy.Call) (fantasy.StreamResponse, error) {
+func (m incrementalReplyModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
+	prompt := sessionPerfPrompt(call)
+	if strings.HasPrefix(prompt, compact.Request) {
+		return staticReplyModel{reply: fixtureHandoff}.Stream(ctx, call)
+	}
+	if !strings.Contains(prompt, sessionStreamPrompt) {
+		return nil, fmt.Errorf("missing post-restart input in %.200q", prompt)
+	}
 	return func(yield func(fantasy.StreamPart) bool) {
 		if !yield(fantasy.StreamPart{Type: fantasy.StreamPartTypeTextStart, ID: "answer"}) {
 			return
@@ -94,9 +104,8 @@ func TestPerfLiveTranscriptUpdates(t *testing.T) {
 		t.Fatal("fixture session missing after restart")
 		return protocol.Session{}
 	}
-	const prompt = "Stream a table and a checklist"
 	out, err := ctrl.Do(t.Context(), protocol.Command{Kind: "submit_turn", Data: protocol.CommandSubmitTurnPayload{
-		Session: id, ExpectedRevision: current().Revision, Message: protocol.ConversationInput{Text: prompt},
+		Session: id, ExpectedRevision: current().Revision, Message: protocol.ConversationInput{Text: sessionStreamPrompt},
 	}})
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +124,7 @@ func TestPerfLiveTranscriptUpdates(t *testing.T) {
 			p.idle(time.Second / 60)
 		}
 	}
-	wait(prompt, func() bool { return p.tester.HasText(prompt) })
+	wait(sessionStreamPrompt, func() bool { return p.tester.HasText(sessionStreamPrompt) })
 	send := func(text string) {
 		t.Helper()
 		select {

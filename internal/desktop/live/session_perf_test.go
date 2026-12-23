@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node"
+	"github.com/sailry/sailry-harness/internal/node/agent/compact"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	"github.com/sailry/sailry-harness/internal/node/process"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -45,15 +47,59 @@ func (l *sessionPerfLink) Subscribe(ctx context.Context, topic protocol.Topic) (
 // so Find never mistakes a clipped earlier reply or the previous pane for it.
 type sessionPerfModel struct {
 	staticReplyModel
-	replyText atomic.Pointer[string]
+	turn      atomic.Pointer[sessionPerfTarget]
+	summaries atomic.Int64
+}
+
+// Automatic compaction uses the same model as the next ordinary reply.
+// Never let an out-of-date prompt pass by blindly returning the expected text.
+const fixtureHandoff = `{"user_intent":["Exercise session switching"],"current_work":"Recording lifecycle messages","next_step":"Answer the latest lifecycle message"}`
+
+func sessionPerfPrompt(call fantasy.Call) string {
+	for i := len(call.Prompt) - 1; i >= 0; i-- {
+		msg := call.Prompt[i]
+		if msg.Role == fantasy.MessageRoleUser {
+			var text strings.Builder
+			for _, part := range msg.Content {
+				if v, ok := fantasy.AsMessagePart[fantasy.TextPart](part); ok {
+					text.WriteString(v.Text)
+				}
+			}
+			if !strings.HasPrefix(text.String(), "<turn-context>") {
+				return text.String()
+			}
+		}
+	}
+	return ""
+}
+
+func (m *sessionPerfModel) response(call fantasy.Call) (staticReplyModel, error) {
+	prompt := sessionPerfPrompt(call)
+	if strings.HasPrefix(prompt, compact.Request) {
+		m.summaries.Add(1)
+		return staticReplyModel{reply: fixtureHandoff}, nil
+	}
+	target := m.turn.Load()
+	if !strings.Contains(prompt, target.last) {
+		return staticReplyModel{}, fmt.Errorf("latest user input missing %q in %.200q", target.last, prompt)
+	}
+	return staticReplyModel{reply: target.reply}, nil
 }
 
 func (m *sessionPerfModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.StreamResponse, error) {
-	return staticReplyModel{reply: *m.replyText.Load()}.Stream(ctx, call)
+	reply, err := m.response(call)
+	if err != nil {
+		return nil, err
+	}
+	return reply.Stream(ctx, call)
 }
 
 func (m *sessionPerfModel) Generate(ctx context.Context, call fantasy.Call) (*fantasy.Response, error) {
-	return staticReplyModel{reply: *m.replyText.Load()}.Generate(ctx, call)
+	reply, err := m.response(call)
+	if err != nil {
+		return nil, err
+	}
+	return reply.Generate(ctx, call)
 }
 
 func sessionPerfStart(t *testing.T, profile string, script fantasy.LanguageModel) (*client.Client, *sessionPerfLink, func()) {
@@ -109,7 +155,8 @@ func sessionPerfSeed(t *testing.T, profile string, turns int) (targets [2]sessio
 		for i := range turns {
 			text := fmt.Sprintf("Lifecycle %d message %d.", pane+1, i+1)
 			reply := fmt.Sprintf("Fixture %d response %d.", pane+1, i+1)
-			script.replyText.Store(&reply)
+			target := sessionPerfTarget{s.ID.String(), text, reply}
+			script.turn.Store(&target)
 			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
 			out, err = ctrl.Do(ctx, protocol.Command{Kind: "submit_turn", Data: protocol.CommandSubmitTurnPayload{
 				Session: s.ID, ExpectedRevision: s.Revision, Message: protocol.ConversationInput{Text: text},
@@ -135,7 +182,7 @@ func sessionPerfSeed(t *testing.T, profile string, turns int) (targets [2]sessio
 					}
 					if run.Status == protocol.ConversationStatusFailed || run.Status == protocol.ConversationStatusInterrupted {
 						cancel()
-						t.Fatalf("fixture %s: %s", text, run.Status)
+						t.Fatalf("fixture %s: %s (%v)", text, run.Status, run.Error)
 					}
 				}
 				select {
@@ -146,9 +193,10 @@ func sessionPerfSeed(t *testing.T, profile string, turns int) (targets [2]sessio
 				}
 			}
 			cancel()
-			targets[pane] = sessionPerfTarget{s.ID.String(), text, reply}
+			targets[pane] = target
 		}
 	}
+	t.Logf("seeded %d turns per session, %d summary requests", turns, script.summaries.Load())
 	return targets
 }
 
