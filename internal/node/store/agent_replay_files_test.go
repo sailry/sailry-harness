@@ -99,16 +99,16 @@ func TestReplayFileReceiptsPreserveOtherResults(t *testing.T) {
 	} {
 		t.Run(tc.name+"-"+tc.kind, func(t *testing.T) {
 			result := canonical.ToolResponse{Name: tc.name, Status: canonical.ToolSuccess, Result: canonical.Payload{Value: []byte(`{"kind":"` + tc.kind + `","data":{"path":"file","revision":"v1","text":"` + text + `"}}`)}}
-			if got := replayFileReceipt(&result); (got != nil) != tc.keep {
+			if got := replayToolReceipt(&result); (got != nil) != tc.keep {
 				t.Fatalf("unexpected receipt size: %d", len(got))
 			}
 			result.Status = canonical.ToolErrorStatus
-			if replayFileReceipt(&result) != nil {
+			if replayToolReceipt(&result) != nil {
 				t.Fatal("changed a failure")
 			}
 			result.Status = canonical.ToolSuccess
 			result.Result.Assets = []canonical.BinarySlot{{Pointer: "/data/text"}}
-			if replayFileReceipt(&result) != nil {
+			if replayToolReceipt(&result) != nil {
 				t.Fatal("lost an asset slot")
 			}
 		})

@@ -31,7 +31,7 @@ type AgentState struct {
 	HistoryBytes uint64
 	spare        *agentStateSpare
 	// Only runtime snapshots can omit content covered by a readable handoff.
-	replayPrefix, filePrefix int
+	replayPrefix, toolPrefix int
 	releasedBytes            uint64
 }
 
@@ -90,7 +90,7 @@ func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 }
 
 // ExtendAgentReplayState keeps the runtime's history, including receipts, tool
-// pairs and usage, but omits opaque reasoning signatures and old file excerpts
+// pairs and usage, but omits opaque reasoning signatures and old tool excerpts
 // already replaced by a readable handoff. A native-only checkpoint may still
 // need the original messages to build a handoff on a model switch.
 func ExtendAgentReplayState(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous AgentState) (AgentState, error) {
@@ -177,7 +177,7 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 	if previous.Session.ID == session && previous.history == value.history {
 		value.Records, value.sequence = slices.Clip(previous.Records), previous.sequence
 		value.HistoryBytes, value.spare = previous.HistoryBytes, previous.spare
-		value.replayPrefix, value.filePrefix = previous.replayPrefix, previous.filePrefix
+		value.replayPrefix, value.toolPrefix = previous.replayPrefix, previous.toolPrefix
 		value.releasedBytes = previous.releasedBytes
 		reused, captured = len(previous.Records), previous.Context.Captured
 	}
@@ -233,7 +233,7 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 				return extendAgentState(ctx, db, session, AgentState{}, false)
 			}
 			if reused == 0 {
-				value.trimReplayFiles(nil)
+				value.trimReplayTools(nil)
 			}
 		}
 	}
@@ -248,7 +248,7 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 	if err == nil {
 		value.appendRecords(added)
 		if replay && len(value.Records) > reused {
-			value.trimReplayFiles(previous.Records[:reused])
+			value.trimReplayTools(previous.Records[:reused])
 		}
 	}
 	return value, reused, err
