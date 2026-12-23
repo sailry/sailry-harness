@@ -318,7 +318,7 @@ func (e *mcpEditor) rows(c *ui.Context, title, field, add, remove string, count 
 			if !strings.EqualFold(label, field) {
 				kit.Tag(c, field)
 			}
-			kit.SecondaryIcon(c, icons.Plus, i18n.T(c, "settings_add")).Key("add").Style(style.Margin(0, 0, 0, style.AutoMargin)).Label(i18n.T(c, add)).Disabled(locked).OnClick(func() {
+			kit.Action(c, icons.Plus, i18n.T(c, add), locked).Key("add").Style(style.Margin(0, 0, 0, style.AutoMargin)).OnClick(func() {
 				appendItem()
 				before := items.Peek()
 				focus = len(before)

@@ -44,7 +44,11 @@ func checkMCPTransportFields(t *testing.T, width int, locale string) {
 	press := func(key string) {
 		t.Helper()
 		before := len(tt.Remakes())
-		tt.ClickAt(control(ui.RoleButton, key).Bounds.Center())
+		button := control(ui.RoleButton, key).Bounds
+		if button.W != button.H {
+			t.Fatalf("%s should be a square icon button, got %v", key, button)
+		}
+		tt.ClickAt(button.Center())
 		tt.Frame()
 		for _, r := range tt.Remakes()[before:] {
 			if r.Remade() && strings.Contains(r.At, "mcp.go:") {
