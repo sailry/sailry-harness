@@ -54,6 +54,7 @@ func (p SidebarPane) frame(c *ui.Context, body func()) {
 // strip. A nil Open keeps state on the keyed group.
 type SidebarGroup struct {
 	Key, Title, Art string
+	TitleKey        string // Optional translation key in place of a fixed Title.
 	Count           int
 	Open            *ui.Signal[bool]
 	Actions         func(color s.Color)
@@ -135,11 +136,18 @@ func (g *SidebarGroup) header(c *ui.Context, row ui.Element) *ui.CollapsiblePart
 	var parts *ui.CollapsibleParts
 	row.Style(s.Height(32), s.Shrink(0), s.Align(s.Center)).Children(func() {
 		parts = ui.CollapsibleBase(g.Open)
-		name := g.Title
-		if g.Count > 0 {
-			name += " " + strconv.Itoa(g.Count)
+		title := func() string {
+			if g.TitleKey != "" {
+				return i18n.T(c, g.TitleKey)
+			}
+			return g.Title
 		}
-		parts.Trigger.Label(name).Style(s.Dynamic(func() s.Attr {
+		parts.Trigger.Label(func() string {
+			if g.Count > 0 {
+				return title() + " " + strconv.Itoa(g.Count)
+			}
+			return title()
+		}).Style(s.Dynamic(func() s.Attr {
 			p := theme.Of(c)
 			return s.Of(s.TextColor(p.HeadingInk()), s.Hover(s.TextColor(p.BodyInk())), s.FocusVisible(s.TextColor(p.BodyInk())), s.Radius(p.Radius))
 		}))
@@ -152,7 +160,8 @@ func (g *SidebarGroup) header(c *ui.Context, row ui.Element) *ui.CollapsiblePart
 					}
 				})
 			}
-			Level(c, ui.Text(g.Title).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(1), s.MinWidth(0), s.Ellipsis("…")), RowFont, g.Title)
+			label := ui.Text(title).Style(s.FontSize(RowFont), s.SingleLine(true), s.Shrink(1), s.MinWidth(0), s.Ellipsis("…"))
+			levelLine(c, label, RowFont, 0, func() *ui.TextLayout { return c.ShapeText(title(), s.FontSize(RowFont), 0) })
 			if g.Count > 0 {
 				Tag(c, strconv.Itoa(g.Count)).Key("count").Style(s.Background(func() s.Color { return theme.Of(c).Muted }), s.TextColor(muted), s.Shrink(0))
 			}
@@ -166,7 +175,7 @@ func (g *SidebarGroup) header(c *ui.Context, row ui.Element) *ui.CollapsiblePart
 					ui.DynamicOn(muted, g.Actions)
 				}
 				if g.AddProject != nil {
-					IconButton(c, icons.Plus, i18n.T(c, "project_add"), 20, false).Key("add").Style(s.TextColor(muted)).OnClick(g.AddProject)
+					localizedButton(c, IconButton(c, icons.Plus, "", 20, false), "project_add").Key("add").Style(s.TextColor(muted)).OnClick(g.AddProject)
 				}
 			})
 		}
@@ -449,7 +458,7 @@ func (r SidebarProjectRow) Draw(c *ui.Context, children func()) {
 			if icon == "" {
 				icon = "folder"
 			}
-			ProjectGlyph(c, r.Icon, r.Color, 18).Label(i18n.T(c, "project_icon_"+icon))
+			ProjectGlyph(c, r.Icon, r.Color, 18).Label(func() string { return i18n.T(c, "project_icon_"+icon) })
 			Level(c, ui.Text(r.Title).Style(s.FontSize(RowFont), s.SingleLine(true), s.Ellipsis("…"), s.Grow(1), s.Shrink(1), s.MinWidth(0)), RowFont, r.Title)
 			if r.Trailing != nil {
 				ui.DynamicOn(hovered.Get, r.Trailing)

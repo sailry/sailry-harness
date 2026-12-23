@@ -5,7 +5,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit/crychic/mermaid"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -74,7 +73,7 @@ func showMermaid(c *ui.Context, box ui.Element, src, title string, size float32,
 		ui.DynamicOn(func() bool { return scale.Get() < diagramScale }, func(scrolls bool) {
 			view := func() {
 				ui.Themed(look).Key("picture").Style(s.Background(s.Transparent), s.Width(width), s.NoShrink(true), s.AlignSelf(s.Start)).Children(func() {
-					image, ok := mermaid.Draw(c, src, mermaid.Options{Label: name, Failed: i18n.T(c, "artifact_preview_failed")})
+					image, ok := mermaid.Draw(c, src, mermaid.Options{Label: name})
 					if ok && !scrolls {
 						image.Style(s.MaxHeight(viewportHeight))
 					}
@@ -92,6 +91,6 @@ func showMermaid(c *ui.Context, box ui.Element, src, title string, size float32,
 
 func caption(c *ui.Context, text string, size float32) {
 	if text != "" {
-		ui.Text(text).Key("caption").Style(s.FontSize(size), s.TextColor(theme.Of(c).MutedForeground))
+		ui.Text(text).Key("caption").Style(s.FontSize(size), s.TextColor(func() s.Color { return theme.Of(c).MutedForeground }))
 	}
 }

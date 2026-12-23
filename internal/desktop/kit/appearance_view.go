@@ -20,12 +20,20 @@ func ProjectBadge(c *ui.Context, icon, color, name string) ui.Element {
 	})
 }
 
+// Keep the button and any open popover mounted when the language changes.
+// Tooltip takes a string and unregisters its overlay on cleanup.
+func localizedButton(c *ui.Context, b ui.Element, key string) ui.Element {
+	ui.Watch(func() string { return i18n.T(c, key) }, func(label, _ string) {
+		b.Label(label)
+		Tooltip(c, b, label)
+	})
+	return b
+}
+
 // AppearancePicker edits the caller's draft without closing the panel on a choice.
 func AppearancePicker(c *ui.Context, icon, color *ui.Signal[string], disabled bool) ui.Element {
-	label := i18n.T(c, "project_appearance")
 	open := ui.NewSignal(false)
-	b := Ghost(c, label, false).Style(s.Size(28)).Disabled(disabled)
-	Tooltip(c, b, label)
+	b := localizedButton(c, Ghost(c, "", false), "project_appearance").Style(s.Size(28)).Disabled(disabled)
 	b.HasPopup(ui.PopupDialog).Expanded(open).Children(func() {
 		ui.Dynamic(func() { ProjectGlyph(c, icon.Get(), color.Get(), 14) })
 	}).OnClick(func() { open.Set(!open.Peek()) })
@@ -35,7 +43,7 @@ func AppearancePicker(c *ui.Context, icon, color *ui.Signal[string], disabled bo
 				for _, name := range ProjectColors {
 					selected := func() bool { return color.Get() == name }
 					swatch := func() {
-						ui.ButtonBase().Key(name).Label(i18n.T(c, "project_color_"+name)).Selected(selected).AccessSelected(selected).Style(
+						ui.ButtonBase().Key(name).Label(func() string { return i18n.T(c, "project_color_"+name) }).Selected(selected).AccessSelected(selected).Style(
 							s.Size(18), s.Radius(9), s.Align(s.Center), s.Justify(s.Center),
 							s.Background(func() s.Color { return ProjectColor(c, name) }),
 							s.Dynamic(func() s.Attr {
@@ -59,7 +67,7 @@ func AppearancePicker(c *ui.Context, icon, color *ui.Signal[string], disabled bo
 				ui.Row().Key(row).Style(s.Gap(4)).Children(func() {
 					for _, name := range icons.Projects[row:min(row+6, len(icons.Projects))] {
 						selected := func() bool { return icon.Get() == name }
-						Ghost(c, i18n.T(c, "project_icon_"+name), false).Key(name).Selected(selected).AccessSelected(selected).Style(
+						GhostLook(c, ui.ButtonBase().Label(func() string { return i18n.T(c, "project_icon_"+name) }), false).Key(name).Selected(selected).AccessSelected(selected).Style(
 							s.Grow(1), s.Basis(0), s.Height(32), s.Dynamic(func() s.Attr {
 								p := theme.Of(c)
 								fill := p.Active

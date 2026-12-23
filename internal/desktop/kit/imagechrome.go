@@ -37,7 +37,6 @@ import (
 
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
@@ -51,7 +50,7 @@ func viewerPill(c *ui.Context, key string) ui.Element {
 func (v *Viewer[T]) chrome(c *ui.Context, act func(ImageAction)) {
 	muted := s.TextColor(func() s.Color { return theme.Of(c).MutedForeground })
 	btn := func(key string, icon *ui.SVG, label string, off func() bool, do func()) {
-		b := IconButton(c, icon, i18n.T(c, label), 32, false).Key(key).Style(s.Radius(999)).OnClick(do)
+		b := localizedButton(c, IconButton(c, icon, "", 32, false), label).Key(key).Style(s.Radius(999)).OnClick(do)
 		if off != nil {
 			b.Disabled(func() bool { v.track(); return off() })
 		}
