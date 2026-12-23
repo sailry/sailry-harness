@@ -111,6 +111,21 @@ func TestConversationAssetGeneratedImageAliases(t *testing.T) {
 		if CheckCanonicalImage(ctx, db, session.ID, changed) == nil || CheckCanonicalImage(ctx, db, protocol.SessionID{}, preview) == nil {
 			return errors.New("thumbnail accepted changed metadata or another session")
 		}
+		// The entry index can locate a record even outside its conversation.
+		// Both the image and tool lookups must still check exact membership.
+		missing := preview
+		missing.Entry = "absent-entry"
+		if CheckCanonicalImage(ctx, db, session.ID, missing) == nil {
+			return errors.New("unknown image entry was accepted")
+		}
+		var sequence uint64
+		var raw []byte
+		if err := db.QueryRowContext(ctx, conversationToolEntryQuery, session.ID.String(), turn.String(), preview.Entry).Scan(&sequence, &raw); err != nil {
+			return err
+		}
+		if err := db.QueryRowContext(ctx, conversationToolEntryQuery, protocol.SessionID{}.String(), turn.String(), preview.Entry).Scan(&sequence, &raw); !errors.Is(err, sql.ErrNoRows) {
+			return fmt.Errorf("unexpected cross-session tool lookup: %v", err)
+		}
 		body, err := ReadCanonicalImage(ctx, db, session.ID, preview)
 		if err != nil || !bytes.Equal(body, firstBytes) {
 			return fmt.Errorf("inventory changed canonical preview access: %q, %v", body, err)

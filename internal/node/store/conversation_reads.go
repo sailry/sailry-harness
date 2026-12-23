@@ -116,6 +116,12 @@ func utf8TextPage(text []byte, offset, limit uint64) (string, *uint64, error) {
 	}
 	return string(text[offset:end]), next, nil
 }
+
+// Resolve one tool record before checking its visibility, including on forks.
+const conversationToolEntryQuery = `SELECT e.sequence,e.body FROM agent_events e
+ CROSS JOIN conversation_events h ON h.sequence=e.sequence
+ WHERE h.session=?1 AND e.turn=?2 AND e.id=?3`
+
 func readAgentToolDetail(ctx context.Context, db *sql.Conn, input protocol.CommandReadToolDetailPayload) (protocol.ToolDetailPage, error) {
 	value := protocol.DefaultToolDetailPage()
 	value.Reference = protocol.ToolDetailReference{Session: input.Session, Turn: input.Turn, Entry: input.Entry, Index: input.Index, Call: input.Call, Revision: input.ExpectedRevision}
@@ -130,7 +136,7 @@ func readAgentToolDetail(ctx context.Context, db *sql.Conn, input protocol.Comma
 	}
 	var body []byte
 	var seq uint64
-	err := db.QueryRowContext(ctx, "SELECT e.sequence,e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND e.turn=?2 AND e.id=?3", input.Session.String(), input.Turn.String(), input.Entry).Scan(&seq, &body)
+	err := db.QueryRowContext(ctx, conversationToolEntryQuery, input.Session.String(), input.Turn.String(), input.Entry).Scan(&seq, &body)
 	if errors.Is(err, sql.ErrNoRows) {
 		return value, fault(protocol.ErrorCodeNotFound, "tool detail does not exist")
 	}

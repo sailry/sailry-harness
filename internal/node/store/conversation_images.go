@@ -85,7 +85,9 @@ func projectAgentImages(ctx context.Context, db *sql.Conn, record canonical.Reco
 }
 
 func checkCanonicalImageRef(ctx context.Context, db *sql.Conn, session protocol.SessionID, image protocol.ConversationImage) error {
-	record, err := readBody[canonical.Record](ctx, db, "SELECT e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND e.id=?2", session.String(), image.Entry)
+	// Look up the entry first, then verify membership. Starting from the
+	// conversation scans its full history for each late or missing tile.
+	record, err := readBody[canonical.Record](ctx, db, "SELECT e.body FROM agent_events e CROSS JOIN conversation_events h ON h.sequence=e.sequence WHERE h.session=?1 AND e.id=?2", session.String(), image.Entry)
 	if err != nil {
 		return err
 	}

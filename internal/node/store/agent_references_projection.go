@@ -91,7 +91,7 @@ func boundedReferenceEntry(ctx context.Context, db *sql.Conn, session protocol.S
 		for _, part := range entry.Parts {
 			if part.Kind == "tool_call" || part.Kind == "tool_result" {
 				var body []byte
-				if err := db.QueryRowContext(ctx, "SELECT e.sequence,e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND e.turn=?2 AND e.id=?3", session.String(), entry.Turn.String(), entry.ID).Scan(&sequence, &body); err != nil {
+				if err := db.QueryRowContext(ctx, conversationToolEntryQuery, session.String(), entry.Turn.String(), entry.ID).Scan(&sequence, &body); err != nil {
 					return nil, err
 				}
 				var value canonical.Record
