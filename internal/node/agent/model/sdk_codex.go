@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -38,7 +39,20 @@ func (c *codexCompression) prepare(r *http.Request, raw []byte) (*http.Request, 
 	wire.Header.Set("Content-Encoding", "zstd")
 	wire.ContentLength = int64(packed.size)
 	wire.Body = packed.reader()
-	wire.GetBody = func() (io.ReadCloser, error) { return packed.reader(), nil }
+	// The response can retain its request until the stream ends. The SDK
+	// already owns the immutable JSON for that lifetime. Re-encode only
+	// on transport replay so consumed upload blocks can be collected.
+	ctx, size := r.Context(), packed.size
+	wire.GetBody = func() (io.ReadCloser, error) {
+		replay := compressCodexRequest(ctx, raw)
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if replay == nil || replay.size != size {
+			return nil, errors.New("could not reproduce compressed Codex request")
+		}
+		return replay.reader(), nil
+	}
 	return wire, true
 }
 

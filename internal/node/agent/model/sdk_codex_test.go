@@ -306,3 +306,38 @@ func TestCodexBodyReadersAreIndependent(t *testing.T) {
 		t.Fatalf("interrupted upload = %q, %v", tail, err)
 	}
 }
+
+func TestCodexReplayDuringInterruptedUpload(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	raw := []byte(codexLargePrompt())
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, codexResponsesURL, bytes.NewReader(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	request.Header.Set("Content-Type", "application/json")
+	wire, ok := new(codexCompression).prepare(request, raw)
+	if !ok {
+		t.Fatal("request not compressed")
+	}
+	defer wire.Body.Close()
+	var original bytes.Buffer
+	if _, err := io.CopyN(&original, wire.Body, 300<<10); err != nil {
+		t.Fatal(err)
+	}
+	replay, err := wire.GetBody()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer replay.Close()
+	if _, err := original.ReadFrom(wire.Body); err != nil {
+		t.Fatal(err)
+	}
+	if data, err := io.ReadAll(replay); err != nil || !bytes.Equal(data, original.Bytes()) {
+		t.Fatalf("replay differs from interrupted upload: %v", err)
+	}
+	cancel()
+	if _, err := wire.GetBody(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("replay after cancellation: %v", err)
+	}
+}
