@@ -27,11 +27,11 @@ func (x *conversationActions) DockedResourceRevision() (uint64, string) {
 	return x.dockedScope(x.feedResources(feed))
 }
 
-// The opening page has no live feed. Retain its identity only inside
-// the same panel, until the actual snapshot arrives.
+// Opening and disconnected pages can retain a row only while the panel
+// owns the preview. previewRevision also verifies the offline feed and access.
 func (x *conversationActions) DockedPreviewRevision() (uint64, string) {
 	p := x.r.conversationPresentations[x.cv]
-	if !p.preview || p.offline || p.overlay != nil {
+	if (!p.preview && !p.offline) || p.overlay != nil {
 		return 0, ""
 	}
 	return x.dockedScope(x.previewRevision())
