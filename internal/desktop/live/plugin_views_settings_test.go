@@ -8,6 +8,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -149,5 +151,39 @@ func TestPluginSettingsViewRecovery(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestPluginSecretBindings(t *testing.T) {
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{1}
+	root := pluginWindowFixture(t, &pluginViewTestNode{snapshot: snapshot})
+	schema := &pluginSchemaSettings{fields: []viewmodel.Setting{{Name: "token", Title: "Token", Kind: "secret", Set: true}}, secrets: map[string]int{}}
+	cat := i18n.New()
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, cat)
+		ui.Column().Children(func() { root.bindPluginSchema(c, pluginSettingsEntry{owner: root}, schema) })
+	}, 720, 400, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	before := len(tt.Remakes())
+	for range 4 {
+		root.App.Notify()
+		tt.Frame()
+	}
+	tt.SetDark(true)
+	tt.Frame()
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && strings.Contains(r.At, "plugin_views_settings.go:") {
+			t.Fatalf("replaced secret form: %+v", r)
+		}
+	}
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	for _, key := range []string{"plugins_settings_configured", "settings_save"} {
+		if !tt.HasText(cat.In("zh-CN", key)) {
+			t.Fatalf("missing %s: %q", key, tt.Texts())
+		}
 	}
 }

@@ -213,14 +213,19 @@ func (r *Runtime) renderPluginSchema(view *ui.Context, entry pluginSettingsEntry
 	if schema == nil {
 		return
 	}
+	r.bindPluginSchema(view, entry, schema)
+}
+
+func (r *Runtime) bindPluginSchema(view *ui.Context, entry pluginSettingsEntry, schema *pluginSchemaSettings) {
 	type schemaKey struct {
-		loading, pending, failed bool
-		reference                protocol.PluginReference
+		loading, pending, failed, connected bool
+		reference                           protocol.PluginReference
 	}
-	ui.DynamicOn(func() schemaKey {
+	state := ui.NewMemo(func() schemaKey {
 		r.App.Observe()
-		return schemaKey{schema.loading, schema.pending, schema.failure != nil, schema.reference}
-	}, func(schemaKey) { r.mountPluginSchema(view, entry, schema) })
+		return schemaKey{schema.loading, schema.pending, schema.failure != nil, entry.owner.controller.Connected(), schema.reference}
+	})
+	ui.Dynamic(func() { state.Get(); r.mountPluginSchema(view, entry, schema) })
 }
 func (r *Runtime) mountPluginSchema(view *ui.Context, entry pluginSettingsEntry, schema *pluginSchemaSettings) {
 	if schema.loading {
@@ -267,7 +272,7 @@ func (r *Runtime) mountPluginSchema(view *ui.Context, entry pluginSettingsEntry,
 						if choice == 2 {
 							key = "plugins_settings_clear_effect"
 						}
-						ui.Text(i18n.T(view, key)).Style(sty.FontSize(kit.RowFont), sty.TextColor(theme.Of(view).MutedForeground))
+						ui.Text(func() string { return i18n.T(view, key) }).Style(sty.FontSize(kit.RowFont), sty.TextColor(func() sty.Color { return theme.Of(view).MutedForeground }))
 					}
 				})
 			default:

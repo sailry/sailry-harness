@@ -42,6 +42,7 @@ func TestInlineVideoFailureRetainsActionsDuringOutput(t *testing.T) {
 		{Text: "Output"},
 	}}}}
 	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, i18n.New())
 		theme.Apply(c, "", theme.Light)
 		conversation.View(c, state, "session", turns, session, a)
 	}, 920, 810, "en")

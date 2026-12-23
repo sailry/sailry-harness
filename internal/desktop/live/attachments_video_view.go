@@ -52,8 +52,10 @@ func (r *Runtime) resolveConversationVideo(stage ui.Element, session string, fil
 			stage.DrawOver(nil)
 			player := value.player
 			ui.Show(func() bool { return value.failed || player.Err() != nil }, func() {
-				box := ui.Box().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center))
-				kit.GeneratedMediaPlaceholder(c, box, icons.Video, i18n.T(c, "artifact_preview_failed"))
+				ui.Dynamic(func() {
+					box := ui.Box().Style(s.Size(s.Fill), s.Align(s.Center), s.Justify(s.Center))
+					kit.GeneratedMediaPlaceholder(c, box, icons.Video, i18n.T(c, "artifact_preview_failed"))
+				})
 			}, func() {
 				ui.Video(player).Fit(ui.Contain).Style(s.Size(s.Fill)).PassThrough(true)
 				ui.Show(player.Ready, func() {

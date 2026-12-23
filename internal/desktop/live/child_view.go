@@ -36,7 +36,9 @@ func (r *Runtime) renderLiveChild(c *ui.Context, id string) {
 	r.App.BindSession(id, update)
 	ui.DynamicOn(state.Get, func(p childProjection) {
 		if p.status != "" {
-			kit.Result(c, kit.ResultProps{Title: i18n.T(c, p.status)}).Style(style.Grow(1), style.Justify(style.Center))
+			ui.Dynamic(func() {
+				kit.Result(c, kit.ResultProps{Title: i18n.T(c, p.status)}).Style(style.Grow(1), style.Justify(style.Center))
+			})
 			return
 		}
 		if p.cv != nil {
