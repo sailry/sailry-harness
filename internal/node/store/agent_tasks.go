@@ -215,7 +215,7 @@ func submitTask(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID,
 	if err = validateAgentInput(input.Message); err != nil {
 		return protocol.Output{}, nil, err
 	}
-	out, events, err := submitTaskMessage(ctx, db, node, caller, request, session, input.Message)
+	out, events, err := submitTaskMessage(ctx, db, node, caller, request, session, input.Message, true)
 	if err == nil && followUp != nil {
 		turn := out.Data.(protocol.QueuedTurn)
 		_, err = db.ExecContext(ctx, `INSERT INTO project_task_followups(task,revision,fingerprint,turn) VALUES(?,?,?,?)`, followUp.ID.String(), *input.ExpectedDeliveryRevision, fingerprint[:], turn.ID.String())
@@ -223,13 +223,25 @@ func submitTask(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID,
 	return out, events, err
 }
 
-func submitTaskMessage(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID, request protocol.Request, session protocol.Session, message protocol.ConversationInput) (protocol.Output, []protocol.Event, error) {
-	turn, err := insertTaskReplies(ctx, db, node, caller, request, session, message, true)
+func submitTaskMessage(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID, request protocol.Request, session protocol.Session, message protocol.ConversationInput, ready bool) (protocol.Output, []protocol.Event, error) {
+	var events []protocol.Event
+	if request.Plugin == nil && message.ExternalSender == nil && session.Association.IsDirectoryDiscussion() {
+		var err error
+		events, err = resumeContactOnSend(ctx, db, &session)
+		if err != nil {
+			return protocol.Output{}, nil, err
+		}
+	}
+	turn, err := insertTaskReplies(ctx, db, node, caller, request, session, message, ready)
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
 	activity, err := readActivity(ctx, db, session.ID)
-	return protocol.Output{Kind: "queued_turn", Data: turn}, []protocol.Event{{Kind: "turn_queued", Data: protocol.EventTurnQueuedPayload{Activity: &activity, Turn: turn}}}, err
+	if err != nil {
+		return protocol.Output{}, nil, err
+	}
+	events = append(events, protocol.Event{Kind: "turn_queued", Data: protocol.EventTurnQueuedPayload{Activity: &activity, Turn: turn}})
+	return protocol.Output{Kind: "queued_turn", Data: turn}, events, nil
 }
 
 // All speakers' captures, attachments and ordered queue entries are admitted

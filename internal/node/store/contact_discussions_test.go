@@ -632,3 +632,127 @@ func TestReadOnlyDirectoryHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestContactHistoryResumesOnlyOnAcceptedUserMessage(t *testing.T) {
+	storage, node, base, _, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	rule := DirectoryDiscussionRegistration{DirectoryDiscussion: DirectoryDiscussion{
+		Namespace: "native-product", Kind: "designer", Directory: DirectoryRole, ReadOnlyHistory: true, ResumeHistoryOnSend: true,
+	}, Module: "fixture"}
+	ctx := WithDirectoryDiscussions(t.Context(), DirectoryDiscussions{{rule.Namespace, rule.Kind}: rule})
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		_, role, err := putGroupRecipient(ctx, db, "design", base.Config)
+		if err != nil {
+			return err
+		}
+		a := protocol.ConversationAssociation{Namespace: rule.Namespace, Kind: rule.Kind, ID: role.ID.String()}
+		draft := protocol.DefaultConversationStart()
+		draft.Association = &a
+		first, _, err := StartModuleSession(ctx, db, node, storage.Profile, rule.Module, draft, "seed", now)
+		if err != nil {
+			return err
+		}
+		cmd := func(kind string, data any) (protocol.Output, error) {
+			return queueFixtureCommand(ctx, db, storage, node, kind, data, now)
+		}
+		draft.Message.Text = "New topic"
+		out, err := cmd("start_session", &draft)
+		if err != nil {
+			return err
+		}
+		second := out.Data.(protocol.QueuedTurn)
+		check := func(current, history protocol.SessionID) error {
+			got, err := DefaultDirectorySession(ctx, db, a.Namespace, a.Kind, a.ID)
+			if err != nil || got != current {
+				return fmt.Errorf("default recipient = %v, want %v: %v", got, current, err)
+			}
+			old, err := ReadSession(ctx, db, history)
+			if err != nil || !old.Archived {
+				return fmt.Errorf("previous session %v still active: %v", history, err)
+			}
+			return nil
+		}
+		old, err := ReadSession(ctx, db, first)
+		if err != nil {
+			return err
+		}
+		msg := protocol.ConversationInput{Text: "Continue the original topic"}
+		send := &protocol.CommandSubmitTurnPayload{Session: first, ExpectedRevision: old.Revision, Message: msg}
+		if _, _, err := QueueModuleTurn(ctx, db, node, rule.Module, first, msg, protocol.TurnOrigin{Label: "Update"}, "wake", true, now); err == nil {
+			return errors.New("a module wake resumed history")
+		}
+		var f *protocol.Fault
+		if _, err := cmd("submit_turn", send); !errors.As(err, &f) || f.Code != protocol.ErrorCodeBusy {
+			return fmt.Errorf("replaced busy session: %v", err)
+		}
+		if _, err := cmd("stop_turn", &protocol.CommandStopTurnPayload{Turn: second.ID}); err != nil {
+			return err
+		}
+		// Binding fails after the rotation and turn insertion. Neither change
+		// may survive the rejected command.
+		send.Message.Attachments = []protocol.AttachmentID{protocol.NewAttachmentID()}
+		if _, err := cmd("submit_turn", send); err == nil {
+			return errors.New("missing attachment admitted")
+		}
+		if err := check(second.Session, first); err != nil {
+			return err
+		}
+		send.Message = msg
+		req := protocol.NewRequest(node, protocol.Command{Kind: "submit_turn", Data: send})
+		body, err := encode(req)
+		if err != nil {
+			return err
+		}
+		if _, err = db.ExecContext(ctx, "INSERT INTO requests(caller,id,body,status) VALUES(?1,?2,?3,'admitted')", node[:], req.ID.String(), body); err != nil {
+			return err
+		}
+		out, events, err := ExecuteAgentCommand(ctx, db, node, storage.Profile, node, req, now)
+		if err != nil {
+			return err
+		}
+		turn := out.Data.(protocol.QueuedTurn)
+		if turn.Session != first || turn.Revision != old.Revision+1 || turn.Roles.SelectedRole != role.ID {
+			return errors.New("turn did not use the original contact and restored revision")
+		}
+		if len(events) != 3 || events[0].Kind != "session_changed" || events[1].Kind != "session_changed" || events[2].Kind != "turn_queued" {
+			return fmt.Errorf("expected both session changes before queued turn, got %d events", len(events))
+		}
+		prev, next := events[0].Data.(*protocol.Session), events[1].Data.(*protocol.Session)
+		if !prev.Archived || prev.ID != second.Session || next.Archived || next.ID != first || next.Revision != turn.Revision {
+			return errors.New("rotation published inconsistent sessions")
+		}
+		if err := check(first, second.Session); err != nil {
+			return err
+		}
+		if _, err := cmd("stop_turn", &protocol.CommandStopTurnPayload{Turn: turn.ID}); err != nil {
+			return err
+		}
+		if _, err := cmd("submit_turn", send); err == nil {
+			return errors.New("stale revision admitted")
+		}
+		other, err := ReadSession(ctx, db, second.Session)
+		if err != nil {
+			return err
+		}
+		out, err = cmd("queue_turn", &protocol.CommandQueueTurnPayload{Session: other.ID, ExpectedRevision: other.Revision, Message: msg, AutoStart: true})
+		if err != nil {
+			return err
+		}
+		if err := check(other.ID, first); err != nil {
+			return err
+		}
+		if _, err := cmd("stop_turn", &protocol.CommandStopTurnPayload{Turn: out.Data.(protocol.QueuedTurn).ID}); err != nil {
+			return err
+		}
+		// Older hosts could leave both rows active. Selecting the older one
+		// must retire the newer row even in that case.
+		if _, err := db.ExecContext(ctx, "UPDATE sessions SET state='active' WHERE id=?1", first.String()); err != nil {
+			return err
+		}
+		if _, err := cmd("submit_task", &protocol.CommandSubmitTaskPayload{Session: first, Message: msg}); err != nil {
+			return err
+		}
+		return check(first, other.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -116,12 +116,7 @@ func ExecuteAgentCommand(ctx context.Context, db *sql.Conn, node protocol.NodeID
 		if err = validateAgentInput(message); err != nil {
 			return protocol.Output{}, nil, err
 		}
-		turn, err := insertTaskReplies(ctx, db, node, caller, request, session, message, ready)
-		if err != nil {
-			return protocol.Output{}, nil, err
-		}
-		activity, err := readActivity(ctx, db, id)
-		return protocol.Output{Kind: "queued_turn", Data: turn}, []protocol.Event{{Kind: "turn_queued", Data: protocol.EventTurnQueuedPayload{Activity: &activity, Turn: turn}}}, err
+		return submitTaskMessage(ctx, db, node, caller, request, session, message, ready)
 	case "compact_context":
 		v := request.Command.Data.(*protocol.CommandCompactContextPayload)
 		session, err := checkedSession(ctx, db, v.Session, v.ExpectedRevision)

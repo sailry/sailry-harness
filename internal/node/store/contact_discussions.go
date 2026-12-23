@@ -208,6 +208,44 @@ func currentDirectoryDestination(ctx context.Context, db *sql.Conn, session prot
 	return current == session.ID, err
 }
 
+// resumeContactOnSend runs only in the user message writer transaction.
+// A refused turn rolls back both sides of the switch. Keep the same session
+// ID, worktree and history, and capture the turn against the new revision.
+func resumeContactOnSend(ctx context.Context, db *sql.Conn, session *protocol.Session) ([]protocol.Event, error) {
+	a := session.Association
+	if a.Directory != DirectoryRole || a.Channel != nil || a.Members != nil || session.Project != nil || session.Delegation != nil {
+		return nil, nil
+	}
+	rule, err := directoryRule(ctx, a)
+	if err != nil || !rule.ResumeHistoryOnSend || !rule.ReadOnlyHistory || rule.MultiSession {
+		return nil, err
+	}
+	if err := CheckSessionAccess(ctx, db, session.ID); err != nil {
+		return nil, err
+	}
+	// Older nodes may have left more than one active session. Retire the
+	// other rows even when the chosen session is already marked active.
+	events, err := archivePreviousDirectorySessions(ctx, db, a, session.ID)
+	if err != nil || !session.Archived {
+		return events, err
+	}
+	session.Activity, err = readActivity(ctx, db, session.ID)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := db.ExecContext(ctx, "UPDATE sessions SET state='active' WHERE id=?1", session.ID.String()); err != nil {
+		return nil, err
+	}
+	session.Archived = false
+	projectDiscussionSession(ctx, session)
+	out, changed, err := reviseSession(ctx, db, *session)
+	if err != nil {
+		return nil, err
+	}
+	*session = out.Data.(protocol.Session)
+	return append(events, changed...), nil
+}
+
 // archivePreviousDirectorySessions enforces single-session directories.
 // Independent project task execution sessions are unaffected.
 func archivePreviousDirectorySessions(ctx context.Context, db *sql.Conn, a *protocol.ConversationAssociation, keep protocol.SessionID) ([]protocol.Event, error) {

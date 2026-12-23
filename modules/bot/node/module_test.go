@@ -84,6 +84,9 @@ func TestModuleDirectoryDiscussionsAndHooks(t *testing.T) {
 		if d.Namespace != "sailry-code" {
 			t.Fatalf("discussion namespace = %q, want sailry-code", d.Namespace)
 		}
+		if !d.ReadOnlyHistory || d.ResumeHistoryOnSend != (d.Directory == contract.DirectoryRole) {
+			t.Fatalf("unexpected history policy for %s", d.Kind)
+		}
 		if !d.FullConversationTools {
 			t.Fatalf("discussion %q FullConversationTools = false, want true", d.Kind)
 		}

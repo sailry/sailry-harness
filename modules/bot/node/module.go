@@ -52,6 +52,7 @@ func (m module) DirectoryDiscussions() []contract.DirectoryDiscussion {
 			Kind:                  bot.BotDeskAssociation,
 			Directory:             contract.DirectoryRole,
 			ReadOnlyHistory:       true,
+			ResumeHistoryOnSend:   true,
 			FullConversationTools: true,
 			ResolveTaskOwner:      m.cfg.resolveTaskOwner,
 		},

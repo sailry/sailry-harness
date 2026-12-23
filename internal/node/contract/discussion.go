@@ -33,6 +33,10 @@ type DirectoryDiscussion struct {
 	// ReadOnlyHistory rotates idle conversations on a new user start and
 	// prevents restoring old transcripts as independent writable sessions.
 	ReadOnlyHistory bool
+	// ResumeHistoryOnSend lets a direct user message rotate a single
+	// contact back to its original session. History stays closed to wakes,
+	// deliveries and independent restores.
+	ResumeHistoryOnSend bool
 	// FullConversationTools opts this directory discussion into the ordinary
 	// conversation toolset (shell/command tools, HTML documents & previews,
 	// web-search, browser, memory, reminders, scheduled tasks, builtins, MCP,
