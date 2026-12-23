@@ -130,3 +130,35 @@ func TestIndicatorPressSurvivesAdjacentMeterChange(t *testing.T) {
 		t.Fatalf("lost context press while budget updated: toggle=%q, %q", toggled, tt.Texts())
 	}
 }
+
+func TestUnavailableCommandPanelTracksUpdates(t *testing.T) {
+	uitest.Parallel(t)
+	state := composer.New("")
+	offline := false
+	state.ActivityCallbacks = &composer.ActivityCallbacks{CommandState: func() (bool, bool) { return false, offline }}
+	ctx := &composer.Context{Activity: composer.Activity{Commands: []composer.Command{{ID: "work", Command: "run tests"}}}}
+	tt := trayOf(state, &owner{}, "en", func() *composer.Context { return ctx })
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	settle(tt)
+	name := i18n.In("en", "background_one")
+	trigger, ok := tt.AccessByRole(ui.RoleButton, name)
+	if !ok {
+		t.Fatalf("no command trigger: %v", tt.Texts())
+	}
+	p := trigger.Bounds.Center()
+	tt.MoveTo(p)
+	tt.Press(p, 0)
+	state.Refresh(composer.ActivityPart)
+	tt.Frame()
+	tt.Release(p)
+	settle(tt)
+	for _, next := range []bool{true, false, true} {
+		offline = next
+		state.Refresh(composer.ActivityPart)
+		tt.Frame()
+		if tt.HasText(i18n.In("en", "background_unavailable")) != offline {
+			t.Fatalf("unavailable=%v: %q", offline, tt.Texts())
+		}
+	}
+}

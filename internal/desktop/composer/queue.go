@@ -324,7 +324,9 @@ func (s *State) queueList(c *ui.Context, ctx *Context, actions Actions) {
 					s.queue.generation++
 					actions.MoveQueued(list[to].ID, after(list, list[to].ID))
 				},
-			}, func(item Queued, handle func()) { s.queueRow(c, ctx, actions, item, handle) })
+			}, func(item Queued, handle func()) {
+				ui.Dynamic(func() { s.queueRow(c, ctx, actions, item, handle) })
+			})
 		}
 		if ctx.Outgoing != nil {
 			s.outgoingRow(c, *ctx.Outgoing)

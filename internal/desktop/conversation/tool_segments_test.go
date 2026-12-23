@@ -5,7 +5,9 @@ import (
 	"testing"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestToolSegmentsKeepBoundariesAndBorrowFrame(t *testing.T) {
@@ -65,9 +67,12 @@ func TestToolGroupRetainsOpenCallAcrossKindChange(t *testing.T) {
 	projection := ui.NewSignal(0)
 	tester := ui.NewTester(func() {
 		c := ui.Current()
+		i18n.Bind(c, nil)
 		theme.Apply(c, "", theme.Light)
 		ui.DynamicOn(projection.Get, func(int) { s.detailedTools(c, calls) })
 	}, 800, 600)
+	defer tester.Close()
+	defer uitest.CheckSignals(t, tester)
 	tester.SetLocale("en")
 	tester.SetPreferences(ui.Preferences{ReduceMotion: true})
 	s.setOpen("", "tool-run-a", true)

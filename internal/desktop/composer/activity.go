@@ -490,7 +490,7 @@ func (s *State) commandActivity(c *ui.Context, ctx *Context, actions Actions) {
 		open := activityToggle(trigger, &s.act.commands)
 		activityPanel(c, trigger, open, 400, 8, func() {
 			ui.Show(func() bool { return current.Get().unavailable }, func() {
-				ui.Text(i18n.T(c, "background_unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+				ui.Text(func() string { return i18n.T(c, "background_unavailable") }).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }))
 			})
 			ui.ScrollView().Style(style.MaxHeight(320), style.Gap(4)).Children(func() {
 				expanded := ui.NewSignal(s.act.command)
@@ -603,7 +603,7 @@ func (s *State) serviceKey(name string) string {
 // forward, busy state and accessible command description.
 func (s *State) serviceButton(c *ui.Context, item service, connected bool, actions Actions, open *ui.Signal[bool]) {
 	label, busy := item.label, item.busy
-	name := i18n.T(c, "port_mappings") + ": " + strconv.Itoa(item.port)
+	name := func() string { return i18n.T(c, "port_mappings") + ": " + strconv.Itoa(item.port) }
 	key := s.serviceKey("service-" + strconv.Itoa(item.port))
 	content := func() {
 		if busy {
@@ -615,7 +615,7 @@ func (s *State) serviceButton(c *ui.Context, item service, connected bool, actio
 	}
 	var button ui.Element
 	if open != nil {
-		button = kit.Ghost(c, name, false).Key(key).Style(style.Width(style.Fill)).Style(style.Height(26), style.Padding(0, 8), style.Gap(8), style.Justify(style.Start)).Children(content)
+		button = kit.GhostLook(c, ui.ButtonBase().Label(name), false).Key(key).Style(style.Width(style.Fill)).Style(style.Height(26), style.Padding(0, 8), style.Gap(8), style.Justify(style.Start)).Children(content)
 	} else {
 		button = chipLook(c, ui.ButtonBase().Key(key).Label(name), false, content).Style(style.Padding(0, 7))
 	}
@@ -690,7 +690,7 @@ func (s *State) commandRow(c *ui.Context, cmd commandHeader, connected bool, act
 				return cb != nil && cb.CommandError != nil && cb.CommandError(cmd.ID)
 			}
 			ui.Show(failed, func() {
-				ui.Text(i18n.T(c, "background_unavailable")).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
+				ui.Text(func() string { return i18n.T(c, "background_unavailable") }).Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 			}, func() {
 				ui.Show(func() bool { return output() != "" }, func() {
 					ui.ScrollView().Style(style.MaxHeight(160), style.Margin(6, 0, 4, 0), style.Padding(8, 12), style.Radius(p.Radius), style.Background(p.Background)).Children(func() {

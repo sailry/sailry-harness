@@ -404,8 +404,10 @@ func (s *State) card(c *ui.Context, a *Attachment, open func(), actions Actions)
 				})
 			}
 			if a.Status != Removing && a.Status != Publishing {
-				ui.Show(func() bool { return hover.Get() || failed }, func() {
-					round(c, p, "remove", icons.Close, i18n.T(c, "chat_attachment_remove"), func() { s.remove(a, actions) })
+				ui.Dynamic(func() {
+					if failed || hover.Get() {
+						round(c, p, "remove", icons.Close, i18n.T(c, "chat_attachment_remove"), func() { s.remove(a, actions) })
+					}
 				})
 			}
 		})

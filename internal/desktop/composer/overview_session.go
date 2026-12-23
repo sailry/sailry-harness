@@ -22,7 +22,7 @@ func (o *Overview) BindSession(c *ui.Context, s *State, ctx *Context, title stri
 		o.model = o.Usage.Model
 	}
 	if !ctx.Readonly && !ctx.HideDevelopment && !ctx.modeHidden() {
-		o.permission = i18n.T(c, Permissions[s.effectivePermission()].label)
+		o.permission = Permissions[s.effectivePermission()].label
 	}
 }
 
@@ -57,8 +57,9 @@ func (o *Overview) sessionInfo(c *ui.Context) {
 			if o.permission != "" {
 				ui.Box().Style(style.Width(1), style.Height(13), style.MarginX(6), style.Shrink(0), style.Background(p.Border))
 				ui.Icon(icons.Shield).Style(style.FontSize(15), style.Shrink(0))
-				permission := ui.Text(o.permission).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
-				kit.Tooltip(c, permission, o.permission)
+				label := i18n.T(c, o.permission)
+				permission := ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+				kit.Tooltip(c, permission, label)
 			}
 		})
 	}, nil)

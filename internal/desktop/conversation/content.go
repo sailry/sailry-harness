@@ -346,8 +346,9 @@ func (s *State) searchResult(c *ui.Context, id string) {
 		s.resultMD.Theme, s.resultMD.OnLink = options.Theme, options.OnLink
 	}
 	kit.Dialog(c, open, func(panel ui.Element) {
-		panel.Label(i18n.T(c, "chat_search_result"))
-		kit.DialogHeader(c, i18n.T(c, "chat_search_result"))
+		title := ui.NewMemo(func() string { return i18n.T(c, "chat_search_result") })
+		panel.Label(title.Get)
+		ui.Dynamic(func() { kit.DialogHeader(c, title.Get()) })
 		ui.ScrollView().Key("search-answer").Style(style.Width(640), style.MaxWidth(style.Fill), style.MaxHeight(480)).Children(func() {
 			ui.Column().Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
 				if strings.TrimSpace(b.Text) != "" {

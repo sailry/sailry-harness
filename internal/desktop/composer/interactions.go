@@ -653,11 +653,12 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 	interactionPanel(c, trigger, &in.question, 16, func() {
 		maxH := func() float32 { return max(min(c.Size().Get().Height/2, 420), 160) }
 		ui.ScrollView().Style(style.Gap(16), style.MaxHeight(maxH), style.Shrink(1)).Children(func() {
-			prompt := q.Prompt
-			if q.Kind == AskPlan {
-				prompt = i18n.T(c, "plan_execute_confirm")
-			}
-			ui.Text(prompt).Style(style.FontSize(kit.RowFont))
+			ui.Text(func() string {
+				if q.Kind == AskPlan {
+					return i18n.T(c, "plan_execute_confirm")
+				}
+				return q.Prompt
+			}).Style(style.FontSize(kit.RowFont))
 			// MyGo fills an unchecked box or radio with the theme's
 			// Background, the window's darkest color; on the panel they
 			// take the panel's surface instead.
@@ -707,7 +708,7 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 					}
 				})
 				if q.Other || len(q.Options) == 0 {
-					input := i18n.T(c, "interaction_input")
+					input := func() string { return i18n.T(c, "interaction_input") }
 					ui.TextAreaBase(in.draft).Placeholder(input).Lines(1, 4).OnChange(func() { in.text = in.draft.Peek() }).Label(input).
 						Style(style.PlaceholderColor(p.HeadingInk()), style.FontSize(14), style.Padding(8), style.Radius(p.Radius), style.BorderWidth(1), style.BorderColor(p.Border)).
 						Disabled(func() bool { return locked || len(q.Options) > 0 && !in.otherSelected(q) })
@@ -715,36 +716,38 @@ func (s *State) ask(c *ui.Context, q *Ask, actions Actions) {
 			}
 		})
 
-		ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
-			held := q.Disabled || q.Busy
-			cannotRespond := held || q.Check != nil
-			if q.Declinable {
-				outlined(c, i18n.T(c, "question_decline")).Disabled(cannotRespond).OnClick(func() { actions.DeclineQuestion(q.ID) })
-			}
-			if q.Kind == AskPlan {
-				outlined(c, i18n.T(c, "interaction_continue")).Disabled(cannotRespond).OnClick(func() { actions.Answer(q.ID, Answer{}) })
-			} else {
-				outlined(c, i18n.T(c, "interaction_cancel")).Disabled(cannotRespond).OnClick(func() { actions.CancelQuestion(q.ID) })
-			}
-			submit := i18n.T(c, "interaction_submit")
-			switch {
-			case q.Check != nil:
-				submit = i18n.T(c, "host_check_status")
-			case q.Retry:
-				submit = i18n.T(c, "chat_retry")
-			case q.Kind == AskPlan:
-				submit = i18n.T(c, "interaction_start")
-			case q.Kind == AskLink:
-				submit = i18n.T(c, "question_open_url")
-			}
-			kit.Primary(c, submit, held).Disabled(func() bool { return held || q.Check == nil && s.answer(q) == nil }).Style(style.Height(28), style.Radius(14)).Children(func() { busyLabel(c, submit, q.Busy) }).OnClick(func() {
-				if q.Check != nil {
-					q.Check()
-					return
+		ui.Dynamic(func() {
+			ui.Row().Style(style.Gap(8), style.Justify(style.End)).Children(func() {
+				held := q.Disabled || q.Busy
+				cannotRespond := held || q.Check != nil
+				if q.Declinable {
+					outlined(c, i18n.T(c, "question_decline")).Disabled(cannotRespond).OnClick(func() { actions.DeclineQuestion(q.ID) })
 				}
-				if a := s.answer(q); a != nil {
-					actions.Answer(q.ID, *a)
+				if q.Kind == AskPlan {
+					outlined(c, i18n.T(c, "interaction_continue")).Disabled(cannotRespond).OnClick(func() { actions.Answer(q.ID, Answer{}) })
+				} else {
+					outlined(c, i18n.T(c, "interaction_cancel")).Disabled(cannotRespond).OnClick(func() { actions.CancelQuestion(q.ID) })
 				}
+				submit := i18n.T(c, "interaction_submit")
+				switch {
+				case q.Check != nil:
+					submit = i18n.T(c, "host_check_status")
+				case q.Retry:
+					submit = i18n.T(c, "chat_retry")
+				case q.Kind == AskPlan:
+					submit = i18n.T(c, "interaction_start")
+				case q.Kind == AskLink:
+					submit = i18n.T(c, "question_open_url")
+				}
+				kit.Primary(c, submit, held).Disabled(func() bool { return held || q.Check == nil && s.answer(q) == nil }).Style(style.Height(28), style.Radius(14)).Children(func() { busyLabel(c, submit, q.Busy) }).OnClick(func() {
+					if q.Check != nil {
+						q.Check()
+						return
+					}
+					if a := s.answer(q); a != nil {
+						actions.Answer(q.ID, *a)
+					}
+				})
 			})
 		})
 	})

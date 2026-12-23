@@ -673,7 +673,7 @@ func (s *State) input(c *ui.Context, ctx *Context, actions Actions, submit func(
 		}
 		return i18n.T(c, "composer")
 	}).ReadOnly(func() bool { s.observe(DraftPart); return ctx.Readonly || ctx.AwaitingWelcome })
-	area.Label(i18n.T(c, "composer")).Style(style.FontSize(14), style.LineHeight(1.5), style.Padding(0, 4), style.MinHeight(ctx.EditorMinHeight), editorColors(c))
+	area.Label(func() string { return i18n.T(c, "composer") }).Style(style.FontSize(14), style.LineHeight(1.5), style.Padding(0, 4), style.MinHeight(ctx.EditorMinHeight), editorColors(c))
 	s.area = area
 	ui.OnCleanup(func() {
 		if s.area == area {

@@ -680,13 +680,13 @@ func (m *sessionMount) withSession(build func()) {
 			return ok
 		}
 		s.md.Preview = func(c *ui.Context, dest string) func(ui.Element) {
-			var tipText string
+			var tipText func() string
 			if sessionLink != nil && sessionLink(dest) {
-				tipText = i18n.T(c, "notification_open_conversation")
+				tipText = func() string { return i18n.T(c, "notification_open_conversation") }
 			} else if dec, ok := resolveDecoration(c, dest); ok && !dec.HideTooltip && strings.TrimSpace(dec.Tooltip) != "" {
-				tipText = strings.TrimSpace(dec.Tooltip)
-			}
-			if tipText == "" {
+				text := strings.TrimSpace(dec.Tooltip)
+				tipText = func() string { return text }
+			} else {
 				return nil
 			}
 			return func(tip ui.Element) {

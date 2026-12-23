@@ -21,13 +21,15 @@ func TestOverviewGalleryInvertsActiveView(t *testing.T) {
 	uitest.Parallel(t)
 	var s OverviewState
 	tt := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, nil)
 		theme.Apply(c, "", theme.System)
 		ui.Row().Style(style.Size(style.Fill), style.Align(style.Start), style.Background(func() style.Color { return theme.Of(c).Background })).Children(func() {
-			s.galleryActions(c)
+			ui.Dynamic(func() { s.galleryActions(c) })
 			ui.Box().Style(style.Size(8), style.Background(func() style.Color { return theme.Of(c).Foreground }))
 		})
 	}, 96, 48, 1, "en", uitest.Quiet)
 	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
 	for _, night := range []bool{true, false} {
 		tt.SetDark(night)
 		for _, x := range []int{16, 48, 16} {

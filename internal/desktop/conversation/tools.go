@@ -318,9 +318,8 @@ func (s *State) detailedTools(c *ui.Context, calls []Call) {
 			s.row(c, run[0])
 			return
 		}
-		head := conciseSummary(c, run)
 		s.wrapping(c, "tool-run-"+run[0].ID, false, func(h *toolHeading) {
-			h.summary(c, head)
+			h.summary(c, conciseSummary(c, run))
 		}, 8, 8, func(rail ui.Element) {
 			s.toolRunBody(c, rail, func() []Call { return run })
 		})
