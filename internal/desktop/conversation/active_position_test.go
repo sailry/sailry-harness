@@ -246,3 +246,60 @@ func TestUnversionedStreamKeepsAttachmentsAcrossPageMoves(t *testing.T) {
 		t.Fatalf("stale input: %q", tt.Texts())
 	}
 }
+
+type historyReader struct {
+	movingFeed
+	spoken string
+}
+
+func (a *historyReader) Read(_ string, text string) { a.spoken = text }
+
+func TestPrependingPicturesKeepsReadersAndUpdatesReadAloud(t *testing.T) {
+	s, feed := New(), &historyReader{}
+	feed.generation, feed.revision = 1, 1
+	mounted, retired := 0, 0
+	session := &Session{ResolveImage: func(_ string, im Image) Image {
+		if im.ID == "tail" && !im.ThumbnailFactsOnly() {
+			mounted++
+			ui.OnCleanup(func() { retired++ })
+		}
+		return im
+	}}
+	picture := func(id string) Block {
+		return Block{Kind: ImagesBlock, Images: []Image{{ID: id, Name: id, Width: 120, Height: 80}}}
+	}
+	turns := []Turn{{ID: "done", Reply: Reply{Status: Completed, Blocks: []Block{{Text: "End"}, picture("tail")}}}}
+	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Dark); View(c, s, "chat", turns, session, feed) }, 1024, 1450, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	tt.Frame()
+	loaded, closed := mounted, retired
+	if loaded <= closed {
+		t.Fatal("tail image did not mount")
+	}
+	expected := "End"
+	for i := range 4 {
+		text := fmt.Sprintf("Earlier %d", i)
+		expected = text + "\n\n" + expected
+		turns[0].Reply.Blocks = append([]Block{{Text: text}, picture(text + ".png")}, turns[0].Reply.Blocks...)
+		feed.generation++
+		checkRowRefresh(t, tt, false, func() { s.UpdateSession("chat", turns, session, feed) })
+		tt.Frame()
+		if !tt.HasText(text) || !tt.HasText("End") || mounted != loaded || retired != closed {
+			t.Fatalf("page %d lost the suffix: readers %d/%d initially %d/%d, %v", i, mounted, retired, loaded, closed, tt.Texts())
+		}
+	}
+	if err := tt.Click(i18n.In("en", "reader_read")); err != nil {
+		t.Fatal(err)
+	}
+	if feed.spoken != expected {
+		t.Fatalf("read %q, want %q", feed.spoken, expected)
+	}
+	turns[0].Reply.Blocks[len(turns[0].Reply.Blocks)-2].Text = "Corrected"
+	feed.generation++
+	checkRowRefresh(t, tt, true, func() { s.UpdateSession("chat", turns, session, feed) })
+	if !tt.HasText("Corrected") || tt.HasText("End") {
+		t.Fatal("changed suffix was retained")
+	}
+}

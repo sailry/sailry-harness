@@ -544,6 +544,7 @@ type turnCache struct {
 	changes      func() *Changes
 	mount        *sessionMount
 	binding      *replyBinding
+	pagedAnswer  func() int
 	boundWork    bool
 	published    *ui.Memo[bool]
 	directImages bool
@@ -779,6 +780,16 @@ func (l *transcriptList) view() ui.Element {
 			defer func() { s.cache = previous }()
 			m.withSession(func() {
 				t := m.turns[i]
+				cache.pagedAnswer = nil
+				if pos.text != nil && pos.text.paged {
+					cache.pagedAnswer = ui.NewMemo(func() int {
+						m.revision.Get()
+						if current := position.Get().text; current == pos.text {
+							return len(current.blocks)
+						}
+						return 0
+					}).Get
+				}
 				if pos.text != nil {
 					pos.text.bind(&t)
 				}

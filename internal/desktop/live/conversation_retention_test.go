@@ -579,11 +579,12 @@ func TestTranscriptInputHandoffRejectsMissingAndReplacedFiles(t *testing.T) {
 // Filling one long turn can take several read_turn responses. The other
 // mounted turn owns links and a large table across the entire sequence.
 func TestPartialTurnHistoryKeepsSiblingMounted(t *testing.T) {
-	t.Run("prefix", func(t *testing.T) { replayTurnHistory(t, false) })
-	t.Run("concurrent tail", func(t *testing.T) { replayTurnHistory(t, true) })
+	t.Run("prefix", func(t *testing.T) { replayTurnHistory(t, false, false) })
+	t.Run("concurrent tail", func(t *testing.T) { replayTurnHistory(t, true, false) })
+	t.Run("pictures during output", func(t *testing.T) { replayTurnHistory(t, true, true) })
 }
 
-func replayTurnHistory(t *testing.T, concurrent bool) {
+func replayTurnHistory(t *testing.T, concurrent, pictures bool) {
 	t.Helper()
 	id := protocol.SessionID{1}
 	snapshot := protocol.DefaultConversationSnapshot()
@@ -621,6 +622,11 @@ func replayTurnHistory(t *testing.T, concurrent bool) {
 	}
 	for i := range 5 {
 		entry := protocol.ConversationEntry{Turn: page.Runs[0].Turn, ID: fmt.Sprint("part-", i), Sequence: uint64(15 - i), Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "text", Data: fmt.Sprint("Older text ", i)}}}
+		if pictures {
+			entry.Sequence = uint64(15 - 2*i)
+			picture := protocol.ConversationImage{Entry: entry.ID, Part: 1, Attachment: protocol.Attachment{ID: protocol.AttachmentID{byte(10 + i)}, Spec: protocol.AttachmentSpec{Name: "plot.png", MediaType: "image/png"}}}
+			entry.Parts = append(entry.Parts, protocol.ConversationPart{Kind: "image", Data: picture})
+		}
 		page.Entries = append([]protocol.ConversationEntry{entry}, page.Entries...)
 		if concurrent {
 			page.Entries = append(page.Entries, protocol.ConversationEntry{
@@ -697,5 +703,30 @@ func TestMergedHistoryValidatesRetainedAndAppendedSources(t *testing.T) {
 				t.Fatal("retained a stale binding")
 			}
 		})
+	}
+}
+
+func TestEarlierToolImagePreservesDistinctReferences(t *testing.T) {
+	id := protocol.SessionID{1}
+	old := cacheTestPage(id, 3, "Review")
+	tool := func(call, entry string, n byte) protocol.ConversationPart {
+		result := transcriptResult(call, "read_file").Data.(protocol.ConversationPartToolResultPayload)
+		result.Images = []protocol.ConversationImage{{Entry: entry, Attachment: protocol.Attachment{ID: protocol.AttachmentID{n}}}}
+		return protocol.ConversationPart{Kind: "tool_result", Data: result}
+	}
+	old.Entries[1].Parts = []protocol.ConversationPart{tool("current", old.Entries[1].ID, 5)}
+	feed := conversationFeed{boundPage: old, sources: map[string]attachmentDescriptor{attachmentKey(id.String(), protocol.AttachmentID{5}.String()): {}}}
+	merged := cacheTestPage(id, 1, "Earlier")
+	merged.Runs = append(merged.Runs, old.Runs...)
+	merged.Entries = append(merged.Entries, old.Entries...)
+	for _, tc := range []struct {
+		call string
+		n    byte
+		want bool
+	}{{"earlier", 3, true}, {"current", 3, false}, {"earlier", 5, false}} {
+		merged.Entries[1].Parts = []protocol.ConversationPart{tool(tc.call, merged.Entries[1].ID, tc.n)}
+		if got := feed.retainsHistorySources(merged, attachmentParts(merged)); got != tc.want {
+			t.Fatalf("call=%s file=%d retained=%v", tc.call, tc.n, got)
+		}
 	}
 }

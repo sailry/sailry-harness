@@ -24,6 +24,7 @@ type transcriptResources interface {
 }
 
 type textProjection struct {
+	paged         bool
 	presentation  textPresentation
 	usesResources bool
 	plainLinks    bool
@@ -266,7 +267,39 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 			next.blocks[i].attachments = group
 		}
 	}
+	// A partial turn can gain older pictures at its front. Its existing
+	// answer blocks keep their keys counted from the end. Never reuse a
+	// changed suffix, a different resolver, or a different input.
+	if !docked && resources && len(t.Segments) == 0 && len(r.Citations) == 0 && pagedAnswer(r.Blocks) {
+		next.paged = true
+		if prev != nil && prev.paged && prev.presentation == presentation &&
+			prev.input.matches(t.Images, t.Files) && len(r.Blocks) > len(prev.blocks) &&
+			prev.sameBlocks(r.Blocks[len(r.Blocks)-len(prev.blocks):]) {
+			prev.blocks, prev.fences = next.blocks, next.fences
+			return prev
+		}
+	}
 	return next
+}
+
+// Only independent text and image blocks can be prepended without changing
+// the partition, speaker, or availability of the copy and read actions.
+func pagedAnswer(blocks []Block) bool {
+	var picture, text bool
+	for _, b := range blocks {
+		switch b.Kind {
+		case TextBlock:
+			if b.Label != "" || strings.TrimSpace(b.Text) == "" {
+				return false
+			}
+			text = true
+		case ImagesBlock:
+			picture = true
+		default:
+			return false
+		}
+	}
+	return picture && text
 }
 
 // The disclosure builds extra rows lazily, after the host can recycle its

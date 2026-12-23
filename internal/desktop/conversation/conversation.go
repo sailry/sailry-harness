@@ -1512,6 +1512,10 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 			}
 			if len(parts.answer) > 0 {
 				ui.Column().Key("answer").Style(st.Gap(workGap)).Children(func() {
+					if s.cache != nil && s.cache.pagedAnswer != nil {
+						s.historyAnswer(c, key, query, actions)
+						return
+					}
 					walkBlocks(key, parts.answer, answerText, s.resolveVideo != nil, func(item blockItem) {
 						s.drawBlock(c, key, item, live, shimmerTools, r.Status == Completed, r.Phase, actions, nil, query)
 					})
@@ -1550,6 +1554,43 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 		})
 	}
 	s.speakerReply(c, identity, latest, r.Status, render)
+}
+
+// The list owns only the inserted prefix. Count from the stable end of
+// the completed answer so selection and decoded image readers survive.
+func (s *State) historyAnswer(c *ui.Context, key string, query func() string, actions Actions) {
+	cache, scope := s.cache, s.contentScope()
+	count := cache.pagedAnswer
+	ui.For(func() []int {
+		keys := make([]int, count())
+		for i := range keys {
+			keys[i] = len(keys) - i
+		}
+		return keys
+	}, func(n int) int { return n }, func(n int) {
+		ui.Dynamic(func() {
+			scope(func() {
+				cache.mount.withSession(func() {
+					i := ui.Untrack(cache.index)
+					if i < 0 {
+						return
+					}
+					blocks := cache.mount.turns[i].Reply.Blocks
+					if n > len(blocks) {
+						return
+					}
+					b := blocks[len(blocks)-n]
+					b.Images = slices.Clone(b.Images)
+					id := fmt.Sprintf("%s-history-%d", key, n)
+					item := blockItem{key: id, motionKey: id, b: b, last: n == 1}
+					spans := s.spans
+					s.spans = nil
+					defer func() { s.spans = spans }()
+					s.drawBlock(c, key, item, false, false, true, PhaseNone, actions, nil, query)
+				})
+			})
+		})
+	})
 }
 
 type replyIdentity struct {

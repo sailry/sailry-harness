@@ -214,7 +214,7 @@ func (feed *conversationFeed) compatibleAppends(page protocol.ConversationPage, 
 // A frame can merge a read_turn gap or an older page and a new live
 // delivery. Match the retained entries in order, without treating the
 // entire size difference as a prepend. A changed source still invalidates
-// the binding. Only new ordinary files can be introduced inside history.
+// the binding. Older images must not shadow a mounted attachment or tool reference.
 func (feed *conversationFeed) retainsHistorySources(page protocol.ConversationPage, parts []attachmentPart) bool {
 	old := feed.boundPage
 	extra := len(page.Runs) - len(old.Runs)
@@ -236,18 +236,50 @@ func (feed *conversationFeed) retainsHistorySources(page protocol.ConversationPa
 			}
 		}
 	}
+	fresh := func(id protocol.AttachmentID) bool {
+		_, found := feed.sources[attachmentKey(page.Session.String(), id.String())]
+		return id != (protocol.AttachmentID{}) && !found
+	}
+	var references map[string]bool
+	compatible := func(entry protocol.ConversationEntry, index int) bool {
+		part := entry.Parts[index]
+		valid := func(image protocol.ConversationImage) bool {
+			return image.Entry != "" && image.Entry == entry.ID && image.Part == uint64(index) && fresh(image.Attachment.ID)
+		}
+		switch part.Kind {
+		case "attachment":
+			v, ok := detail[protocol.Attachment](part.Data)
+			return ok && fresh(v.ID)
+		case "image":
+			v, ok := detail[protocol.ConversationImage](part.Data)
+			return ok && valid(v)
+		case "tool_result":
+			v, ok := detail[protocol.ConversationPartToolResultPayload](part.Data)
+			if !ok {
+				return false
+			}
+			for _, image := range v.Images {
+				if !valid(image) {
+					return false
+				}
+				if v.ID != nil {
+					if references == nil {
+						references = map[string]bool{}
+					}
+					references[toolImageReference(*v.ID, image.Index)] = true
+				}
+			}
+			return true
+		}
+		return false
+	}
 	// attachmentParts follows entry order. Skip sources already bound
 	// to the retained entries and check only the newly merged entries.
 	start := 0
 	for _, entry := range old.Entries {
 		for start < len(page.Entries) && page.Entries[start].Sequence < entry.Sequence {
 			for len(parts) > 0 && parts[0].entry == start {
-				part := page.Entries[start].Parts[parts[0].part]
-				value, ok := detail[protocol.Attachment](part.Data)
-				if part.Kind != "attachment" || !ok || value.ID == (protocol.AttachmentID{}) {
-					return false
-				}
-				if _, exists := feed.sources[attachmentKey(page.Session.String(), value.ID.String())]; exists {
+				if !compatible(page.Entries[start], parts[0].part) {
 					return false
 				}
 				parts = parts[1:]
@@ -261,6 +293,26 @@ func (feed *conversationFeed) retainsHistorySources(page protocol.ConversationPa
 			parts = parts[1:]
 		}
 		start++
+	}
+	// Markdown resolves the first matching call/index in transcript order.
+	// A distinct attachment can still replace that reference on prepend.
+	if len(references) != 0 {
+		for _, entry := range old.Entries {
+			for _, part := range entry.Parts {
+				if part.Kind != "tool_result" {
+					continue
+				}
+				result, ok := detail[protocol.ConversationPartToolResultPayload](part.Data)
+				if !ok || result.ID == nil {
+					continue
+				}
+				for _, image := range result.Images {
+					if references[toolImageReference(*result.ID, image.Index)] {
+						return false
+					}
+				}
+			}
+		}
 	}
 	page.Runs = page.Runs[runs:]
 	return retainsRuns(old.Runs, page.Runs, page.Entries[start:]) && feed.compatibleAppends(page, parts, start)

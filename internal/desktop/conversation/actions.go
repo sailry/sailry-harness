@@ -164,6 +164,15 @@ func (s *State) turnControls(t *Turn) func() Controls {
 func (s *State) footer(c *ui.Context, t *Turn, over func() bool, actions Actions) {
 	p := theme.Of(c)
 	text := replyText(t)
+	cache := s.cache
+	currentText := func() string {
+		if cache != nil && cache.pagedAnswer != nil {
+			if i := ui.Untrack(cache.index); i >= 0 {
+				return replyText(&cache.mount.turns[i])
+			}
+		}
+		return text
+	}
 	session := s.renderSession
 	row := ui.Row().Key("footer").Style(st.Width(st.Fill), st.Gap(8), st.Align(st.Center), st.TextColor(p.Description()))
 	hover := ui.NewSignal(false)
@@ -178,10 +187,9 @@ func (s *State) footer(c *ui.Context, t *Turn, over func() bool, actions Actions
 	row.Children(func() {
 		if text != "" {
 			quiet(c, kit.IconButton(c, icons.Copy, i18n.T(c, "turn_copy"), 28, false)).OnClick(func() {
-				s.copyText(c, text)
+				s.copyText(c, currentText())
 				kit.Copied(c)
 			})
-			cache := s.cache
 			reading := ui.NewMemo(func() bool {
 				if cache != nil && cache.mount != nil {
 					cache.mount.revision.Get()
@@ -204,7 +212,7 @@ func (s *State) footer(c *ui.Context, t *Turn, over func() bool, actions Actions
 							s.reading = t.ID
 						}
 					}
-					actions.Read(t.ID, text)
+					actions.Read(t.ID, currentText())
 					s.NotifySession(session)
 				})
 			})
