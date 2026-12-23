@@ -123,7 +123,7 @@ func Navigation(c *ui.Context, s *State) {
 			ui.Column().Key("session-groups").Style(st.MaxHeight(st.Percent(45)), st.Shrink(0), st.Gap(14)).Children(func() {
 				s.sections(c, sections.Get, true)
 				ui.Show(func() bool { return len(pinned.Get()) > 0 }, func() {
-					section(c, s, "pinned", i18n.T(c, "sidebar_pinned"), nil, func() {
+					section(c, s, kit.SidebarGroup{Key: "pinned", TitleKey: "sidebar_pinned"}, nil, func() {
 						ui.Column().Style(st.Gap(rowGap)).Children(func() {
 							forSidebarRows(func() []*preview.Conversation {
 								list := pinned.Get()
@@ -138,7 +138,7 @@ func Navigation(c *ui.Context, s *State) {
 			})
 			ui.Box().Key("project-divider").Style(st.Height(1), st.Shrink(0), st.MarginX(12), st.Background(func() st.Color { return theme.Of(c).WorkspaceBorder() })).PassThrough(true)
 		})
-		section(c, s, "projects", i18n.T(c, "projects"), &add{label: "project_add", run: func() { s.OpenEditor(nil) }}, func() {
+		section(c, s, kit.SidebarGroup{Key: "projects", TitleKey: "projects"}, &add{label: "project_add", run: func() { s.OpenEditor(nil) }}, func() {
 			ui.Column().Style(st.Gap(kit.SidebarRowGap)).Children(func() {
 				forSidebarRows(func() []*preview.Project { s.revision.Get(); return s.projects() }, func(pr *preview.Project) string { return pr.Host + "/" + pr.ID }, func(current func() *preview.Project) {
 					s.project(c, current)

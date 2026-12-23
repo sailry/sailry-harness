@@ -146,7 +146,7 @@ func (s *State) sections(c *ui.Context, sections func() []Section, top bool) {
 					}
 				}
 			}
-			section(c, s, key, h.title, plus, rows)
+			section(c, s, kit.SidebarGroup{Key: key, Title: h.title}, plus, rows)
 		})
 	})
 }
@@ -177,10 +177,18 @@ func (s *State) workspaceHeader(c *ui.Context, sections func() []Section, hint s
 			}
 			return s.NewSessionEntries(c)
 		}, nil)
-		ui.Show(func() bool { return len(entries.Get()) > 0 }, func() {
+		ui.DynamicOn(func() string {
+			if len(entries.Get()) == 0 {
+				return ""
+			}
+			return i18n.T(c, "more")
+		}, func(label string) {
+			if label == "" {
+				return
+			}
 			kit.MenuButton(c, "sidebar-new-more", func(b ui.Element) {
 				b.Key("new-more")
-				kit.IconLook(c, b, icons.ChevronDown, i18n.T(c, "more"), "", 24, false)
+				kit.IconLook(c, b, icons.ChevronDown, label, "", 24, false)
 			}, func(m *kit.Menu) {
 				entries := ui.Untrack(entries.Get)
 				for i, e := range entries {

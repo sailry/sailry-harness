@@ -31,12 +31,13 @@ func (s *State) editorDialog(c *ui.Context) {
 			}
 		})
 		kit.Dialog(c, shown, func(panel ui.Element) {
-			title := i18n.T(c, "project_add")
+			titleKey := "project_add"
 			if e.Project != nil {
-				title = i18n.T(c, "project_edit")
+				titleKey = "project_edit"
 			}
-			panel.Key("editor").Label(title).Style(st.Width(560))
-			kit.DialogHeader(c, title)
+			title := ui.NewMemo(func() string { return i18n.T(c, titleKey) })
+			panel.Key("editor").Label(title.Get).Style(st.Width(560))
+			ui.Dynamic(func() { kit.DialogHeader(c, title.Get()) })
 			type layout struct {
 				hosts                                           []kit.SelectOption
 				offline, clone, local, pending, hidden, cloning bool

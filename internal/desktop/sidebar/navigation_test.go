@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 )
 
@@ -16,19 +17,30 @@ func TestShellRefreshAndSidebarNotification(t *testing.T) {
 	project := &viewmodel.Project{ID: "project", Name: "Example", Conversations: []*viewmodel.Conversation{first, other}}
 	s := New(&viewmodel.Data{Workspace: &viewmodel.Workspace{Hosts: []viewmodel.Host{{ID: "local", Local: true, Name: "Device"}}}, Projects: []*viewmodel.Project{project}}, first.ID)
 	changes, mounts := 0, 0
-	var name string
+	name := i18n.In("en", "project_name")
 	s.Changed = func() { changes++; s.Refresh() }
 	tt := ui.NewTesterWith(func() {
 		mounts++
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
-		name = i18n.T(c, "project_name")
+		i18n.Bind(c, nil)
 		ui.Column().Style(st.Width(360), st.Height(st.Fill)).Children(func() { Navigation(c, s) })
 		Dialogs(c, s)
 		s.Picker.View(c)
 	}, 900, 750, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
 	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.SetLocale("en")
 	tt.Frame()
+	row, ok := tt.AccessByRole(ui.RoleButton, other.Title)
+	if !ok {
+		t.Fatal("missing second session")
+	}
+	tt.MoveTo(row.Bounds.Center())
+	tt.Frame()
+	if _, show := tt.Find(i18n.In("en", "workspace_pin")); !show {
+		t.Fatal("missing hover action")
+	}
 	clickSelectionRow(t, tt, other.Title, 0)
 	if changes != 1 || s.Current() != other || !s.TakeShown() {
 		t.Fatalf("selection: changes=%d current=%v", changes, s.Current())

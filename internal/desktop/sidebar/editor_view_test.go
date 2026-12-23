@@ -11,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -19,6 +20,7 @@ func renderEditorDialog(t *testing.T, s *State) *ui.Tester {
 	t.Helper()
 	tester := ui.NewTester(func() {
 		c := ui.Current()
+		i18n.Bind(c, nil)
 		theme.Apply(c, "", theme.Light)
 		ui.Column().Style(st.Width(st.Fill), st.Height(st.Fill)).Children(func() {
 			Dialogs(c, s)
@@ -300,5 +302,21 @@ func TestProjectEditorDuplicateHostNames(t *testing.T) {
 	tt.Frame()
 	if d := s.Draft(); d.host != "98765432dcba" || d.Host != "Build lab" {
 		t.Fatalf("selected host after rename: %+v", d)
+	}
+}
+
+func TestOpenEditorFollowsLanguage(t *testing.T) {
+	s := New(preview.Load(), preview.Big)
+	s.OpenEditor(nil)
+	tt := renderEditorDialog(t, s)
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Advance(time.Second)
+	for _, locale := range []string{"en", "zh-CN", "en"} {
+		tt.SetLocale(locale)
+		tt.Advance(time.Second)
+		if !tt.HasText(i18n.In(locale, "project_add")) {
+			t.Fatalf("editor title did not follow %s: %q", locale, tt.Texts())
+		}
 	}
 }

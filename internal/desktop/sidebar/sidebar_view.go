@@ -93,10 +93,11 @@ var groupIcons = map[string]string{"pinned": "group.recent", "unassigned": "grou
 // "+" when it has one. A theme with an icon for the group shows it before
 // the title. The group grows open and closed (MyGo's collapsible motion);
 // an empty one is its header alone.
-func section(c *ui.Context, s *State, key, title string, plus *add, body func()) {
-	group := kit.SidebarGroup{Key: key, Title: title, Art: groupIcons[key], Open: s.opened(key)}
+func section(c *ui.Context, s *State, group kit.SidebarGroup, plus *add, body func()) {
+	key := group.Key
+	group.Art, group.Open = groupIcons[key], s.opened(key)
 	if key == "projects" && plus != nil {
-		group.Actions = func(muted st.Color) { s.sortMenu(c, muted) }
+		group.Actions = func(muted st.Color) { ui.Dynamic(func() { s.sortMenu(c, muted) }) }
 		group.AddProject = plus.run
 	} else if plus != nil {
 		group.Actions = func(muted st.Color) {
@@ -296,7 +297,9 @@ func (s *State) directoryProjectRow(c *ui.Context, current func() *viewmodel.Pro
 				kit.Tooltip(c, badge, label)
 			}
 			if hovered {
-				kit.IconButton(c, icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).Key("new").Style(st.TextColor(func() st.Color { return theme.Of(c).MutedForeground })).OnClick(func() { s.newIn(current()); s.changed() })
+				ui.Dynamic(func() {
+					kit.IconButton(c, icons.Plus, i18n.T(c, "workspace_new_session"), 20, false).Key("new").Style(st.TextColor(func() st.Color { return theme.Of(c).MutedForeground })).OnClick(func() { s.newIn(current()); s.changed() })
+				})
 				dot()
 			}
 		},
@@ -420,7 +423,7 @@ func SessionIndicator(c *ui.Context, status viewmodel.Status, updated, now time.
 		switch status {
 		case viewmodel.Running:
 			ui.DynamicOn(func() st.Color { return theme.Of(c).Primary }, func(color st.Color) {
-				kit.BusyIn(c, color).Label(i18n.T(c, "activity_running"))
+				kit.BusyIn(c, color).Label(func() string { return i18n.T(c, "activity_running") })
 			})
 		case viewmodel.Waiting:
 			kit.StatusDot(c, kit.Caution, i18n.T(c, "activity_waiting")).Style(st.Size(6))

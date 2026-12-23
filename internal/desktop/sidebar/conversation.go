@@ -134,23 +134,30 @@ func (s *State) conversationButton(c *ui.Context, current func() *preview.Conver
 			ui.Icon(icons.Network).Style(st.FontSize(14), st.TextColor(muted)).Label(cv.Worktree)
 		}
 		ui.Show(hovered, func() {
+			ui.Dynamic(func() {
+				if cv.Archived {
+					kit.IconButton(c, icons.Inbox, i18n.T(c, "backup_unarchive"), 20, false).Key("unarchive").Style(st.TextColor(muted)).OnClick(func() { s.unarchive(current()); s.changed() })
+					return
+				}
+				icon, label := icons.Pin, i18n.T(c, "workspace_pin")
+				if cv.Pinned {
+					icon, label = icons.PinOff, i18n.T(c, "workspace_unpin")
+				}
+				kit.IconButton(c, icon, label, 20, false).Key("pin").Style(st.TextColor(muted)).OnClick(func() { s.TogglePin(current()); s.changed() })
+			})
 			if cv.Archived {
-				kit.IconButton(c, icons.Inbox, i18n.T(c, "backup_unarchive"), 20, false).Key("unarchive").Style(st.TextColor(muted)).OnClick(func() { s.unarchive(current()); s.changed() })
 				return
 			}
-			icon, label := icons.Pin, i18n.T(c, "workspace_pin")
-			if cv.Pinned {
-				icon, label = icons.PinOff, i18n.T(c, "workspace_unpin")
-			}
-			kit.IconButton(c, icon, label, 20, false).Key("pin").Style(st.TextColor(muted)).OnClick(func() { s.TogglePin(current()); s.changed() })
 			// A disabled archive target focuses the enclosing row without
 			// activating it. MyGo otherwise blocks the entire disabled subtree.
 			// The host guard aggregates activity across the whole Node.
 			// Only subscribe while this particular action is visible.
-			ui.DynamicOn(func() bool {
+			canArchive := ui.NewMemo(func() bool {
 				s.revision.Get()
 				return s.canArchive(current())
-			}, func(allowed bool) {
+			})
+			ui.Dynamic(func() {
+				allowed := canArchive.Get()
 				ui.Box().Style(st.Size(20), st.Shrink(0)).Children(func() {
 					kit.IconButton(c, icons.Inbox, i18n.T(c, "workspace_archive"), 20, false).Key("archive").Style(st.TextColor(muted)).Disabled(!allowed).OnClick(func() { s.archive(c, current()); s.changed() })
 					if !allowed {
@@ -178,7 +185,7 @@ func (s *State) conversationButton(c *ui.Context, current func() *preview.Conver
 				}).Style(st.FontSize(kit.RowFont), st.SingleLine(true), st.MaxWidth(80), st.TextColor(muted))
 			}
 			if cv.Offline {
-				ui.Icon(icons.Network).Label(i18n.T(c, "resource_offline")).Style(st.FontSize(14), st.Shrink(0), st.TextColor(muted))
+				ui.Icon(icons.Network).Label(func() string { return i18n.T(c, "resource_offline") }).Style(st.FontSize(14), st.Shrink(0), st.TextColor(muted))
 				return
 			}
 			ui.Dynamic(func() {
@@ -301,7 +308,7 @@ func (s *State) renameTitle(c *ui.Context, current func() *preview.Conversation)
 		s.changed()
 	}
 	input := ui.TextInputBase(draft).OnChange(func() { s.draft = draft.Peek() }).OnSubmit(commit)
-	input.Key("rename").Style(st.Grow(1), st.Shrink(1), st.FontSize(kit.RowFont)).FocusRing(false).Label(i18n.T(c, "workspace_rename")).AutoFocus().Disabled(s.renamePending).OnShortcut(0, ui.KeyEscape, cancel).OnFocusLeave(func() {
+	input.Key("rename").Style(st.Grow(1), st.Shrink(1), st.FontSize(kit.RowFont)).FocusRing(false).Label(func() string { return i18n.T(c, "workspace_rename") }).AutoFocus().Disabled(s.renamePending).OnShortcut(0, ui.KeyEscape, cancel).OnFocusLeave(func() {
 		if _, ok := ValidTitle(draft.Peek()); ok {
 			commit()
 		} else {

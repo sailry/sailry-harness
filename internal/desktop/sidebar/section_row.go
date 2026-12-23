@@ -77,7 +77,7 @@ func (s *State) sectionRows(c *ui.Context, parent string, nested bool, source fu
 	})
 	ui.DynamicOn(func() page { return items.Get().page }, func(p page) {
 		if p.more {
-			s.moreButton(c, key, indent)
+			ui.Dynamic(func() { s.moreButton(c, key, indent) })
 		}
 	})
 }
@@ -175,7 +175,7 @@ func (s *State) sectionRow(c *ui.Context, sectionKey string, row SectionRow, nes
 					s.changed()
 				}
 				in := ui.TextInputBase(value).OnChange(func() { s.secRenameText = value.Peek() }).OnSubmit(func() { finish(true) })
-				in.Key("sec-rename").Style(st.Grow(1), st.Shrink(1), st.MinWidth(0), st.FontSize(kit.RowFont)).FocusRing(false).Label(i18n.T(c, "workspace_rename")).AutoFocus().OnShortcut(0, ui.KeyEscape, func() { finish(false) }).OnFocusLeave(func() { finish(true) })
+				in.Key("sec-rename").Style(st.Grow(1), st.Shrink(1), st.MinWidth(0), st.FontSize(kit.RowFont)).FocusRing(false).Label(func() string { return i18n.T(c, "workspace_rename") }).AutoFocus().OnShortcut(0, ui.KeyEscape, func() { finish(false) }).OnFocusLeave(func() { finish(true) })
 				kit.Level(c, in.Element, kit.RowFont, row.Title)
 			})
 			return

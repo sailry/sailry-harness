@@ -26,9 +26,10 @@ func TestSidebarTitleInk(t *testing.T) {
 	const scale = 2
 	tt := uitest.New(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		p = theme.Of(c)
-		ui.Column().Style(st.Width(st.Fill), st.Height(st.Fill), st.Background(p.Background)).Children(func() { View(c, s) })
+		ui.Column().Style(st.Width(st.Fill), st.Height(st.Fill), st.Background(func() st.Color { p = theme.Of(c); return p.Background })).Children(func() { View(c, s) })
 	}, 340, 450, scale, "en", uitest.Quiet)
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
 	tt.Frame()
 	// A solid stroke in the dark theme has the brightest blue channel.
 	// Inspect the first half only, excluding trailing actions and indicators.
