@@ -72,6 +72,23 @@ func TestPluginAccountSettings(t *testing.T) {
 	if _, ok := tester.AccessByRole(ui.RoleButton, "Member account"); !ok {
 		t.Fatal("account missing from settings sidebar")
 	}
+	// An unrelated controller delivery may reproject the entire plugin
+	// catalog without changing the open account or its execution scope.
+	before := len(tester.Remakes())
+	for _, managed := range []string{target, "", "", target, target} {
+		root.App.Settings.ManagedNode = managed
+		root.delivered++
+		root.App.Notify()
+		tester.Frame()
+	}
+	for _, rec := range tester.Remakes()[before:] {
+		if rec.Remade() && strings.Contains(rec.At, "/settings/settings.go:") {
+			t.Fatalf("unrelated delivery remounted the plugin settings page: %+v", rec)
+		}
+	}
+	if !tester.HasText("Local usage") || len(local.reads) != 1 || len(other.reads) != 0 {
+		t.Fatal("account page reloaded or lost its local owner")
+	}
 	request := <-local.reads
 	payload, ok := detail[protocol.CommandReadPluginViewPayload](request.Command.Data)
 	if !ok || payload.Surface.Kind != "settings" || payload.Package != packageReference(info.Summary) {

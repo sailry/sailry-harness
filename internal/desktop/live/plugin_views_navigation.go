@@ -20,6 +20,7 @@ type pluginNavigationEntry struct {
 }
 
 type pluginSettingsEntry struct {
+	page    *settings.PluginPage
 	section settings.Section
 	owner   *Runtime
 	info    protocol.PluginInfo
@@ -174,28 +175,40 @@ func (r *Runtime) projectPluginSettings(view *ui.Context) {
 		}
 		return cmp.Compare(first.section, second.section)
 	})
-	pages := make([]settings.PluginPage, 0, len(settingsEntries))
+	previous := state.settings
+	pages := make([]*settings.PluginPage, 0, len(settingsEntries))
 	state.settings = make(map[settings.Section]pluginSettingsEntry, len(settingsEntries))
 	locale := r.packageLocale()
 	for _, entry := range settingsEntries {
-		state.settings[entry.section] = entry
 		page := entry.info.Extension.SettingsPage
-		pages = append(pages, settings.PluginPage{
-			Section: entry.section, Label: pluginNavigation(page.Navigation, locale),
-			Icon:        r.pluginNavigationIcon(view, page.Navigation.Icon),
-			Group:       "settings_group_" + string(page.Placement.Group),
-			Order:       page.Placement.Order,
-			ContentOnly: entry.status != "",
-			Render: func(current *ui.Context) {
-				live, exists := state.settings[entry.section]
-				if !exists || live.owner != entry.owner || live.scope.Package != entry.scope.Package || live.status != entry.status {
-					return
+		label := pluginNavigation(page.Navigation, locale)
+		icon := r.pluginNavigationIcon(view, page.Navigation.Icon)
+		// A controller delivery can reproject every contribution. Keep the
+		// active page while its installation, target and presentation match.
+		old := previous[entry.section]
+		if old.page != nil && old.owner == entry.owner && old.status == entry.status &&
+			old.scope.Package == entry.scope.Package && old.page.Label == label && old.page.Icon == icon &&
+			samePluginViewInfo(&old.info, &entry.info) {
+			entry.page = old.page
+		} else {
+			binding := &settings.PluginPage{
+				Section: entry.section, Label: label,
+				Icon:        icon,
+				Group:       "settings_group_" + string(page.Placement.Group),
+				Order:       page.Placement.Order,
+				ContentOnly: entry.status != "",
+			}
+			binding.Render = func(current *ui.Context) {
+				if live := state.settings[binding.Section]; live.page == binding {
+					r.renderPluginSettings(current, live)
 				}
-				r.renderPluginSettings(current, live)
-			},
-		})
+			}
+			entry.page = binding
+		}
+		state.settings[entry.section] = entry
+		pages = append(pages, entry.page)
 	}
-	r.App.Settings.SetPluginPages(pages)
+	r.App.Settings.SetPluginPageRefs(pages)
 	r.projectPluginAccounts(settingsEntries)
 }
 

@@ -82,7 +82,7 @@ type State struct {
 	Floating    *FloatingEditor
 	nativePages []NativePage
 	nativeState map[Section]any
-	pluginPages []PluginPage
+	pluginPages []*PluginPage
 	*Model
 }
 

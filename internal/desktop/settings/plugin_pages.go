@@ -123,6 +123,16 @@ func (state *State) NativePageState(section Section, create func() any) any {
 }
 
 func (state *State) SetPluginPages(pages []PluginPage) {
+	refs := make([]*PluginPage, len(pages))
+	for i, page := range pages {
+		refs[i] = &page
+	}
+	state.SetPluginPageRefs(refs)
+}
+
+// SetPluginPageRefs publishes immutable pages. The active page keeps its
+// mounted controls while its owner publishes the same reference.
+func (state *State) SetPluginPageRefs(pages []*PluginPage) {
 	defer state.Refresh()
 	previous := state.HasSection(state.Section)
 	state.pluginPages = slices.Clone(pages)
@@ -133,8 +143,13 @@ func (state *State) SetPluginPages(pages []PluginPage) {
 
 // PluginPages returns the plugin pages available in settings navigation and search.
 func (state *State) PluginPages() []PluginPage {
-	pages := slices.Clone(state.pluginPages)
-	return slices.DeleteFunc(pages, func(page PluginPage) bool { return page.ContentOnly })
+	pages := make([]PluginPage, 0, len(state.pluginPages))
+	for _, page := range state.pluginPages {
+		if !page.ContentOnly {
+			pages = append(pages, *page)
+		}
+	}
+	return pages
 }
 
 // HasSection reports whether the section can be opened, including content-only plugin pages.
@@ -158,8 +173,8 @@ func (state *State) lookupSection(section Section) (*NativePage, *PluginPage, bo
 	if i := slices.IndexFunc(state.nativePages, func(page NativePage) bool { return page.Section == section }); i >= 0 {
 		return &state.nativePages[i], nil, true
 	}
-	if i := slices.IndexFunc(state.pluginPages, func(page PluginPage) bool { return page.Section == section }); i >= 0 {
-		return nil, &state.pluginPages[i], true
+	if i := slices.IndexFunc(state.pluginPages, func(page *PluginPage) bool { return page.Section == section }); i >= 0 {
+		return nil, state.pluginPages[i], true
 	}
 	return nil, nil, false
 }
@@ -207,7 +222,7 @@ func (state *State) ContributedPages(c *ui.Context) []PluginPage {
 		})
 	}
 	for _, page := range state.pluginPages {
-		add(page)
+		add(*page)
 	}
 	return pages
 }
