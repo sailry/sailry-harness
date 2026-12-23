@@ -610,25 +610,39 @@ func (s *State) observeModelCatalog(ctx *Context) func() {
 		single, child, hidden    bool
 	}
 	type inventory struct {
-		models, members              []Model
-		roles                        []Role
-		teams                        []Team
-		longTask, active, eligible   bool
-		settings, editRole, editTeam bool
-		saveRole, saveTeam           bool
-		custom                       *customChoice
-		owner                        *MemberModel
+		models, members               []Model
+		roles                         []Role
+		teams                         []Team
+		persistent, persistentNoTools bool
+		settings, editRole, editTeam  bool
+		saveRole, saveTeam            bool
+		custom                        *customChoice
+		owner                         *MemberModel
 	}
 	var last inventory
 	var generation uint64
 	revision := ui.NewMemo(func() uint64 {
 		s.observe(ToolbarPart)
 		s.observe(RunPart)
+		s.observe(PickerCatalogPart)
 		next := inventory{models: ctx.Models, members: ctx.MemberModels, roles: ctx.Roles, teams: ctx.Teams,
-			longTask: ctx.longTaskEnabled(), active: ctx.ActiveLongTask,
-			eligible: ctx.LongTaskMode != nil && !s.Running && !ctx.Child && !ctx.modeHidden() && s.Mode != Plan,
 			settings: ctx.SelectModel != nil, editRole: ctx.EditRole != nil, editTeam: ctx.EditTeam != nil,
 			saveRole: ctx.SaveRoleModel != nil, saveTeam: ctx.SaveTeamMemberModel != nil,
+		}
+		// Run changes affect this menu only when a model's effort
+		// controls switch to or from persistent mode.
+		if ctx.ActiveLongTask || ctx.longTaskEnabled() {
+			for _, models := range [][]Model{next.models, next.members} {
+				for _, m := range models {
+					if s.nativeLongTask(ctx, m) {
+						if m.NoTools {
+							next.persistentNoTools = true
+						} else {
+							next.persistent = true
+						}
+					}
+				}
+			}
 		}
 		if ctx.ModelPicker != nil {
 			next.custom = &customChoice{
@@ -1570,6 +1584,7 @@ func (s *modelPanel) modelPicker(c *ui.Context, ctx *Context, models []Model, ch
 	current := ui.NewMemo(func() kit.ModelPickerValue {
 		picked.Get()
 		s.observe(ToolbarPart)
+		s.observe(PickerCatalogPart)
 		chosen := s.controlModel(models, choice)
 		v := kit.ModelPickerValue{Model: chosen.ID, Role: s.Role, Team: s.Team}
 		if (s.Team != "" || s.Role != "") && choice == nil {

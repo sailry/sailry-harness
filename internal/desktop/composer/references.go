@@ -1209,6 +1209,7 @@ func (s *State) pickerChanges(ctx *Context) func() uint64 {
 	var changed uint64
 	return ui.NewMemo(func() uint64 {
 		s.observe(ReferencesPart)
+		s.observe(PickerCatalogPart)
 		if s.ref.at.marker != '/' || len(s.ref.path) != 0 {
 			commands = nil
 			changed++

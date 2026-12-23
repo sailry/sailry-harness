@@ -19,6 +19,7 @@ const (
 	AttachmentProgressPart
 	VoiceLevelsPart
 	VoiceCaptionPart
+	PickerCatalogPart // Only open model and reference pickers observe feed catalog updates.
 	stopPart
 	partCount
 )

@@ -257,7 +257,7 @@ func (a *App) conversation(c *ui.Context, cv *preview.Conversation, focus ui.Ele
 			if !feedOnly {
 				comp.Refresh()
 			} else {
-				comp.Refresh(composer.QueuePart, composer.InteractionPart, composer.ActivityPart)
+				comp.Refresh(composer.QueuePart, composer.InteractionPart, composer.ActivityPart, composer.PickerCatalogPart)
 				if loading != cv.Session.Loading || running != comp.Running || readonly != ctx.Readonly {
 					comp.Refresh(composer.LocationPart)
 				}
