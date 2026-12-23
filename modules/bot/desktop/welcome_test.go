@@ -7,6 +7,7 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -87,24 +88,28 @@ func TestIndependentSidebarAndWelcomeRegistration(t *testing.T) {
 				return
 			}
 			b.Sync()
-			var targets []shell.WelcomeTarget
+			var targets *ui.Memo[[]shell.WelcomeTarget]
 			cat := i18n.New(Locales)
 			tt := ui.NewTester(func() {
 				c := ui.Current()
 				i18n.Bind(c, cat)
-				targets = b.WelcomeTargets(c, node.String())
-				if len(b.WelcomeTargets(c, "other")) != 0 {
-					t.Fatal("contact leaked across nodes")
-				}
+				targets = ui.NewMemoFunc(func() []shell.WelcomeTarget {
+					if len(b.WelcomeTargets(c, "other")) != 0 {
+						t.Fatal("contact leaked across nodes")
+					}
+					return b.WelcomeTargets(c, node.String())
+				}, nil)
 			}, 400, 300)
 			t.Cleanup(tt.Close)
+			defer uitest.CheckSignals(t, tt)
 			tt.Frame()
-			idx := slices.IndexFunc(targets, func(target shell.WelcomeTarget) bool { return target.Label == "Alpha" })
+			items := targets.Peek()
+			idx := slices.IndexFunc(items, func(target shell.WelcomeTarget) bool { return target.Label == "Alpha" })
 			if idx < 0 || drafts != 0 {
-				t.Fatalf("targets = %d, drafts = %d", len(targets), drafts)
+				t.Fatalf("targets = %d, drafts = %d", len(items), drafts)
 			}
-			targets[idx].Open()
-			if drafts != 1 || mounted.WelcomeTargetID != targets[idx].ID || mounted.HideNewSession || mounted.HideHistory {
+			items[idx].Open()
+			if drafts != 1 || mounted.WelcomeTargetID != items[idx].ID || mounted.HideNewSession || mounted.HideHistory {
 				t.Fatal("standalone draft did not retain its identity or navigation")
 			}
 		})
