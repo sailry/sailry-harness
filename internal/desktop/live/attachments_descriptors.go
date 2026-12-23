@@ -119,31 +119,34 @@ func retainsTranscriptSources(a, b protocol.ConversationPage) bool {
 	if a.Session != b.Session || len(b.Entries) < len(a.Entries) || len(b.Runs) < len(a.Runs) {
 		return false
 	}
+	return retainsRuns(a.Runs, b.Runs, b.Entries[len(a.Entries):]) &&
+		slices.EqualFunc(a.Entries, b.Entries[:len(a.Entries)], sameTranscriptEntry)
+}
+
+func sameTranscriptEntry(old, next protocol.ConversationEntry) bool {
+	if old.ID != next.ID || old.Turn != next.Turn || old.Author != next.Author || len(old.Parts) != len(next.Parts) {
+		return false
+	}
+	// A replacement snapshot can detach every unchanged part. Shared
+	// entries take the pointer fast path on ordinary publications.
+	return len(old.Parts) == 0 || &old.Parts[0] == &next.Parts[0] || equalProtocolValue(reflect.ValueOf(old.Parts), reflect.ValueOf(next.Parts))
+}
+
+func retainsRuns(previous, current []protocol.ConversationRun, added []protocol.ConversationEntry) bool {
 	// An admitted run can precede its input by several publications. A
 	// run on an existing root introduces no new resolver on its own.
-	for _, run := range b.Runs[len(a.Runs):] {
-		if run.Joined != nil || !slices.ContainsFunc(a.Runs, func(old protocol.ConversationRun) bool { return old.Worktree == run.Worktree }) {
+	for _, run := range current[len(previous):] {
+		if run.Joined != nil || !slices.ContainsFunc(previous, func(old protocol.ConversationRun) bool { return old.Worktree == run.Worktree }) {
 			return false
 		}
 	}
-	for i, run := range a.Runs {
-		next := b.Runs[i]
+	for i, run := range previous {
+		next := current[i]
 		if run.Turn != next.Turn || run.Worktree != next.Worktree || !sameAttachmentFact(run.Joined, next.Joined) {
 			return false
 		}
-		old, current := inputAttachments(run.Input), inputAttachments(next.Input)
-		if len(old) != 0 && !slices.Equal(old, current) && (len(current) != 0 || !inputPublished(run.Turn, old, b.Entries[len(a.Entries):])) {
-			return false
-		}
-	}
-	for i, old := range a.Entries {
-		next := b.Entries[i]
-		if old.ID != next.ID || old.Turn != next.Turn || old.Author != next.Author || len(old.Parts) != len(next.Parts) {
-			return false
-		}
-		// A replacement snapshot can detach every unchanged part. Shared
-		// entries take the pointer fast path on ordinary publications.
-		if len(old.Parts) > 0 && &old.Parts[0] != &next.Parts[0] && !equalProtocolValue(reflect.ValueOf(old.Parts), reflect.ValueOf(next.Parts)) {
+		old, files := inputAttachments(run.Input), inputAttachments(next.Input)
+		if len(old) != 0 && !slices.Equal(old, files) && (len(files) != 0 || !inputPublished(run.Turn, old, added)) {
 			return false
 		}
 	}
@@ -153,10 +156,11 @@ func retainsTranscriptSources(a, b protocol.ConversationPage) bool {
 // An appended image can satisfy a pending Markdown reference, but cannot
 // change the source of an existing tile unless it reuses its attachment ID.
 func (feed *conversationFeed) retainsAppendedSources(page protocol.ConversationPage, parts []attachmentPart) bool {
+	return retainsTranscriptSources(feed.boundPage, page) && feed.compatibleAppends(page, parts, len(feed.boundPage.Entries))
+}
+
+func (feed *conversationFeed) compatibleAppends(page protocol.ConversationPage, parts []attachmentPart, start int) bool {
 	old := feed.boundPage
-	if !retainsTranscriptSources(old, page) {
-		return false
-	}
 	// A queue item, the admitted input and its user entry can coexist
 	// briefly. Sharing a bare attachment is safe only for identical metadata.
 	// A tool image instead has an entry-specific download address.
@@ -175,7 +179,7 @@ func (feed *conversationFeed) retainsAppendedSources(page protocol.ConversationP
 		}
 	}
 	for _, source := range parts {
-		if source.entry < len(old.Entries) {
+		if source.entry < start {
 			continue
 		}
 		part := page.Entries[source.entry].Parts[source.part]
@@ -207,20 +211,18 @@ func (feed *conversationFeed) retainsAppendedSources(page protocol.ConversationP
 	return true
 }
 
-// A history prepend keeps the previous runs and their immutable entries
-// as a suffix. A read_turn page fills an already mounted run and adds
-// entries only. Extend that binding only for ordinary files with new IDs
-// on known worktrees. Images and tool references can change Markdown
-// resolution elsewhere, as can a new worktree or a replaced attachment.
+// A frame can merge a read_turn gap or an older page and a new live
+// delivery. Match the retained entries in order, without treating the
+// entire size difference as a prepend. A changed source still invalidates
+// the binding. Only new ordinary files can be introduced inside history.
 func (feed *conversationFeed) retainsHistorySources(page protocol.ConversationPage, parts []attachmentPart) bool {
 	old := feed.boundPage
-	runs, entries := len(page.Runs)-len(old.Runs), len(page.Entries)-len(old.Entries)
-	if runs < 0 || entries <= 0 || len(old.Runs) == 0 || old.Session != page.Session {
+	extra := len(page.Runs) - len(old.Runs)
+	if extra < 0 || len(page.Entries) <= len(old.Entries) || len(old.Runs) == 0 || old.Session != page.Session {
 		return false
 	}
-	tail := page
-	tail.Runs, tail.Entries = page.Runs[runs:], page.Entries[entries:]
-	if !feed.retainsAppendedSources(tail, nil) {
+	runs := slices.IndexFunc(page.Runs[:extra+1], func(r protocol.ConversationRun) bool { return r.Turn == old.Runs[0].Turn })
+	if runs < 0 {
 		return false
 	}
 	if runs > 0 {
@@ -234,20 +236,34 @@ func (feed *conversationFeed) retainsHistorySources(page protocol.ConversationPa
 			}
 		}
 	}
-	for _, source := range parts {
-		if source.entry >= entries {
-			continue
+	// attachmentParts follows entry order. Skip sources already bound
+	// to the retained entries and check only the newly merged entries.
+	start := 0
+	for _, entry := range old.Entries {
+		for start < len(page.Entries) && page.Entries[start].Sequence < entry.Sequence {
+			for len(parts) > 0 && parts[0].entry == start {
+				part := page.Entries[start].Parts[parts[0].part]
+				value, ok := detail[protocol.Attachment](part.Data)
+				if part.Kind != "attachment" || !ok || value.ID == (protocol.AttachmentID{}) {
+					return false
+				}
+				if _, exists := feed.sources[attachmentKey(page.Session.String(), value.ID.String())]; exists {
+					return false
+				}
+				parts = parts[1:]
+			}
+			start++
 		}
-		part := page.Entries[source.entry].Parts[source.part]
-		value, ok := detail[protocol.Attachment](part.Data)
-		if part.Kind != "attachment" || !ok {
+		if start == len(page.Entries) || page.Entries[start].Sequence != entry.Sequence || !sameTranscriptEntry(entry, page.Entries[start]) {
 			return false
 		}
-		if _, exists := feed.sources[attachmentKey(page.Session.String(), value.ID.String())]; exists {
-			return false
+		for len(parts) > 0 && parts[0].entry == start {
+			parts = parts[1:]
 		}
+		start++
 	}
-	return true
+	page.Runs = page.Runs[runs:]
+	return retainsRuns(old.Runs, page.Runs, page.Entries[start:]) && feed.compatibleAppends(page, parts, start)
 }
 
 func (r *Runtime) bindTranscriptPage(id protocol.SessionID, p *preparedConversation) {

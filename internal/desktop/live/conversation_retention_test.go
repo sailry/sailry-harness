@@ -561,6 +561,12 @@ func TestTranscriptInputHandoffRejectsMissingAndReplacedFiles(t *testing.T) {
 // Filling one long turn can take several read_turn responses. The other
 // mounted turn owns links and a large table across the entire sequence.
 func TestPartialTurnHistoryKeepsSiblingMounted(t *testing.T) {
+	t.Run("prefix", func(t *testing.T) { replayTurnHistory(t, false) })
+	t.Run("concurrent tail", func(t *testing.T) { replayTurnHistory(t, true) })
+}
+
+func replayTurnHistory(t *testing.T, concurrent bool) {
+	t.Helper()
 	id := protocol.SessionID{1}
 	snapshot := protocol.DefaultConversationSnapshot()
 	snapshot.Node, snapshot.Sequence = protocol.NodeID{1}, 100
@@ -570,6 +576,12 @@ func TestPartialTurnHistoryKeepsSiblingMounted(t *testing.T) {
 	next.Entries[1].Parts[0].Data = "[Open report](report.html)\n\n| Check | Result |\n|---|---|\n" + strings.Repeat("| Chart | Visible |\n", 20)
 	page.Runs = append(page.Runs, next.Runs...)
 	page.Entries = append(page.Entries, next.Entries...)
+	if concurrent {
+		tail := cacheTestPage(id, 10, "Follow up")
+		tail.Runs[0].Status, tail.Runs[0].FinishedMs = protocol.ConversationStatusRunning, nil
+		page.Runs = append(page.Runs, tail.Runs[0])
+		page.Entries = append(page.Entries, tail.Entries[0])
+	}
 	snapshot.Page = page
 	r, cv, _, _ := watchCallbackTranscript(t, snapshot)
 	r.initAttachments()
@@ -592,6 +604,12 @@ func TestPartialTurnHistoryKeepsSiblingMounted(t *testing.T) {
 	for i := range 5 {
 		entry := protocol.ConversationEntry{Turn: page.Runs[0].Turn, ID: fmt.Sprint("part-", i), Sequence: uint64(15 - i), Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "text", Data: fmt.Sprint("Older text ", i)}}}
 		page.Entries = append([]protocol.ConversationEntry{entry}, page.Entries...)
+		if concurrent {
+			page.Entries = append(page.Entries, protocol.ConversationEntry{
+				Turn: page.Runs[2].Turn, ID: fmt.Sprint("new-", i), Sequence: uint64(20 + i), Author: "assistant",
+				Parts: []protocol.ConversationPart{{Kind: "text", Data: fmt.Sprint("New text ", i)}},
+			})
+		}
 		state := r.conversationCache[id].state
 		state.Snapshot.Page = page
 		p := r.prepareConversation(id, state, "en")
@@ -603,6 +621,9 @@ func TestPartialTurnHistoryKeepsSiblingMounted(t *testing.T) {
 		before := len(tt.Remakes())
 		r.App.Messages.UpdateSession(cv.ID, cv.Turns, &cv.Session, actions)
 		tt.Frame()
+		if concurrent && !strings.Contains(strings.Join(tt.Texts(), " "), fmt.Sprint("New text ", i)) {
+			t.Fatalf("missing new text at %d", i)
+		}
 		if !tt.HasText("Chart") || !strings.Contains(strings.Join(tt.Texts(), " "), fmt.Sprint("Older text ", i)) {
 			t.Fatalf("missing prefix %d: %q", i, tt.Texts())
 		}
@@ -614,5 +635,49 @@ func TestPartialTurnHistoryKeepsSiblingMounted(t *testing.T) {
 		if actions.TranscriptResourceRevision() != revision {
 			t.Errorf("page %d changed unrelated resources", i)
 		}
+	}
+}
+
+func TestMergedHistoryValidatesRetainedAndAppendedSources(t *testing.T) {
+	id := protocol.SessionID{1}
+	old := cacheTestPage(id, 3, "Review")
+	old.Entries[1].Sequence = 7
+	feed := conversationFeed{boundPage: old}
+	file := protocol.Attachment{ID: protocol.AttachmentID{8}}
+	feed.sources = map[string]attachmentDescriptor{attachmentKey(id.String(), file.ID.String()): {attachment: &file}}
+	merged := cacheTestPage(id, 1, "Earlier")
+	tail := cacheTestPage(id, 5, "Latest")
+	merged.Runs = append(merged.Runs, old.Runs[0], tail.Runs[0])
+	gap := protocol.ConversationEntry{ID: "missing", Turn: old.Runs[0].Turn, Sequence: 6, Author: "assistant",
+		Parts: []protocol.ConversationPart{{Kind: "text", Data: "Previously missing"}}}
+	merged.Entries = append(merged.Entries, old.Entries[0], gap, old.Entries[1], tail.Entries[0])
+	retains := func(page protocol.ConversationPage) bool {
+		return feed.retainsHistorySources(page, attachmentParts(page))
+	}
+	if !retains(protocol.Clone(merged)) {
+		t.Fatal("disjoint history and live inserts retired the existing bindings")
+	}
+	for _, tc := range []struct {
+		name   string
+		change func(*protocol.ConversationPage)
+	}{
+		{"replacement", func(p *protocol.ConversationPage) { p.Entries[4].Parts[0].Data = "Revised" }},
+		{"eviction", func(p *protocol.ConversationPage) { p.Entries = append(p.Entries[:2], p.Entries[3:]...) }},
+		{"new root", func(p *protocol.ConversationPage) { p.Runs[0].Worktree[0]++ }},
+		{"moved root", func(p *protocol.ConversationPage) { p.Runs[1].Worktree[0]++ }},
+		{"reused historical file", func(p *protocol.ConversationPage) {
+			p.Entries[3].Parts[0] = protocol.ConversationPart{Kind: "attachment", Data: file}
+		}},
+		{"reused tail image", func(p *protocol.ConversationPage) {
+			p.Entries[5].Parts[0] = protocol.ConversationPart{Kind: "image", Data: protocol.ConversationImage{Attachment: file}}
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := protocol.Clone(merged)
+			tc.change(&p)
+			if retains(p) {
+				t.Fatal("retained a stale binding")
+			}
+		})
 	}
 }
