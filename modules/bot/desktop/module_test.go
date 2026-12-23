@@ -1307,3 +1307,52 @@ func TestContactHeaderKeepsPressWhenDisplayNameChanges(t *testing.T) {
 		t.Fatalf("mounted %d, clicks %d, %v", mounts, clicks, tt.Texts())
 	}
 }
+
+func TestStandaloneContactSidebarBindings(t *testing.T) {
+	node := protocol.NodeID{1}
+	ctrl := newController(t.Context(), viewapi.Services{Node: node, Connected: func() bool { return true }}, func() bool { return true }, defaultConfig(), nil)
+	defer ctrl.close()
+	for i := range 24 {
+		name := "Bot " + strconv.Itoa(i)
+		ctrl.contacts = append(ctrl.contacts, ContactView{Node: node, Key: name, Name: name, Kind: "bot", Description: "Ready"})
+	}
+	cat := i18n.New(Locales)
+	tt := uitest.Fast(func(c *ui.Context) { i18n.Bind(c, cat); ctrl.renderSidebar(c) }, 360, 600, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	before := len(tt.Remakes())
+	for i := range 5 {
+		ctrl.contacts[0].SessionFP = strconv.Itoa(i)
+		ctrl.publish()
+		tt.Frame()
+	}
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() && strings.Contains(r.At, "sidebar.go:") {
+			t.Fatalf("rebuilt sidebar for history: %+v", r)
+		}
+	}
+	ctrl.contacts[0].Description = "Changed"
+	ctrl.publish()
+	tt.Frame()
+	if !tt.HasText("Changed") || !tt.HasText("Bot 1") {
+		t.Fatalf("stale rows: %q", tt.Texts())
+	}
+	if err := tt.Click(cat.In("en", "bot_search_placeholder")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Type("Changed")
+	tt.Frame()
+	if tt.HasText("Bot 1") || !tt.HasText("Bot 0") {
+		t.Fatal("filter did not update rows")
+	}
+	tt.SetLocale("zh-CN")
+	tt.Frame()
+	if err := tt.Click(cat.In("zh-CN", "bot_filter_clear")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if !tt.HasText("Bot 1") {
+		t.Fatal("clear did not restore rows")
+	}
+}

@@ -3,6 +3,7 @@ package botdesktop
 import (
 	"cmp"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -353,86 +354,107 @@ func (p *controller) renderSidebar(c *ui.Context) {
 			ui.Row().Key("search-box").Style(style.Grow(1), style.MinWidth(0), style.Height(32), style.Padding(0, 4, 0, 12), style.Gap(6), style.Align(style.Center), style.Radius(16), style.BorderWidth(1), style.BorderColor(func() style.Color { return theme.Of(c).Input })).Children(func() {
 				ui.Icon(icons.Search).Style(style.FontSize(14), style.TextColor(func() style.Color { return theme.Of(c).MutedForeground }), style.Shrink(0))
 				ui.TextInputBase(filter).Key("search-input").
-					Placeholder(i18n.T(c, "bot_search_placeholder")).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).Foreground }), style.Grow(1), style.MinWidth(0))
+					Placeholder(func() string { return i18n.T(c, "bot_search_placeholder") }).Style(style.FontSize(kit.RowFont), style.TextColor(func() style.Color { return theme.Of(c).Foreground }), style.Grow(1), style.MinWidth(0))
 				ui.Show(func() bool { return filter.Get() != "" }, func() {
-					kit.IconButton(c, icons.Close, i18n.T(c, "bot_filter_clear"), 20, false).Key("clear").OnClick(func() {
-						filter.Set("")
+					ui.Dynamic(func() {
+						kit.IconButton(c, icons.Close, i18n.T(c, "bot_filter_clear"), 20, false).Key("clear").OnClick(func() {
+							filter.Set("")
+						})
 					})
 				})
 				ui.Box().Key("sep").Style(style.Width(1), style.Height(16), style.Background(func() style.Color { return theme.Of(c).Border }), style.Shrink(0))
-				const addMenuID = "bot-sidebar-add"
-				addTip := i18n.T(c, "bot_contact_add")
-				newBotLabel := i18n.T(c, "bot_contact_new_bot")
-				newGroupLabel := i18n.T(c, "bot_contact_new_group")
-				templateLabel := i18n.T(c, "bot_contact_template")
-				kit.MenuButton(c, addMenuID, func(b ui.Element) {
-					kit.IconLook(c, b, icons.Plus, addTip, "", 24, false)
-					kit.MenuGhostLook(c, b, addMenuID).Style(style.Radius(12))
-				}, func(m *kit.Menu) {
-					if m.Item(newBotLabel).Chosen() {
-						openEditor("bot")()
-					}
-					if m.Item(newGroupLabel).Chosen() {
-						openEditor("group")()
-					}
-					if m.Item(templateLabel).Chosen() {
-						openEditor("market-bots")()
-					}
-					if len(p.cfg.createMenuItems) > 0 {
-						active, _ := p.selectedContact()
-						sctx := p.slotContext(active)
-						var extra []CreateMenuItem
-						for _, fn := range p.cfg.createMenuItems {
-							extra = append(extra, fn(c, sctx)...)
+				ui.Dynamic(func() {
+					const addMenuID = "bot-sidebar-add"
+					addTip := i18n.T(c, "bot_contact_add")
+					newBotLabel := i18n.T(c, "bot_contact_new_bot")
+					newGroupLabel := i18n.T(c, "bot_contact_new_group")
+					templateLabel := i18n.T(c, "bot_contact_template")
+					kit.MenuButton(c, addMenuID, func(b ui.Element) {
+						kit.IconLook(c, b, icons.Plus, addTip, "", 24, false)
+						kit.MenuGhostLook(c, b, addMenuID).Style(style.Radius(12))
+					}, func(m *kit.Menu) {
+						if m.Item(newBotLabel).Chosen() {
+							openEditor("bot")()
 						}
-						if len(extra) > 0 {
-							m.Separator()
-							for _, item := range extra {
-								it := m.Item(item.Label)
-								if item.Icon != nil {
-									it.Icon(item.Icon)
-								}
-								if it.Chosen() && item.OnClick != nil {
-									item.OnClick(sctx)
+						if m.Item(newGroupLabel).Chosen() {
+							openEditor("group")()
+						}
+						if m.Item(templateLabel).Chosen() {
+							openEditor("market-bots")()
+						}
+						if len(p.cfg.createMenuItems) > 0 {
+							active, _ := p.selectedContact()
+							sctx := p.slotContext(active)
+							var extra []CreateMenuItem
+							for _, fn := range p.cfg.createMenuItems {
+								extra = append(extra, fn(c, sctx)...)
+							}
+							if len(extra) > 0 {
+								m.Separator()
+								for _, item := range extra {
+									it := m.Item(item.Label)
+									if item.Icon != nil {
+										it.Icon(item.Icon)
+									}
+									if it.Chosen() && item.OnClick != nil {
+										item.OnClick(sctx)
+									}
 								}
 							}
 						}
-					}
-				}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd}).Key("add")
+					}, kit.MenuOptions{At: style.AnchorBottomEnd, Self: style.AnchorTopEnd}).Key("add")
+				})
 			})
 		})
 
-		ui.Dynamic(func() {
+		// Retain the scroll container and compare only the visible contact data.
+		// Session history and its revisions do not belong to the row.
+		type contactRow struct {
+			contact            ContactView
+			selected           bool
+			badge              SidebarBadge
+			preview, timestamp string
+		}
+		rows := ui.NewMemoFunc(func() []contactRow {
 			p.observe()
-			pal := theme.Of(c)
 			query := strings.ToLower(strings.TrimSpace(filter.Get()))
-			filtered := make([]ContactView, 0, len(p.contacts))
+			filtered := make([]contactRow, 0, len(p.contacts))
 			for _, ct := range p.contacts {
-				if query != "" {
-					name := strings.ToLower(contactDisplayName(c, ct))
-					prev := strings.ToLower(p.contactPreview(c, ct))
-					desc := strings.ToLower(ct.Description)
-					if !strings.Contains(name, query) && !strings.Contains(prev, query) && !strings.Contains(desc, query) {
-						continue
-					}
+				preview := p.contactPreview(c, ct)
+				if query != "" && !strings.Contains(strings.ToLower(contactDisplayName(c, ct)), query) && !strings.Contains(strings.ToLower(preview), query) && !strings.Contains(strings.ToLower(ct.Description), query) {
+					continue
 				}
-				filtered = append(filtered, ct)
+				display := ContactView{Node: ct.Node, Key: ct.Key, ID: ct.ID, Kind: ct.Kind, Name: ct.Name, Builtin: ct.Builtin, Pinned: ct.Pinned, Icon: ct.Icon, MemberAvatars: slices.Clone(ct.MemberAvatars), Replying: ct.Replying, Unread: ct.Unread}
+				filtered = append(filtered, contactRow{contact: display, selected: p.selectedKey == ct.Key && p.activeNode() == ct.Node, badge: p.contactBadge(c, ct), preview: preview, timestamp: formatBotTimestamp(c, ct.LastActivity)})
 			}
+			return filtered
+		}, func(a, b []contactRow) bool { return reflect.DeepEqual(a, b) })
+		ui.ScrollView().Key("list").Style(style.Grow(1), style.MinHeight(0), style.Padding(2, 8, 8, 8), style.Gap(2)).Children(func() {
 
-			ui.ScrollView().Key("list").Style(style.Grow(1), style.MinHeight(0), style.Padding(2, 8, 8, 8), style.Gap(2)).Children(func() {
+			empty := ui.NewMemo(func() string {
+				if len(rows.Get()) != 0 {
+					return ""
+				}
+				p.observe()
 				if len(p.contacts) == 0 {
+					return "empty"
+				}
+				return "no-matches"
+			})
+			ui.Dynamic(func() {
+				switch empty.Get() {
+				case "empty":
 					kit.EmptyBox(c, "empty", i18n.T(c, "bot_sidebar_empty"))
-					return
-				}
-				if len(filtered) == 0 {
+				case "no-matches":
 					kit.EmptyBox(c, "no-matches", i18n.T(c, "bot_sidebar_no_matches"))
-					return
 				}
-				for _, contact := range filtered {
-					ct := contact
-					selected := p.selectedKey == ct.Key && p.activeNode() == ct.Node
-					badge := p.contactBadge(c, ct)
-					rowKey := ct.Node.String() + "/" + ct.Key
+			})
+			key := func(item contactRow) string { return item.contact.Node.String() + "/" + item.contact.Key }
+			ui.For(rows.Get, key, func(item contactRow) {
+				ui.Dynamic(func() {
+					pal := theme.Of(c)
+					ct, selected, badge := item.contact, item.selected, item.badge
+					rowKey := key(item)
 					displayName := contactDisplayName(c, ct)
 					pinLabel := i18n.T(c, "bot_contact_pin")
 					if ct.Pinned {
@@ -511,20 +533,20 @@ func (p *controller) renderSidebar(c *ui.Context) {
 								if ct.Pinned {
 									ui.Icon(icons.Pin).Key("pin").Style(style.FontSize(12), style.TextColor(pal.SecondaryInk()), style.Shrink(0))
 								}
-								if ts := formatBotTimestamp(c, ct.LastActivity); ts != "" {
+								if ts := item.timestamp; ts != "" {
 									ui.Text(ts).Key("ts").Style(style.FontSize(kit.RowFont), style.FontFeatures("tnum"), style.TextColor(pal.SecondaryInk()), style.SingleLine(true), style.Shrink(0))
 								}
 								if badge.Trailing != nil {
 									badge.Trailing(c)
 								}
 							})
-							preview := p.contactPreview(c, ct)
+							preview := item.preview
 							ui.Row().Key("bottom-line").Style(style.Width(style.Fill), style.Align(style.Center)).Children(func() {
 								ui.Text(preview).Key("preview").Style(style.FontSize(kit.RowFont), style.TextColor(pal.SecondaryInk()), style.SingleLine(true), style.Ellipsis("…"), style.Grow(1), style.MinWidth(0))
 							})
 						})
 					})
-				}
+				})
 			})
 		})
 	})
