@@ -123,7 +123,9 @@ func Snapshot(ctx context.Context, db *sql.Conn, node protocol.NodeID) (protocol
 
 func EventCursor(ctx context.Context, db *sql.Conn) (uint64, error) {
 	var cursor uint64
-	err := db.QueryRowContext(ctx, "SELECT coalesce(max(cursor),0) FROM events").Scan(&cursor)
+	// Turso scans the full log for max(cursor). Read one row from the
+	// high end of the integer primary key, including across cursor gaps.
+	err := db.QueryRowContext(ctx, "SELECT coalesce((SELECT cursor FROM events ORDER BY cursor DESC LIMIT 1),0)").Scan(&cursor)
 	return cursor, err
 }
 
@@ -157,7 +159,9 @@ func RecordEvents(ctx context.Context, db *sql.Conn, node protocol.NodeID, chang
 // EventPage bounds each read while preserving the committed cursor watermark.
 func EventPage(ctx context.Context, db *sql.Conn, node protocol.NodeID, after, through uint64) (uint64, []protocol.EventEnvelope, error) {
 	if through == 0 {
-		if err := db.QueryRowContext(ctx, "SELECT coalesce(max(cursor),0) FROM events").Scan(&through); err != nil {
+		var err error
+		through, err = EventCursor(ctx, db)
+		if err != nil {
 			return 0, nil, err
 		}
 	}

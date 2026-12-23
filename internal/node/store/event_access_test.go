@@ -105,3 +105,32 @@ func TestEventAudiencesRetainCursorsAndRecheckProjectAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestEventCursorTracksLastCommittedRow(t *testing.T) {
+	_, _, storage := schemaFixture(t)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		for _, step := range []struct {
+			query string
+			want  uint64
+		}{
+			{"DELETE FROM events", 0},
+			{"INSERT INTO events(cursor,body) VALUES(81,'{}'),(12,'{}'),(58,'{}')", 81},
+			{"DELETE FROM events WHERE cursor=81", 58},
+		} {
+			if _, err := db.ExecContext(ctx, step.query); err != nil {
+				return err
+			}
+			got, err := EventCursor(ctx, db)
+			if err != nil {
+				return err
+			}
+			if got != step.want {
+				return fmt.Errorf("event cursor %d, want %d", got, step.want)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}

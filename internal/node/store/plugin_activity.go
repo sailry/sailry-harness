@@ -12,10 +12,11 @@ import (
 func ReadActivityCatalog(ctx context.Context, db *sql.Conn, node protocol.NodeID) (protocol.ActivityCatalog, error) {
 	value := protocol.DefaultActivityCatalog()
 	value.Node = node
-	if err := db.QueryRowContext(ctx, "SELECT coalesce(max(cursor),0) FROM events").Scan(&value.Cursor); err != nil {
+	var err error
+	value.Cursor, err = EventCursor(ctx, db)
+	if err != nil {
 		return value, err
 	}
-	var err error
 	if value.Projects, err = ReadProjects(ctx, db); err != nil {
 		return value, err
 	}

@@ -38,7 +38,9 @@ func readAgentUsage(ctx context.Context, db *sql.Conn, node protocol.NodeID, que
 			return report, invalid("usage time range or filters exceed the query limits")
 		}
 	}
-	if err := db.QueryRowContext(ctx, "SELECT coalesce(max(cursor),0) FROM events").Scan(&report.Cursor); err != nil {
+	var err error
+	report.Cursor, err = EventCursor(ctx, db)
+	if err != nil {
 		return report, err
 	}
 	offset := int64(query.UtcOffsetMinutes) * 60000
