@@ -443,7 +443,9 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		if prev != nil && slices.ContainsFunc(prev.fences, m.registeredFence) {
 			prev = nil
 		}
-		panel := m.dockedPublication(!t.Reply.Status.Active() && t.Editing == nil)
+		// An opening page may include a running turn frozen as Unsynced.
+		// Its scoped preview owns the row until a live feed takes over.
+		panel := m.dockedPublication(t.Editing == nil && (!t.Reply.Status.Active() || t.Reply.Status == Unsynced))
 		if panel.resource == 0 {
 			return nil
 		}
@@ -456,7 +458,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		key.generation, key.catalog = host.TranscriptGeneration(), host.TranscriptPageRevision()
 		key.resources = host.TranscriptResourceRevision()
 		if key.generation == 0 && key.catalog == 0 && !t.InputOnly && !t.Arriving && t.Delivery == NoDelivery &&
-			t.Compaction == nil && !t.Reply.Status.Active() && t.Reply.Phase == PhaseNone {
+			t.Compaction == nil && (t.Reply.Status == Unsynced || !t.Reply.Status.Active() && t.Reply.Phase == PhaseNone) {
 			// A read-only preview can own links and tools before the feed
 			// exists. Its revision is scoped to this action owner and must
 			// never compare equal to a live resource revision.
@@ -556,7 +558,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		// Explicit in-place notifications wake the block source directly.
 		frame.elapsed, frame.generation, frame.catalog, frame.invalidation = 0, 0, 0, 0
 		// A panel owns its file actions even without input attachments.
-		if m.slot == m.id && len(t.Images)+len(t.Files) == 0 {
+		if m.slot == m.id && !key.preview && len(t.Images)+len(t.Files) == 0 {
 			frame.resources = 0
 		}
 		if prev != nil && prev.bound && prev.status == t.Reply.Status && prev.key == frame && sameInput() {

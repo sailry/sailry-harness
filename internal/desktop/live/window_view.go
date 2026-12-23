@@ -206,7 +206,9 @@ func (x *conversationActions) feedResources(feed *conversationFeed) uint64 {
 // and inline links. Drafts and provisional projections have no stable feed.
 func (x *conversationActions) DockedTextGeneration() (uint64, uint64) {
 	p := x.r.conversationPresentations[x.cv]
-	if x.mountedDraft != nil || p.preview || p.offline || p.overlay != nil {
+	// A locally supplied input changes that row only. The feed still
+	// owns the previous turns and their attachment and tool bindings.
+	if x.mountedDraft != nil || p.preview || p.offline {
 		return 0, 0
 	}
 	// A plugin panel renders the ordinary session in a separate transcript

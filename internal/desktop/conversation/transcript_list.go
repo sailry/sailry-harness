@@ -761,6 +761,9 @@ func (l *transcriptList) view() ui.Element {
 				}
 				if pos.bound {
 					cache.binding = &replyBinding{mount: m, status: t.Reply.Status, id: id, cache: &cache}
+					if snapshot.published.key.preview {
+						cache.binding.previewResource = snapshot.published.key.resources
+					}
 				} else if i == len(m.turns)-1 {
 					if shape, src := m.streamTail(); shape.id != "" {
 						v := &mountedStream{row: i, revision: pos.revision, shape: shape, text: ui.NewSignal(src),

@@ -12,10 +12,12 @@ import (
 // change to a section's length reaches For, and each child observes its own
 // visible values (including mutations to recycled slices).
 type replyBinding struct {
-	mount  *sessionMount
-	status RunStatus
-	id     string
-	cache  *turnCache
+	// Scoped to this row. Changing the preview owner replaces the binding.
+	previewResource uint64
+	mount           *sessionMount
+	status          RunStatus
+	id              string
+	cache           *turnCache
 }
 
 // A direct projection can replay plain text and work without a feed
@@ -167,7 +169,9 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 		}
 		v.shimmer = r.Phase == ExecutingTool && !parts.runningToolVisible()
 	}
-	if m.slot != m.id {
+	if b.previewResource != 0 {
+		v.resource = b.previewResource
+	} else if m.slot != m.id {
 		if host, ok := m.actions.(dockedResources); ok {
 			v.resource, _ = host.DockedResourceRevision()
 		}

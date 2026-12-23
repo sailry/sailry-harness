@@ -7,6 +7,7 @@ import (
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
@@ -21,7 +22,7 @@ func TestWindowDockedTranscriptDuringOutput(t *testing.T) {
 		name                 string
 		bot, named, readonly bool
 	}{
-		{"bot", true, true, false}, {"group", true, false, false},
+		{"bot", true, true, false}, {"handoff", true, true, false}, {"group", true, false, false},
 		{"history", true, true, true}, {"task", false, false, true},
 		{"database", false, false, false}, {"footer", false, false, false}, {"footer-history", false, false, true},
 	} {
@@ -79,7 +80,14 @@ func TestWindowDockedTranscriptDuringOutput(t *testing.T) {
 				source.Page.Entries = append(source.Page.Entries, e)
 			}
 			file := protocol.Attachment{ID: protocol.AttachmentID{1}, Spec: protocol.AttachmentSpec{Name: "guide.txt", MediaType: "text/plain", Size: 100, Revision: "r1", Worktree: protocol.WorktreeID{1}}}
-			entry("input", "user", protocol.ConversationPart{Kind: "text", Data: "Inspect this file"}, protocol.ConversationPart{Kind: "attachment", Data: file})
+			input := "guide.txt"
+			if test.name == "handoff" {
+				// The run has started but the page has not supplied its user entry.
+				input = "Local message"
+				r.composerOutgoing = map[string]*conversationOutgoing{id.String(): {turn: turn, input: conversation.Turn{ID: "outgoing/" + id.String(), User: input, InputOnly: true, Arriving: true}}}
+			} else {
+				entry("input", "user", protocol.ConversationPart{Kind: "text", Data: "Inspect this file"}, protocol.ConversationPart{Kind: "attachment", Data: file})
+			}
 			for i := range 4 {
 				key := fmt.Sprintf("call-%d", i)
 				entry(key, "assistant", transcriptTool(key, "read_file"))
@@ -114,7 +122,7 @@ func TestWindowDockedTranscriptDuringOutput(t *testing.T) {
 			defer assertDockedDiagnostics(t, tt)
 			frame := func() { tt.Frame(); tt.Frame() }
 			frame()
-			if !tt.HasText("Start here") || !tt.HasText("Accepted reply") || !tt.HasText("guide.txt") {
+			if !tt.HasText("Start here") || !tt.HasText("Accepted reply") || !tt.HasText(input) {
 				t.Fatal(tt.Texts())
 			}
 			label := i18n.In("en", "tool_summary_explored") + " " + i18n.In("en", "tool_summary_read", "count", 4)
@@ -166,8 +174,9 @@ func TestWindowDockedTranscriptDuringOutput(t *testing.T) {
 // Hold a table larger than the remount warning threshold in view while
 // the sidebar opens, receives the live page and handles Node notifications.
 func TestBotSidebarTranscript(t *testing.T) {
-	for _, history := range []bool{false, true} {
-		t.Run(fmt.Sprintf("history=%v", history), func(t *testing.T) {
+	for _, tc := range []struct{ history, active bool }{{false, false}, {true, false}, {false, true}, {true, true}} {
+		history := tc.history
+		t.Run(fmt.Sprintf("history=%v/active=%v", history, tc.active), func(t *testing.T) {
 			id := protocol.SessionID{1}
 			snapshot := protocol.DefaultSnapshot()
 			snapshot.Node = protocol.NodeID{1}
@@ -191,6 +200,11 @@ func TestBotSidebarTranscript(t *testing.T) {
 			page.Entries[0].TimestampMs = *page.Runs[0].StartedMs
 			page.Entries[1].TimestampMs = *page.Runs[0].FinishedMs
 			page.Entries[1].Parts[0].Data = "|A|B|C|\n|---|---|---|\n" + strings.Repeat("|one|two|three|\n", 10)
+			if tc.active {
+				page.Runs[0].Status = "running"
+				page.Runs[0].FinishedMs = nil
+				page.Entries[1].Parts = append(page.Entries[1].Parts, transcriptTool("check-tool", "read_file"))
+			}
 			feed.latest.Store(openingPresentation(id, client.ConversationState{Loading: true}, page, "en"))
 			r.takeSessionUpdate(id)
 			tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); m.render(c) }, 1024, 1150, "en")
@@ -215,6 +229,18 @@ func TestBotSidebarTranscript(t *testing.T) {
 			notify := func() { r.App.NotifySessionOn(snapshot.Node.String(), id.String()) }
 			for range 4 {
 				check("preview", notify)
+			}
+			if tc.active {
+				// A running preview is unsynced. Its actions must follow
+				// the live owner once the real snapshot arrives.
+				page.Entries[1].Parts[0].Data = "Live report"
+				feed.latest.Store(r.prepareConversation(id, client.ConversationState{Connected: true, Snapshot: protocol.ConversationSnapshot{Node: snapshot.Node, Page: page}}, "en"))
+				r.takeSessionUpdate(id)
+				frame()
+				if !tt.HasText("Live report") || tt.HasText("three") {
+					t.Fatalf("stale preview: %q", tt.Texts())
+				}
+				return
 			}
 			check("handoff", func() {
 				feed.latest.Store(r.prepareConversation(id, client.ConversationState{Connected: true, Snapshot: protocol.ConversationSnapshot{Node: snapshot.Node, Page: page}}, "en"))
@@ -247,6 +273,32 @@ func TestBotSidebarTranscript(t *testing.T) {
 			if r.dockedCatalogRevision() != catalog {
 				t.Fatal("an unrelated role edit invalidated the speaker catalog")
 			}
+			if history {
+				return
+			}
+			// An admitted turn can wait for its user entry through many
+			// sidebar notifications. Keep the previous table interactive.
+			turnID := protocol.TurnID{2}
+			pending := &conversationOutgoing{node: snapshot.Node.String(), input: conversation.Turn{ID: "outgoing/" + id.String(), User: "Send this", InputOnly: true, Arriving: true}, turn: turnID}
+			r.composerOutgoing = map[string]*conversationOutgoing{id.String(): pending}
+			check("sending", notify)
+			page.Queue.Items = []protocol.ConversationPending{{Turn: turnID, Kind: "task", Ready: true, Preview: "Send this"}}
+			feed.latest.Store(r.prepareConversation(id, client.ConversationState{Connected: true, Snapshot: protocol.ConversationSnapshot{Node: snapshot.Node, Page: page}}, "en"))
+			r.takeSessionUpdate(id)
+			frame()
+			admitted := false
+			for cv, p := range r.conversationPresentations {
+				if cv.ID == id.String() && p.overlay == pending {
+					admitted = true
+				}
+			}
+			if !admitted || !tt.HasText("Send this") {
+				t.Fatalf("missing admitted input: %q", tt.Texts())
+			}
+			for range 36 {
+				check("admitted", notify)
+			}
+
 		})
 	}
 }

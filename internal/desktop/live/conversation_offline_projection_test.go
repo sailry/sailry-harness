@@ -8,9 +8,7 @@ import (
 	"testing/synctest"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
-	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -41,30 +39,14 @@ func (s *offlineTranscriptSubscription) Next(ctx context.Context) (protocol.Upda
 }
 
 func TestOfflineTranscriptRetainsOnlyPublishedResources(t *testing.T) {
+	t.Run("completed", func(t *testing.T) { checkOfflineTranscript(t, false) })
+	t.Run("active with attachment", func(t *testing.T) { checkOfflineTranscript(t, true) })
+}
+
+func checkOfflineTranscript(t *testing.T, active bool) {
 	synctestWithRaster(t, func(t *testing.T) {
-		session := protocol.DefaultSession()
-		session.ID, session.Revision, session.Worktree = protocol.SessionID{1}, 1, protocol.WorktreeID{1}
-		source := &offlineTranscriptTransport{}
-		source.snapshot = protocol.DefaultSnapshot()
-		source.snapshot.Node = protocol.NodeID{1}
-		source.snapshot.Sessions = []protocol.Session{session}
-		source.snapshot.Worktrees = []protocol.Worktree{{ID: session.Worktree, Path: "/project"}}
-		accepted := protocol.DefaultConversationSnapshot()
-		accepted.Node, accepted.Sequence = source.snapshot.Node, 1
-		accepted.Page = cacheTestPage(session.ID, 1, "Recent question")
-		accepted.Page.Runs[0].Worktree = session.Worktree
-		accepted.Page.Entries[1].Parts[0].Data = "| File | Status |\n| --- | --- |\n" + strings.Repeat("| [test](file.go) | Pass |\n", 9) + "\n\n[Report](report.html)"
-		source.conversations = map[protocol.SessionID]protocol.ConversationSnapshot{session.ID: accepted}
-		controller := client.New(source)
-		if err := controller.Start(t.Context()); err != nil {
-			t.Fatal(err)
-		}
-		defer controller.Close()
-		r, err := NewWithPreferences(t.Context(), controller, preferences.Open(t.TempDir()+"/prefs.json"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer r.Close()
+		r, source, session := newOfflineTranscriptFixture(t, active)
+		controller := r.controller
 		cv := r.App.Data.Find(session.ID.String())
 		comp := r.App.Composer(cv.ID)
 		var actions *conversationActions
@@ -76,9 +58,9 @@ func TestOfflineTranscriptRetainsOnlyPublishedResources(t *testing.T) {
 				if actions == nil || !actions.RebindConversation(next) {
 					actions = next.(*conversationActions)
 				}
-				// Count the actual resolution of the stand-alone file card.
+				// A running reply resolves images before publishing file links.
 				cv.Session.Embed = func(_, _, dest, _ string, _ bool) (conversation.Embed, bool) {
-					if dest == "report.html" {
+					if dest == "report.html" || dest == "report.png" {
 						embeds++
 					}
 					return conversation.Embed{}, false
@@ -104,12 +86,15 @@ func TestOfflineTranscriptRetainsOnlyPublishedResources(t *testing.T) {
 		if controller.Connected() || !cv.Offline || len(cv.Turns) != 1 || !cv.Turns[0].Controls.NoExport || !tt.HasText("Pass") {
 			t.Fatal("missing offline transcript")
 		}
+		if active && (cv.Turns[0].Reply.Status != conversation.Unsynced || !tt.HasText("guide.txt")) {
+			t.Fatal("missing disconnected run or attachment")
+		}
 		before, initial := len(tt.Remakes()), embeds
 		for range 8 {
 			refresh()
 		}
 		for _, rec := range tt.Remakes()[before:] {
-			if rec.Remade() && strings.Contains(rec.At, "transcript_list.go:") {
+			if rec.Remade() && (strings.Contains(rec.At, "transcript_list.go:") || strings.Contains(rec.At, "bound_reply.go:")) {
 				t.Fatalf("offline row rebuilt: %+v", rec)
 			}
 		}
