@@ -166,3 +166,84 @@ func TestHistoryDecoderRepeatedText(t *testing.T) {
 		t.Fatal("unbounded history text index")
 	}
 }
+
+type historyPayload struct {
+	Value json.RawMessage `json:"value"`
+}
+
+func (v *historyPayload) DecodeJSON(d *Decoder) error { return d.Object(v, nil, true) }
+
+// Repeated tool reads may refer to the same file revision. Distinct reads
+// measure the extra cost when no two payloads can share a backing array.
+func BenchmarkHistoryRawPayloads(b *testing.B) {
+	for _, distinct := range []bool{false, true} {
+		b.Run(fmt.Sprintf("distinct=%t", distinct), func(b *testing.B) {
+			var rows [128][]byte
+			text := strings.Repeat("source line\n", 1024)
+			for i := range rows {
+				revision := 1
+				if distinct {
+					revision += i
+				}
+				rows[i] = fmt.Appendf(nil, `{"value":{"revision":%d,"text":%q}}`, revision, text)
+			}
+			b.ReportAllocs()
+			for b.Loop() {
+				var h HistoryDecoder
+				var got [len(rows)]historyPayload
+				for i, row := range rows {
+					if err := h.Decode(row, &got[i]); err != nil {
+						b.Fatal(err)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestHistoryRawPayloadOwnership(t *testing.T) {
+	var h HistoryDecoder
+	decode := func(v string, history bool) []byte {
+		t.Helper()
+		row := []byte(`{"value":` + v + `}`)
+		var got historyPayload
+		var err error
+		if history {
+			err = h.Decode(row, &got)
+		} else {
+			err = Decode(row, &got)
+		}
+		clear(row)
+		if err != nil || string(got.Value) != v {
+			t.Fatalf("lost payload of size %d: %v", len(v), err)
+		}
+		return got.Value
+	}
+	text := strings.Repeat("x", 2048)
+	first := `{"text":"` + text + `"}`
+	a, b := decode(first, true), decode(first, true)
+	if &a[0] != &b[0] || len(a) != cap(a) || len(h.raw) != 1 {
+		t.Fatal("expected shared, clipped history payload")
+	}
+	other := `{"text":"` + text + `!"}`
+	c := decode(other, true)
+	if &c[0] == &a[0] || string(a) != first {
+		t.Fatal("different payload changed an earlier record")
+	}
+	ordinary := decode(first, false)
+	clear(ordinary)
+	if string(a) != first {
+		t.Fatal("ordinary decode changed a history payload")
+	}
+	var fresh HistoryDecoder
+	fresh.rawBytes = (8 << 20) - len(first) + 1
+	if got := fresh.rawMessage([]byte(first)); string(got) != first || len(fresh.raw) != 0 {
+		t.Fatal("indexed a payload beyond the byte limit")
+	}
+	for i := range 520 {
+		decode(fmt.Sprintf(`{"id":%d,"text":"%s"}`, i, text), true)
+	}
+	if len(h.raw) != 512 || h.rawBytes > 8<<20 {
+		t.Fatalf("raw index has %d entries, %d bytes", len(h.raw), h.rawBytes)
+	}
+}

@@ -1486,7 +1486,11 @@ func decodeRawMessage(d *Decoder, value reflect.Value) error {
 	}
 	normal := d.normal(raw)
 	if len(normal) > 0 && len(raw) > 0 && &normal[0] == &raw[0] {
-		normal = bytes.Clone(raw)
+		if d.history != nil && len(raw) >= 1024 && len(raw) <= 8<<20 {
+			normal = d.history.rawMessage(raw)
+		} else {
+			normal = bytes.Clone(raw)
+		}
 	}
 	value.SetBytes(normal)
 	return nil

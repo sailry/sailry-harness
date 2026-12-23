@@ -1,8 +1,13 @@
 package protocol
 
-import "reflect"
+import (
+	"bytes"
+	"hash/maphash"
+	"reflect"
+	"slices"
+)
 
-// HistoryDecoder shares immutable strings and tool display metadata across a single batch
+// HistoryDecoder shares strings, raw JSON and tool displays across one batch
 // of read-only records. Its zero value is ready for use. Keep it local to the
 // load so neither the index nor the input bytes outlive the query.
 type HistoryDecoder struct {
@@ -10,6 +15,9 @@ type HistoryDecoder struct {
 	maps      map[string]reflect.Value
 	text      map[string]string
 	textBytes int
+	raw       map[uint64][]byte
+	rawSeed   maphash.Seed
+	rawBytes  int
 }
 
 // Decode behaves like Decode, except that returned records must be read-only.
@@ -83,4 +91,24 @@ func (d *Decoder) decodedString(data []byte) string {
 		h.textBytes += len(text)
 	}
 	return text
+}
+
+// Repeated tool arguments and results may occupy many pages. Compare the
+// entire validated value on a hash hit, and index only owned immutable
+// bytes. Clip spare capacity so even an append must allocate its own copy.
+func (h *HistoryDecoder) rawMessage(data []byte) []byte {
+	if h.raw == nil {
+		h.raw = make(map[uint64][]byte)
+		h.rawSeed = maphash.MakeSeed()
+	}
+	key := maphash.Bytes(h.rawSeed, data)
+	if prev := h.raw[key]; bytes.Equal(prev, data) {
+		return prev
+	}
+	owned := slices.Clip(bytes.Clone(data))
+	if len(h.raw) < 512 && h.rawBytes+len(data) <= 8<<20 {
+		h.raw[key] = owned
+		h.rawBytes += len(data)
+	}
+	return owned
 }
