@@ -255,8 +255,54 @@ func BenchmarkCodexCompression(b *testing.B) {
 	b.ReportAllocs()
 	b.SetBytes(int64(len(raw)))
 	for b.Loop() {
-		if len(compressCodexRequest(b.Context(), raw)) == 0 {
+		if packed := compressCodexRequest(b.Context(), raw); packed == nil || packed.size == 0 {
 			b.Fatal("empty compressed body")
 		}
+	}
+}
+
+func BenchmarkCodexTextBody(b *testing.B) {
+	raw := bytes.Repeat([]byte("Read the project history and compare these tool results. "), 32768)
+	c := new(codexCompression)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(raw)))
+	for b.Loop() {
+		request, err := http.NewRequestWithContext(b.Context(), http.MethodPost, codexResponsesURL, bytes.NewReader(raw))
+		if err != nil {
+			b.Fatal(err)
+		}
+		request.Header.Set("Content-Type", "application/json")
+		wire, ok := c.prepare(request, raw)
+		if !ok {
+			b.Fatal("request not compressed")
+		}
+		n, err := io.Copy(io.Discard, wire.Body)
+		wire.Body.Close()
+		if err != nil || n != wire.ContentLength {
+			b.Fatalf("copied %d of %d bytes: %v", n, wire.ContentLength, err)
+		}
+	}
+}
+
+func TestCodexBodyReadersAreIndependent(t *testing.T) {
+	var body codexBody
+	scratch := []byte("one")
+	body.Write(scratch)
+	copy(scratch, "two")
+	body.Write(scratch)
+	clear(scratch)
+
+	first := body.reader()
+	defer first.Close()
+	if _, err := io.ReadFull(first, make([]byte, 4)); err != nil {
+		t.Fatal(err)
+	}
+	second := body.reader()
+	defer second.Close()
+	if all, err := io.ReadAll(second); err != nil || string(all) != "onetwo" || len(all) != body.size {
+		t.Fatalf("replay = %q, %v", all, err)
+	}
+	if tail, err := io.ReadAll(first); err != nil || string(tail) != "wo" {
+		t.Fatalf("interrupted upload = %q, %v", tail, err)
 	}
 }

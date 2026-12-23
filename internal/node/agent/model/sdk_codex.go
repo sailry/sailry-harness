@@ -1,9 +1,9 @@
 package model
 
 import (
-	"bytes"
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"slices"
 	"sync"
@@ -30,21 +30,53 @@ func (c *codexCompression) prepare(r *http.Request, raw []byte) (*http.Request, 
 		}
 	}
 	packed := compressCodexRequest(r.Context(), raw)
-	if len(packed) == 0 || len(packed) >= len(raw) {
+	if packed == nil || packed.size == 0 || packed.size >= len(raw) {
 		return r, false
 	}
 	wire := r.Clone(r.Context())
 	r.Body.Close()
 	wire.Header.Set("Content-Encoding", "zstd")
-	wire.ContentLength = int64(len(packed))
-	wire.Body = io.NopCloser(bytes.NewReader(packed))
-	wire.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(packed)), nil }
+	wire.ContentLength = int64(packed.size)
+	wire.Body = packed.reader()
+	wire.GetBody = func() (io.ReadCloser, error) { return packed.reader(), nil }
 	return wire, true
 }
 
 var codexWriters sync.Pool
 
-func compressCodexRequest(ctx context.Context, raw []byte) []byte {
+// The encoder reuses its output blocks. Take ownership once, without copying
+// earlier blocks each time a large inline attachment expands the request.
+type codexBody struct {
+	blocks net.Buffers
+	size   int
+}
+
+func (b *codexBody) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) != 0 {
+		i := len(b.blocks) - 1
+		if i < 0 || len(b.blocks[i]) == cap(b.blocks[i]) {
+			// Start small for text, then bound unused space on image-heavy calls.
+			size := min(256<<10, max(4<<10, b.size, len(p)))
+			b.blocks = append(b.blocks, make([]byte, 0, size))
+			i++
+		}
+		block := b.blocks[i]
+		take := min(len(p), cap(block)-len(block))
+		b.blocks[i] = append(block, p[:take]...)
+		p = p[take:]
+		b.size += take
+	}
+	return n, nil
+}
+
+func (b *codexBody) reader() io.ReadCloser {
+	// Buffers.Read consumes the slice headers, not the underlying payload.
+	blocks := slices.Clone(b.blocks)
+	return io.NopCloser(&blocks)
+}
+
+func compressCodexRequest(ctx context.Context, raw []byte) *codexBody {
 	if ctx.Err() != nil {
 		return nil
 	}
@@ -58,9 +90,7 @@ func compressCodexRequest(ctx context.Context, raw []byte) []byte {
 			return nil
 		}
 	}
-	var packed bytes.Buffer
-	// Bound the initial allocation while avoiding repeated growth on attachments.
-	packed.Grow(min(len(raw)/5, 1<<20))
+	var packed codexBody
 	writer.ResetContentSize(&packed, int64(len(raw)))
 	defer func() {
 		writer.Reset(io.Discard)
@@ -78,5 +108,5 @@ func compressCodexRequest(ctx context.Context, raw []byte) []byte {
 	if writer.Close() != nil {
 		return nil
 	}
-	return packed.Bytes()
+	return &packed
 }
