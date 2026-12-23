@@ -591,6 +591,15 @@ func TestOverviewThumbnailRefresh(t *testing.T) {
 		}
 		r.pruneAttachmentImages()
 		pixels := r.retainedThumbnailPixels()
+		// Stable cards only resolve again when their own signal changes.
+		watch := func(id string) *ui.Signal[uint64] {
+			key := read.thumbnails[overviewThumbnailKey{id, false}].key
+			cache := r.attachments.imageSessions[session.String()]
+			tile := &attachmentVisibility{readers: 1, revision: ui.NewSignal(uint64(0))}
+			cache.ctx.(*attachmentSession).tiles[key] = tile
+			return tile.revision
+		}
+		changed, neighbor := watch(first), watch(second)
 		p = apply(false, three, one, two)
 		if resolve(first).Source != a.Source || resolve(second).Source != b.Source || resolve(third).Source != c.Source || r.retainedThumbnailPixels() != pixels {
 			t.Fatal("full refresh discarded unchanged pixels")
@@ -602,6 +611,9 @@ func TestOverviewThumbnailRefresh(t *testing.T) {
 		source.image = cardPNG(t, 144, 90)
 		updated := overviewFixtureAsset(5, "one.png")
 		p = apply(true, updated)
+		if changed.Peek() != 1 || neighbor.Peek() != 0 {
+			t.Fatalf("republication signaled changed=%d neighbor=%d", changed.Peek(), neighbor.Peek())
+		}
 		if resolve(first).Source != nil || resolve(second).Source != b.Source || resolve(third).Source != c.Source {
 			t.Fatal("republication did not invalidate exactly the changed file")
 		}
@@ -638,6 +650,7 @@ func TestOverviewThumbnailRefresh(t *testing.T) {
 		if !resolve(third).Missing {
 			t.Fatal("missing image was not marked unavailable")
 		}
+		retry := watch(third)
 		failures["three.png"] = protocol.ErrorCodeInternal
 		p = apply(true)
 		resolve(third)
@@ -645,7 +658,13 @@ func TestOverviewThumbnailRefresh(t *testing.T) {
 		if reads["three.png"] != 2 {
 			t.Fatal("empty delta or repeated frame retried a missing tile")
 		}
+		if retry.Peek() != 0 {
+			t.Fatal("empty delta signaled a retry")
+		}
 		p = apply(true, overviewFixtureAsset(8, "notes.md"))
+		if retry.Peek() != 1 || neighbor.Peek() != 0 {
+			t.Fatal("head refresh should wake only the unavailable tile")
+		}
 		resolve(third)
 		settle()
 		delete(failures, "three.png")

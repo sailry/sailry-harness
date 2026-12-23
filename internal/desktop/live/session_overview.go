@@ -49,8 +49,9 @@ type overviewRead struct {
 
 	// Only mounted tiles own descriptors. Pixels and pending reads live in
 	// the shared image cache and survive unrelated inventory updates.
-	thumbnails map[overviewThumbnailKey]overviewThumbnailBinding
-	projection *overviewProjection
+	thumbnails       map[overviewThumbnailKey]overviewThumbnailBinding
+	projection       *overviewProjection
+	retryUnavailable bool
 }
 
 func (o *overviewRead) clearThumbnails() {
@@ -337,13 +338,7 @@ func (o *overviewRead) applyPage(page protocol.ConversationAssetsPage, more bool
 		// the next delivered projection, not just the incoming page.
 		o.projection = nil
 		if !more {
-			// Retry unavailable tiles on a head refresh, never on every frame.
-			for _, binding := range o.thumbnails {
-				if cache := binding.state.imageSessions[binding.owner]; cache != nil {
-					delete(cache.failed, binding.key)
-					delete(cache.missing, binding.key)
-				}
-			}
+			o.retryUnavailable = true
 		}
 	}
 	o.checkpoint = page.Checkpoint
@@ -480,14 +475,31 @@ func (o *overviewRead) projectAssets(delivery overviewDelivery) *overviewProject
 			p.sources = append(p.sources, row.view)
 		}
 	}
+	o.projection = p
 	for id, binding := range o.thumbnails {
 		row := p.byID[id.asset]
-		if row == nil || !row.picture || !binding.matches(row) {
+		if row == nil || !row.picture {
 			binding.release()
 			delete(o.thumbnails, id)
+			continue
+		}
+		// A new publication can reuse the same card, path and display time.
+		// Notify its mounted readers even when the visible row is identical.
+		cache := binding.state.imageSessions[binding.owner]
+		if !binding.matches(row) {
+			binding.release()
+			delete(o.thumbnails, id)
+		} else if o.retryUnavailable && cache != nil && (cache.failed[binding.key] || cache.missing[binding.key]) {
+			delete(cache.failed, binding.key)
+			delete(cache.missing, binding.key)
+		} else {
+			continue
+		}
+		if cache != nil && binding.state == binding.runtime.attachments {
+			binding.runtime.attachmentTileChanged(cache, binding.key)
 		}
 	}
-	o.projection = p
+	o.retryUnavailable = false
 	return p
 }
 
