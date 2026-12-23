@@ -292,7 +292,7 @@ type usagePageRenderer struct {
 	openInterval   func(startMs, endMs int64)
 	openGroup      func(field, value string)
 
-	breakdownTbl usageTableState
+	breakdownTbl distributionSelection
 	requestsTbl  usageTableState
 	summaryCache cachedSummary
 	trendCache   cachedTrend

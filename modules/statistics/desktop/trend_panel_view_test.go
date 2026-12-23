@@ -21,10 +21,13 @@ func TestPlotHalfHourDrilldown(t *testing.T) {
 	var from, until int64
 	tester := uitest.New(func(c *ui.Context) {
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			renderStackedChart(c, trend, plotRequestsMetric, func(a, b int64) { from, until = a, b }, plotTestLabel)
+			ui.Dynamic(func() {
+				renderStackedChart(c, trend, plotRequestsMetric, func(a, b int64) { from, until = a, b }, plotTestLabel)
+			})
 		})
 	}, 600, 320, 1, "en", uitest.Quiet)
 	t.Cleanup(tester.Close)
+	defer uitest.CheckSignals(t, tester)
 	tester.Frame()
 	tester.Frame()
 	if err := tester.Click("2026-04-12 23:30–00:00 3"); err != nil {
@@ -49,9 +52,10 @@ func TestPlotMetricSwitchAndResponsiveComposition(t *testing.T) {
 		}
 		data := &usageData{totals: m, days: []protocol.UsagePoint{{Metrics: m}}}
 		tester := uitest.New(func(c *ui.Context) {
-			r.renderCharts(c, st, data, chartLayoutFor(width), tr)
+			ui.Dynamic(func() { r.renderCharts(c, st, func() *usageData { return data }, chartLayoutFor(width), tr) })
 		}, int(width), 800, 1, "en", uitest.Quiet)
 		t.Cleanup(tester.Close)
+		defer uitest.CheckSignals(t, tester)
 		tester.Frame()
 		tester.Frame()
 		left, leftOK := tester.Find(tr("usage_trend"))

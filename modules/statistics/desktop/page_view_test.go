@@ -222,6 +222,7 @@ func TestBreakdownFoldingAndProjectionReuse(t *testing.T) {
 		renderer.render(c, host)
 	}, 1100, 900, 1, "en", uitest.Quiet)
 	t.Cleanup(tester.Close)
+	defer uitest.CheckSignals(t, tester)
 	tester.Frame()
 
 	// Folded at 6 rows: model-01..model-06 visible, model-07 hidden, "Show all" visible.
@@ -243,6 +244,38 @@ func TestBreakdownFoldingAndProjectionReuse(t *testing.T) {
 	tester.Frame()
 	if !tester.HasText("model-07") || !tester.HasText("model-08") || !tester.HasText("Show less") {
 		t.Fatal("expected Show all to reveal remaining breakdown rows and switch to Show less")
+	}
+	tbl := &renderer.breakdownTbl
+	hiddenID := renderer.breakCache.rows[7].id
+	tbl.selected.Set(hiddenID)
+	tbl.selection.Add(hiddenID)
+	st.expanded = false
+	renderer.publish()
+	tester.Frame()
+	if tester.HasText("model-08") || tbl.selection.PeekHas(hiddenID) || tbl.selected.Peek() == hiddenID {
+		t.Fatal("collapsed table retained a hidden row")
+	}
+	id := renderer.breakCache.rows[0].id
+	for _, tc := range []struct {
+		name   string
+		change func()
+	}{
+		{"project", func() { st.project = "another" }},
+		{"node", func() { st.node = nodeHex(protocol.NodeID{3}) }},
+		{"mode", func() { st.breakdown = "provider" }},
+		{"empty", func() { st.view = nil }},
+	} {
+		st.breakdown = "model"
+		renderer.publish()
+		tester.Frame()
+		tbl.selected.Set(id)
+		tbl.selection.Add(id)
+		tc.change()
+		renderer.publish()
+		tester.Frame()
+		if tbl.selected.Peek() != "" || tbl.selection.PeekLen() != 0 {
+			t.Fatalf("%s change retained a selection from the previous report", tc.name)
+		}
 	}
 }
 

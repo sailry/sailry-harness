@@ -95,6 +95,21 @@ func usageDynamicOn[K comparable](key func() K, render func(K)) {
 func (r *usagePageRenderer) render(c *ui.Context, host usagePageHost) {
 	t := func(key string, args ...any) string { return i18n.T(c, key, args...) }
 	st := host.State()
+	// The same model or provider may appear under another project. A
+	// selection belongs to the report scope, even while its tab is hidden.
+	type scope struct {
+		node, project, mode string
+		loaded              bool
+	}
+	ui.Watch(func() scope {
+		r.revision.Get()
+		return scope{st.node, st.project, st.breakdown, st.data() != nil}
+	}, func(current, old scope) {
+		if tbl := &r.breakdownTbl; tbl.selected != nil && (!current.loaded || old.loaded) {
+			tbl.selected.Set("")
+			tbl.selection.Clear()
+		}
+	})
 	ui.WatchFunc(r.revision.Get, func(_, _ struct{}) {
 		if key := host.PendingErrorKey(); key != "" {
 			kit.Toast(c, kit.Failed, t(key))
@@ -176,12 +191,6 @@ func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st 
 		report := func() *usageData { r.revision.Get(); return st.data() }
 		series := ui.NewMemoFunc(report, sameSeries)
 		groups := ui.NewMemoFunc(report, sameGroups)
-		type chartKey struct {
-			data     *usageData
-			layout   chartLayout
-			previous bool
-			unit     string
-		}
 		r.renderCard(c, "usage-summary", func() {
 			type summaryKey struct {
 				data     *usageData
@@ -200,28 +209,21 @@ func (r *usagePageRenderer) mountOverview(c *ui.Context, host usagePageHost, st 
 				}
 			})
 		})
-		usageDynamicOn(func() chartKey {
-			r.revision.Get()
-			return chartKey{series.Get(), chartLayoutFor(size.Get().Width), st.previous != nil, rangeUnit(st.rangeKey)}
-		}, func(k chartKey) {
-			if k.data != nil {
-				r.renderCharts(c, st, k.data, k.layout, t)
-			}
+		usageDynamicOn(func() chartLayout {
+			return chartLayoutFor(size.Get().Width)
+		}, func(layout chartLayout) {
+			r.renderCharts(c, st, series.Get, layout, t)
 		})
 		r.renderCard(c, "usage-breakdown-card", func() {
 			type breakdownKey struct {
-				data                  *usageData
-				mode                  string
-				inventory, generation uint64
-				expanded, projects    bool
+				mode     string
+				projects bool
 			}
 			usageDynamicOn(func() breakdownKey {
 				r.revision.Get()
-				return breakdownKey{groups.Get(), st.breakdown, host.InventoryRevision(), st.generation, st.expanded, host.ProjectsEnabled()}
-			}, func(k breakdownKey) {
-				if k.data != nil {
-					r.renderBreakdown(c, host, st, k.data, t)
-				}
+				return breakdownKey{st.breakdown, host.ProjectsEnabled()}
+			}, func(breakdownKey) {
+				r.renderBreakdown(c, host, st, groups.Get, t)
 			})
 		})
 	})

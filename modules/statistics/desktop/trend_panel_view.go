@@ -9,7 +9,6 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
-	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
 func plotColors(c *ui.Context) [3]style.Color {
@@ -25,7 +24,7 @@ func chartLayoutFor(width float32) chartLayout {
 	return chartLayout{wide: width >= 840, horizontal: width >= 520 && width < 840}
 }
 
-func (r *usagePageRenderer) renderCharts(c *ui.Context, st *usagePageState, data *usageData, layout chartLayout, t translateFunc) {
+func (r *usagePageRenderer) renderCharts(c *ui.Context, st *usagePageState, data func() *usageData, layout chartLayout, t translateFunc) {
 	wide := layout.wide
 	cards := ui.Column().Key("usage-charts").Style(style.Width(style.Fill), style.Gap(16))
 	if wide {
@@ -43,13 +42,27 @@ func (r *usagePageRenderer) renderCharts(c *ui.Context, st *usagePageState, data
 					labels := []string{t("usage_column_cost"), t("usage_column_tokens"), t("usage_column_responses")}
 					kit.Segmented(c, "usage-trend-metric", r.metric, labels, kit.SegmentedProps{}).Label(t("usage_trend"))
 				})
-				unit := rangeUnit(st.rangeKey)
-				trend := r.trendFor(data, unit, i18n.Match(c.Locale()), t)
-				var open func(int64, int64)
-				if st.previous == nil {
-					open = r.openInterval
+				type chartKey struct {
+					data     *usageData
+					unit     string
+					previous bool
 				}
-				ui.Dynamic(func() { renderStackedChart(c, trend, r.metric.Get(), open, t) })
+				source := ui.NewMemo(func() chartKey {
+					r.revision.Get()
+					return chartKey{data(), rangeUnit(st.rangeKey), st.previous != nil}
+				})
+				ui.Dynamic(func() {
+					k := source.Get()
+					if k.data == nil {
+						return
+					}
+					trend := r.trendFor(k.data, k.unit, i18n.Match(c.Locale()), t)
+					var open func(int64, int64)
+					if !k.previous {
+						open = r.openInterval
+					}
+					renderStackedChart(c, trend, r.metric.Get(), open, t)
+				})
 			})
 		})
 		right := ui.Column().Key("cost-pane").Style(style.MinWidth(0))
@@ -58,7 +71,22 @@ func (r *usagePageRenderer) renderCharts(c *ui.Context, st *usagePageState, data
 		}
 		right.Children(func() {
 			r.renderCard(c, "usage-cost-card", func() {
-				renderCostComposition(c, data.totals, layout.horizontal, t)
+				type composition struct {
+					cost    plotCost
+					partial bool
+				}
+				totals := ui.NewMemo(func() composition {
+					var v composition
+					if d := data(); d != nil {
+						v.cost.add(d.totals.Cost)
+						v.partial = v.cost.known && v.cost.priced < d.totals.Responses
+					}
+					return v
+				})
+				ui.Dynamic(func() {
+					value := totals.Get()
+					renderCostComposition(c, value.cost, value.partial, layout.horizontal, t)
+				})
 			})
 		})
 	})
@@ -71,21 +99,19 @@ func plotSwatch(c *ui.Context, label string, color style.Color) {
 	})
 }
 
-func renderCostComposition(c *ui.Context, totals protocol.UsageMetrics, horizontal bool, t translateFunc) {
+func renderCostComposition(c *ui.Context, cost plotCost, partial, horizontal bool, t translateFunc) {
 	p := theme.Of(c)
 	ui.Row().Key("header").Style(style.Width(style.Fill), style.MinHeight(34), style.Justify(style.SpaceBetween), style.Align(style.Center)).Children(func() {
 		ui.Text(t("usage_plot_composition")).Style(style.FontSize(kit.RowFont))
 		ui.Text("USD").Style(style.FontSize(kit.RowFont), style.TextColor(p.MutedForeground))
 	})
-	var cost plotCost
-	cost.add(totals.Cost)
 	colors := plotColors(c)
 	labels := plotLabels(t, cost.hasWrites)
 	unknown := t("composer_metric_unknown")
 	amount, caption := unknown, t("usage_plot_unpriced")
 	if cost.known {
 		amount, caption = displayUSD(cost.total), t("usage_column_cost")
-		if cost.priced < totals.Responses {
+		if partial {
 			amount += "+"
 		}
 	}

@@ -1,7 +1,6 @@
 package statisticsdesktop
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/egoist/mygo/style"
@@ -24,7 +23,12 @@ func distributionColumns(name string, t translateFunc) []ui.TableColumn {
 	}
 }
 
-func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, st *usagePageState, data *usageData, t translateFunc) {
+type distributionSelection struct {
+	selected  *ui.Signal[string]
+	selection *ui.Set[string]
+}
+
+func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, st *usagePageState, data func() *usageData, t translateFunc) {
 	modes := breakdownModes
 	labels := []string{t("usage_column_model"), t("usage_column_provider"), t("usage_column_project")}
 	if !host.ProjectsEnabled() {
@@ -32,22 +36,55 @@ func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, s
 	}
 	idx := max(slices.Index(modes, st.breakdown), 0)
 	mode := modes[idx]
-	pending := data.query.Dimension != queryDimensionForBreakdown(mode)
-	var rows []breakdownItem
-	var showNotes bool
-	if !pending {
-		rows, showNotes = r.breakdownFor(data, mode, host.Inventory(), host.InventoryRevision(), i18n.Match(c.Locale()), t)
+	// A new report can reorder rows as well as update their values.
+	// Keep the table, selection and drill targets keyed by group identity.
+	type projection struct {
+		rows                 map[string]breakdownItem
+		ids                  []string
+		notes, pending, more bool
 	}
+	type reportKey struct {
+		data          *usageData
+		inventory     uint64
+		node, project string
+		expanded      bool
+	}
+	report := ui.NewMemo(func() reportKey {
+		r.revision.Get()
+		return reportKey{data(), host.InventoryRevision(), st.node, st.project, st.expanded}
+	})
+	view := ui.NewMemoFunc(func() projection {
+		source := report.Get()
+		d := source.data
+		if d == nil || d.query.Dimension != queryDimensionForBreakdown(mode) {
+			return projection{pending: true}
+		}
+		rows, notes := r.breakdownFor(d, mode, host.Inventory(), source.inventory, i18n.Match(c.Locale()), t)
+		more := len(rows) > breakdownVisible
+		if more && !source.expanded {
+			rows = rows[:breakdownVisible]
+		}
+		v := projection{ids: make([]string, len(rows)), rows: make(map[string]breakdownItem, len(rows)), notes: notes, more: more}
+		for i, item := range rows {
+			v.ids[i], v.rows[item.id] = item.id, item
+		}
+		return v
+	}, nil)
+	ids := ui.NewMemoFunc(func() []string { return view.Get().ids }, slices.Equal[[]string])
+	type layout struct{ more, pending, empty bool }
+	grid := ui.NewMemo(func() layout { v := view.Get(); return layout{v.more, v.pending, len(v.ids) == 0} }).Get()
 	ui.Row().Key("header").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(12)).Children(func() {
 		ui.Text(t("usage_breakdown")).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Grow(1))
-		if len(rows) > breakdownVisible {
-			moreLabel := t("usage_show_all")
-			if st.expanded {
-				moreLabel = t("usage_collapse")
-			}
-			kit.TextAction(c, moreLabel, false).Key("usage-breakdown-more").OnClick(func() {
-				st.expanded = !st.expanded
-				r.publish()
+		if grid.more {
+			usageDynamicOn(func() bool { return report.Get().expanded }, func(expanded bool) {
+				moreLabel := t("usage_show_all")
+				if expanded {
+					moreLabel = t("usage_collapse")
+				}
+				kit.TextAction(c, moreLabel, false).Key("usage-breakdown-more").OnClick(func() {
+					st.expanded = !st.expanded
+					r.publish()
+				})
 			})
 		}
 		selected := ui.NewSignal(idx)
@@ -59,49 +96,72 @@ func (r *usagePageRenderer) renderBreakdown(c *ui.Context, host usagePageHost, s
 		})
 
 	})
-	if pending {
+	if grid.pending {
 		ui.Row().Key("pending").Style(style.Width(style.Fill), style.Height(usageBreakdownEmptyH), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			kit.Loader(c, 24)
 		})
 		return
 	}
 
-	shown := rows
-	if !st.expanded && len(shown) > breakdownVisible {
-		shown = shown[:breakdownVisible]
-	}
-	rowIDs := make([]string, len(shown))
-	for i, item := range shown {
-		rowIDs[i] = item.id
-	}
 	tbl := &r.breakdownTbl
-	tbl.syncRevision(fmt.Sprintf("%d:%s:%t", st.generation, mode, st.expanded), rowIDs)
-	if len(shown) == 0 {
+	if tbl.selected == nil {
+		tbl.selected, tbl.selection = ui.NewSignal(""), ui.NewSet[string]()
+	}
+	ui.WatchFunc(ids.Get, func(_, _ []string) {
+		rows := view.Peek().rows
+		for _, id := range tbl.selection.PeekKeys() {
+			if _, ok := rows[id]; !ok {
+				tbl.selection.Delete(id)
+			}
+		}
+		if active := tbl.selected.Peek(); active != "" {
+			if _, ok := rows[active]; !ok {
+				tbl.selected.Set("")
+			}
+		}
+	}, slices.Equal[[]string])
+	if grid.empty {
 		ui.Column().Key("empty").Style(style.Width(style.Fill), style.Height(usageBreakdownEmptyH), style.Align(style.Center), style.Justify(style.Center)).Children(func() {
 			kit.Result(c, kit.ResultProps{Title: t("usage_empty"), Icon: icons.ChartPie})
 		})
 		return
 	}
-
 	cols := distributionColumns(labels[idx], t)
-	frameH := kit.TableHeight(c, len(shown), usageTableRowHeight)
+	frameH := func() float32 { return kit.TableHeight(c, len(ids.Get()), usageTableRowHeight) }
 	frame := kit.TableFrame(c, ui.Column().Key("usage-breakdown-table").Style(style.Width(style.Fill), style.MinWidth(0), style.Height(frameH)))
 	frame.Children(func() {
 		ui.Themed(theme.Neutral(c)).Key("neutral").Style(style.Background(style.Transparent), style.Width(style.Fill), style.Height(style.Fill), style.MinHeight(0)).Children(func() {
-			tbl.render(cols, usageTableRowHeight, func(row, col int) {
-				item := shown[row]
-				cell := kit.TableCell(c, usageTableRowHeight, row+1 == len(shown))
+			table := ui.Table(ids.Get, func(id string) string { return id }, cols, func(id string, col int) {
+				last := func() bool { order := ids.Get(); return len(order) > 0 && order[len(order)-1] == id }
 				if col == 0 {
-					r.distributionName(c, cell, item, mode, item.filterValue(st, mode), showNotes)
+					type name struct {
+						item        breakdownIdentity
+						filter      string
+						notes, last bool
+					}
+					usageDynamicOn(func() name {
+						v := view.Get()
+						item := v.rows[id]
+						return name{item.breakdownIdentity, item.filterValue(st, mode), v.notes, last()}
+					}, func(n name) {
+						r.distributionName(c, kit.TableCell(c, usageTableRowHeight, n.last), n.item, mode, n.filter, n.notes)
+					})
 					return
 				}
-				distributionMetric(c, cell.Style(style.Align(style.End)), item, col, t)
-			})
+				usageDynamicOn(func() metricCell {
+					value := distributionMetric(c, view.Get().rows[id], col, t)
+					value.last = last()
+					return value
+				}, func(value metricCell) {
+					value.render(kit.TableCell(c, usageTableRowHeight, value.last).Style(style.Align(style.End)))
+				})
+			}).Select(tbl.selected).SelectMany(tbl.selection).RowHeight(usageTableRowHeight)
+			table.Element.Style(style.Grow(1), style.Width(style.Fill))
 		})
 	})
 }
 
-func (r *usagePageRenderer) distributionName(c *ui.Context, cell ui.Element, item breakdownItem, mode, value string, showNotes bool) {
+func (r *usagePageRenderer) distributionName(c *ui.Context, cell ui.Element, item breakdownIdentity, mode, value string, showNotes bool) {
 	p := theme.Of(c)
 	tip := item.name
 	if item.note != "" {
@@ -125,7 +185,15 @@ func (r *usagePageRenderer) distributionName(c *ui.Context, cell ui.Element, ite
 	})
 }
 
-func distributionMetric(c *ui.Context, cell ui.Element, item breakdownItem, col int, t translateFunc) {
+type metricCell struct {
+	last      bool
+	text, tip string
+	ink       style.Color
+	share     float64
+	hasShare  bool
+}
+
+func distributionMetric(c *ui.Context, item breakdownItem, col int, t translateFunc) metricCell {
 	p := theme.Of(c)
 	ink := p.Foreground
 	var text, tip string
@@ -159,13 +227,21 @@ func distributionMetric(c *ui.Context, cell ui.Element, item breakdownItem, col 
 	if tip == "" {
 		tip = text
 	}
-	cell.Tooltip(tip).Children(func() {
+	value := metricCell{text: text, tip: tip, ink: ink}
+	if col == 6 && item.hasCostShare {
+		value.hasShare, value.share = true, item.costShare
+	}
+	return value
+}
+
+func (v metricCell) render(cell ui.Element) {
+	cell.Tooltip(v.tip).Children(func() {
 		ui.Row().Style(style.Gap(8), style.Align(style.Center)).Children(func() {
-			if col == 6 && item.hasCostShare {
-				share, _ := formatPercentOneDecimal(item.costShare, true)
-				ui.ProgressBar(item.costShare/100).Style(style.Width(52), style.Height(4)).Label(share)
+			if v.hasShare {
+				share, _ := formatPercentOneDecimal(v.share, true)
+				ui.ProgressBar(v.share/100).Style(style.Width(52), style.Height(4)).Label(share)
 			}
-			ui.Text(text).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.FontFeatures("tnum"), style.TextColor(ink))
+			ui.Text(v.text).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.FontFeatures("tnum"), style.TextColor(v.ink))
 		})
 	})
 }
