@@ -40,7 +40,9 @@ func (s *State) toolbar(c *ui.Context, b bindings, wide func() bool) {
 			hint := func() string { return i18n.T(c, "directory_filter") }
 			ui.TextInputBase(s.filterText).Placeholder(hint).Key("input").Label(hint).Disabled(func() bool { return !b.valid.Get() }).Style(st.Grow(1), st.FontSize(kit.RowFont), st.PlaceholderColor(func() st.Color { return theme.Of(c).HeadingInk() }))
 			ui.Show(func() bool { return s.filterText.Get() != "" }, func() {
-				kit.IconButton(c, icons.Close, hint(), 20, false).Key("clear").OnClick(func() { s.filterText.Set("") })
+				ui.Dynamic(func() {
+					kit.IconButton(c, icons.Close, hint(), 20, false).Key("clear").OnClick(func() { s.filterText.Set("") })
+				})
 			})
 		})
 		ui.Dynamic(func() {

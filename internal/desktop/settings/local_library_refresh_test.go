@@ -17,6 +17,7 @@ func TestLocalModelHubKeepsSiblingActionDuringDownload(t *testing.T) {
 	var picked string
 	s.ModelActions = &ModelActions{LibraryDetails: func(id string) { picked = id }}
 	tt := ui.NewTester(func() {
+		i18n.Bind(ui.Current(), i18n.New())
 		LocalModelLibrary(ui.Current(), s.Model, lm, "settings_models", "runtime_decision_model", "", "local_models_none")
 	}, 960, 800)
 	defer tt.Close()
@@ -58,6 +59,7 @@ func TestLocalModelPickerSurvivesBackgroundUpdates(t *testing.T) {
 		{ID: "gamma", Name: "Gamma", Status: preview.ModelDownloading},
 	}}
 	tt := ui.NewTester(func() {
+		i18n.Bind(ui.Current(), i18n.New())
 		LocalModelLibrary(ui.Current(), s.Model, lm, "settings_models", "runtime_decision_model", "", "local_models_none")
 	}, 960, 800)
 	defer tt.Close()

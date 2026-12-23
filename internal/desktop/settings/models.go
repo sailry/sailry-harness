@@ -128,7 +128,7 @@ func mountModelDetails(c *ui.Context, m *Model, models func() []preview.LocalMod
 func LocalModelLibrary(c *ui.Context, m *Model, lm *LocalModels, title, label, enable, none string) {
 	ui.DynamicOn(func() string { m.observe(); return m.LocalModelsStatus }, func(status string) {
 		if status != "" {
-			settingsTargetStatus(c, m.LocalModelsStatus)
+			ui.Dynamic(func() { settingsTargetStatus(c, status) })
 			return
 		}
 		type controls struct {
@@ -196,7 +196,9 @@ func LocalModelLibrary(c *ui.Context, m *Model, lm *LocalModels, title, label, e
 			})
 		})
 		ui.Column().Key("library").Style(style.Gap(16)).Children(func() {
-			ui.DynamicOn(func() int { m.observe(); return lm.Tab }, func(int) {
+			tab := ObserveValue(m, func() int { return lm.Tab })
+			ui.Dynamic(func() {
+				tab()
 				libraryBar(c, m, lm.Kind, i18n.T(c, title), &lm.Tab, &lm.Query)
 			})
 			modelRows(c, m, &lm.Tab, &lm.Model, func() []libraryRow {

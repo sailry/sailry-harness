@@ -121,6 +121,9 @@ func TestFilteredCursorDoesNotWriteDuringRender(t *testing.T) {
 		t.Fatal("missing initial folder selection")
 	}
 	b.enterFilter("Desktop")
+	if reads := b.tt.Untracked(); len(reads) > 0 {
+		t.Fatalf("filter read outside binding: %v", reads)
+	}
 	if b.s.current != "" || b.s.cursorKey.Peek() != "" || len(b.tt.OwnedWrites()) != 0 {
 		t.Fatalf("filtered selection=%q cursor=%q writes=%v", b.s.current, b.s.cursorKey.Peek(), b.tt.OwnedWrites())
 	}
