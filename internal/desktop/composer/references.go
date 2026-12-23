@@ -427,8 +427,14 @@ func (s *State) rows(c *ui.Context, ctx *Context) []Reference {
 			}
 		}
 		if page.Kind == Folder {
-			list = append(list, Reference{ID: page.ID, Kind: Folder, Label: "reference_select_current", Key: true,
-				Description: label(c, page), Icon: icons.Folder, Insert: page.Label})
+			selected, ok := page, true
+			if page.Source == "files" && ctx.FolderReference != nil {
+				selected, ok = ctx.FolderReference(page.ID)
+			}
+			if ok {
+				list = append(list, Reference{ID: selected.ID, Kind: Folder, Label: "reference_select_current", Key: true,
+					Description: label(c, page), Icon: icons.Folder, Insert: selected.Label})
+			}
 		}
 		list = append(list, page.Children...)
 	case st.at.marker == '/':

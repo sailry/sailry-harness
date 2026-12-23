@@ -13,7 +13,6 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
-	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -77,7 +76,8 @@ func (state *pluginNativeState) fileOperations() {
 	}
 	operations["sailry/ui.canInsertFileReferences"] = func(ctx context.Context, _ []json.RawMessage) (json.RawMessage, error) {
 		return state.update(ctx, func(*ui.Context) (json.RawMessage, error) {
-			return pluginNativeJSON(state.fileComposer() != nil)
+			target, _ := state.fileComposer()
+			return pluginNativeJSON(target != nil)
 		})
 	}
 	operations["sailry/ui.insertFileReferences"] = func(ctx context.Context, arguments []json.RawMessage) (json.RawMessage, error) {
@@ -94,19 +94,18 @@ func (state *pluginNativeState) fileOperations() {
 			}
 		}
 		return state.update(ctx, func(*ui.Context) (json.RawMessage, error) {
-			target := state.fileComposer()
+			target, project := state.fileComposer()
 			if target == nil {
 				return pluginNativeJSON(false)
 			}
 			for _, file := range files {
-				target.InsertFiles([]string{file.Path}, "")
 				if file.Directory {
-					for index := range target.References {
-						reference := &target.References[index]
-						if reference.Kind == composer.File && reference.ID == file.Path {
-							reference.Kind, reference.Icon = composer.Folder, icons.Folder
-						}
+					ref, ok := project.folderReference(file.Path)
+					if !ok || !target.InsertReference(ref) {
+						return pluginNativeJSON(false)
 					}
+				} else {
+					target.InsertFiles([]string{file.Path}, "")
 				}
 			}
 			return pluginNativeJSON(true)
@@ -178,18 +177,19 @@ func (state *pluginNativeState) fileProject() (*workspaceProject, error) {
 	return project, nil
 }
 
-func (state *pluginNativeState) fileComposer() *composer.State {
-	if _, err := state.fileProject(); err != nil {
-		return nil
+func (state *pluginNativeState) fileComposer() (*composer.State, *workspaceProject) {
+	project, err := state.fileProject()
+	if err != nil {
+		return nil, nil
 	}
 	selected := state.runtime.App.Sidebar.Selected
 	session, exists := state.runtime.session(selected)
 	if !exists || session.Worktree != *state.scope.Worktree || state.scope.Session != nil && session.ID != *state.scope.Session {
-		return nil
+		return nil, nil
 	}
 	view := state.runtime.App.Data.Find(selected)
 	if view == nil || view.Node != state.runtime.controller.Target().String() {
-		return nil
+		return nil, nil
 	}
-	return state.runtime.App.Composer(selected)
+	return state.runtime.App.Composer(selected), project
 }

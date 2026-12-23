@@ -3,8 +3,10 @@ package live
 import (
 	"context"
 	"path"
+	"strings"
 
 	"github.com/egoist/mygo/ui"
+	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
@@ -13,6 +15,7 @@ import (
 
 func (r *Runtime) projectComposerFiles(cv *viewmodel.Conversation, comp *composer.State, ctx *composer.Context) {
 	comp.SetReferenceChildren(nil)
+	ctx.FolderReference = nil
 	session, ok := r.session(cv.ID)
 	if !ok {
 		session, ok = r.draftWorkspaceSession(cv.ID)
@@ -23,6 +26,7 @@ func (r *Runtime) projectComposerFiles(cv *viewmodel.Conversation, comp *compose
 	}
 	hasFiles := project != nil
 	if hasFiles {
+		ctx.FolderReference = project.folderReference
 		comp.AddReferenceChildren(func(page composer.Reference) ([]composer.Reference, bool) {
 			if page.ID != "files" && (page.Kind != composer.Folder || page.Source != "files") {
 				return nil, false
@@ -128,4 +132,38 @@ func (p *workspaceProject) pickFiles(directory string) []composer.Reference {
 		})
 	}
 	return state.rows
+}
+
+// Worktree paths belong to the source Node, which can run a different OS.
+func folderSeparator(name string) string {
+	switch {
+	case strings.HasPrefix(name, "/"):
+		return "/"
+	case strings.HasPrefix(name, `\\`):
+		return `\`
+	case absoluteFileLinkDrive(name):
+		return name[2:3]
+	}
+	return ""
+}
+
+// Keep an absolute folder as one chip whose text identifies the directory
+// even when the message is read without workspace metadata.
+func pickedFolderReference(folder string) composer.Reference {
+	sep := folderSeparator(folder)
+	label := folder
+	if !strings.HasSuffix(label, sep) {
+		label += sep
+	}
+	return composer.Reference{ID: folder, Kind: composer.Folder, Label: label, Icon: icons.Folder}
+}
+
+func (p *workspaceProject) folderReference(relative string) (composer.Reference, bool) {
+	root := p.owner.Path
+	sep := folderSeparator(root)
+	if sep == "" || core.CheckFilePath(relative) != nil {
+		return composer.Reference{}, false
+	}
+	folder := strings.TrimRight(root, sep) + sep + strings.ReplaceAll(relative, "/", sep)
+	return pickedFolderReference(folder), true
 }

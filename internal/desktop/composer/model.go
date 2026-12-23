@@ -18,8 +18,10 @@ import (
 // conversation changes go to State and the backend through Actions.
 type Context struct {
 	// EntityDrop binds native, project-scoped drag handlers once at mount.
-	EntityDrop  func(surface ui.Element, over func(bool), drop func(Reference))
-	EndControls []EndControl
+	EntityDrop func(surface ui.Element, over func(bool), drop func(Reference))
+	// FolderReference resolves a workspace browser selection on its owning Node.
+	FolderReference func(string) (Reference, bool)
+	EndControls     []EndControl
 	// ActiveLongTask belongs to the submitted or running turn, never to the next draft.
 	ActiveLongTask bool
 	// LongTaskMode is the profile preference shared by all eligible composers.

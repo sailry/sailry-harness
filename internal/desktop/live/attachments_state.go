@@ -7,15 +7,12 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
-	"strings"
 	"sync"
 
 	"github.com/egoist/mygo/ui"
-	"github.com/sailry/sailry-harness/internal/core"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
-	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
 	view "github.com/sailry/sailry-harness/internal/desktop/viewapi"
 	"github.com/sailry/sailry-harness/internal/node/logging"
@@ -202,8 +199,7 @@ func (r *Runtime) bindComposerAttachments(x *conversationActions) {
 	x.comp.SetAttachmentCallbacks(callbacks)
 }
 
-// The picker and native drops name paths on this machine. Only paths
-// inside a local conversation's own worktree can become workspace links.
+// The local picker starts at the conversation's checkout when available.
 func (x *conversationActions) localAttachmentRoot() string {
 	r := x.r
 	if r != r.localRuntime() {
@@ -273,34 +269,15 @@ func (x *conversationActions) applyPicked(batch pickedBatch) error {
 	if len(batch.cards) > composer.MaxAttachments-len(x.comp.Attachments) {
 		return sourceAttachmentFault("chat_attachment_limit", "too_many", protocol.ErrorCodeInvalidRequest, "attachment capacity changed")
 	}
-	if len(batch.folders) != 0 {
-		root := x.localAttachmentRoot()
-		for _, folder := range batch.folders {
-			if !x.comp.InsertReference(pickedFolderReference(root, folder)) {
-				return sourceAttachmentFault("files_upload_source", "draft_busy", protocol.ErrorCodeInvalidRequest, "the draft is being edited")
-			}
+	for _, folder := range batch.folders {
+		if !x.comp.InsertReference(pickedFolderReference(folder)) {
+			return sourceAttachmentFault("files_upload_source", "draft_busy", protocol.ErrorCodeInvalidRequest, "the draft is being edited")
 		}
 	}
 	if len(batch.cards) != 0 {
 		x.comp.AttachPicked(x.c, batch.cards, x)
 	}
 	return nil
-}
-
-func pickedFolderReference(root, folder string) composer.Reference {
-	if rel, err := filepath.Rel(root, folder); err == nil && root != "" {
-		path := filepath.ToSlash(rel)
-		if len(path) <= 512 && core.CheckFilePath(path) == nil {
-			return composer.Reference{ID: path, Kind: composer.Folder, Label: path, Icon: icons.Folder}
-		}
-	}
-	// A local path outside the worktree is only a location hint. Keep its
-	// full name in the draft, with a trailing separator to denote a folder.
-	label := folder
-	if !strings.HasSuffix(label, string(filepath.Separator)) {
-		label += string(filepath.Separator)
-	}
-	return composer.Reference{ID: folder, Kind: composer.Folder, Label: label, Icon: icons.Folder}
 }
 
 func (r *Runtime) attachmentsCommitted(attachments []*composer.Attachment) {

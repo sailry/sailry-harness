@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -199,11 +200,12 @@ func attachmentPickerCommands(t *testing.T) {
 	press(ui.RoleButton, text("directory_open"), 0)
 	checkFolder := func() {
 		t.Helper()
-		if comp.Draft != "Do not submit @src " || len(comp.References) != 1 || comp.References[0].Kind != composer.Folder || comp.References[0].ID != "src" {
+		want := folder + string(filepath.Separator)
+		if !strings.HasPrefix(comp.Draft, "Do not submit ") || strings.Count(comp.Draft, want) != 1 || len(comp.References) != 1 || comp.References[0].Kind != composer.Folder || comp.References[0].ID != folder {
 			t.Fatalf("expected a single folder reference: %q %+v", comp.Draft, comp.References)
 		}
 		input := conversationInput(composer.Message{Text: comp.Draft, References: comp.References})
-		if len(input.References) != 1 || input.References[0].Target.Kind != "directory" || input.References[0].Target.Data != "src" {
+		if len(input.References) != 0 || strings.Count(input.Text, want) != 1 || len(input.Attachments) != 0 {
 			t.Fatalf("wrong model input: %+v", input)
 		}
 	}
@@ -268,14 +270,14 @@ func attachmentPickerHost(t *testing.T) {
 	// drag must not become a reference to the peer's directory.
 	remote.initWorkspace()
 	peerPanel := &panel.Project{}
-	remote.workspace.projects[worktree] = &workspaceProject{panel: peerPanel}
+	remote.workspace.projects[worktree] = &workspaceProject{panel: peerPanel, owner: remote.snapshot().Worktrees[0]}
 	x := &conversationActions{r: remote, cv: remoteConversation, comp: composer.New("")}
 	dragTreeFolder(t, x, &panel.Project{})
 	if len(x.comp.References) != 0 {
 		t.Fatal("accepted a directory from a different workspace")
 	}
 	dragTreeFolder(t, x, peerPanel)
-	if len(x.comp.References) != 1 || x.comp.References[0].ID != "src/My folder" || x.comp.References[0].Kind != composer.Folder || len(x.comp.Attachments) != 0 {
+	if len(x.comp.References) != 1 || x.comp.References[0].ID != "/fixture/worktree/src/My folder" || x.comp.Draft != "/fixture/worktree/src/My folder/ " || x.comp.References[0].Kind != composer.Folder || len(x.comp.Attachments) != 0 {
 		t.Fatal("tree drag did not add one directory reference", x.comp.Draft, x.comp.References)
 	}
 	// listings are the directories a Node was asked to list, "" for its home.
@@ -307,5 +309,31 @@ func attachmentPickerHost(t *testing.T) {
 	})
 	if got := listings(0); !slices.Equal(got, []string{"", "/fixture/worktree"}) || len(listings(1)) != 0 {
 		t.Fatalf("a local conversation's picker listed %q locally and %q on the Host", got, listings(1))
+	}
+}
+
+func TestDirectoryHintUsesSourceNodePath(t *testing.T) {
+	for _, tc := range []struct{ root, id, label string }{
+		{"/", "/src/My folder", "/src/My folder/"},
+		{"/work/项目/", "/work/项目/src/My folder", "/work/项目/src/My folder/"},
+		{`C:\repo`, `C:\repo\src\My folder`, `C:\repo\src\My folder\`},
+		{`\\host\share\`, `\\host\share\src\My folder`, `\\host\share\src\My folder\`},
+	} {
+		p := &workspaceProject{owner: protocol.Worktree{Path: tc.root}}
+		ref, ok := p.folderReference("src/My folder")
+		if !ok || ref.ID != tc.id || ref.Label != tc.label || ref.Kind != composer.Folder {
+			t.Fatalf("folder on %q: %+v", tc.root, ref)
+		}
+		comp := composer.New("")
+		if !comp.InsertReference(ref) || !comp.InsertReference(pickedFolderReference(tc.id)) || len(comp.References) != 1 {
+			t.Fatal("duplicate folder", comp.References)
+		}
+		input := conversationInput(composer.Message{Text: comp.Draft, References: comp.References})
+		if strings.Count(input.Text, tc.label) != 1 || len(input.References) != 0 || len(input.Attachments) != 0 {
+			t.Fatalf("absolute path must travel once as text: %+v", input)
+		}
+		if _, ok := p.folderReference("../outside"); ok {
+			t.Fatal("accepted traversal from a relative tree entry")
+		}
 	}
 }

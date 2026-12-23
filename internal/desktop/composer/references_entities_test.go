@@ -58,3 +58,22 @@ func TestProjectEntityPickerSelectCurrent(t *testing.T) {
 		t.Fatalf("selection lost label or context: %q %+v", s.Draft, s.References)
 	}
 }
+
+func TestWorkspaceFolderPickerSelectsAbsolutePath(t *testing.T) {
+	const folder = "/Users/example/demo/New folder"
+	ctx := &Context{FolderReference: func(relative string) (Reference, bool) {
+		return Reference{ID: folder, Kind: Folder, Label: folder + "/"}, relative == "New folder"
+	}}
+	s := &State{Draft: "@"}
+	s.ref.shown, s.ref.at = true, trigger{ok: true, marker: '@'}
+	s.choose(nil, ctx, nil, Reference{ID: "New folder", Source: "files", Kind: Folder, Label: "New folder"})
+	rows := s.rows(nil, ctx)
+	if len(rows) != 1 || rows[0].Insert != folder+"/" {
+		t.Fatal("missing absolute folder selection", rows)
+	}
+	s.choose(nil, ctx, nil, rows[0])
+	message := s.message(ctx)
+	if message.Text != folder+"/" || len(message.References) != 1 || message.References[0].ID != folder || len(message.Attachments) != 0 {
+		t.Fatalf("wrong folder message: %+v", message)
+	}
+}
