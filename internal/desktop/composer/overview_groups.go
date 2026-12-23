@@ -47,6 +47,15 @@ func OverviewGroups(c *ui.Context) func(func()) {
 	return func(build func()) { build() }
 }
 
+// RegisterOverviewGroup binds an existing disclosure to the host's fold
+// action inside OverviewGroups. Keyed panels can update membership without
+// rebuilding the controls they already display.
+func RegisterOverviewGroup(c *ui.Context, open *ui.Signal[bool]) {
+	if scope := overviewScopes[c]; scope != nil && !scope.delegated {
+		scope.owner.registerGroup(open, func() bool { return true })
+	}
+}
+
 func (s *OverviewState) buildGroups(c *ui.Context, build func()) {
 	previous := overviewScopes[c]
 	scope := &overviewScope{owner: s}

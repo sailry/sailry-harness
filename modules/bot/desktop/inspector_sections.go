@@ -97,45 +97,66 @@ func (p *controller) inspectorGroups(c *ui.Context, ctx *ui.Memo[SlotContext], e
 	}, slices.Equal[[]groupKey])
 	memory := ui.NewMemo(func() bool { return data.Get().memory })
 	groups := map[string]*disclosure{}
+	disclosureFor := func(id string) *disclosure {
+		state := groups[id]
+		if state == nil {
+			state = &disclosure{open: ui.NewSignal(false)}
+			groups[id] = state
+		}
+		return state
+	}
 	memoryOpen := ui.NewSignal(true)
+	// Late memories and plugin sections change the fold registry, but
+	// must not replace a pressed action in another group.
 	ui.Dynamic(func() {
 		keys, hasMemory := layout.Get(), memory.Get()
 		buildGroups(func() {
-			section := func(i int) {
-				key := keys[i]
-				state := groups[key.id]
-				if state == nil {
-					state = &disclosure{open: ui.NewSignal(false)}
-					groups[key.id] = state
+			for _, key := range keys {
+				composer.RegisterOverviewGroup(c, disclosureFor(key.id).open)
+			}
+			if hasMemory {
+				composer.RegisterOverviewGroup(c, memoryOpen)
+			}
+		})
+	})
+	sections := func(extra bool) func() []string {
+		return ui.NewMemoFunc(func() []string {
+			var ids []string
+			for _, key := range layout.Get() {
+				if key.extra == extra {
+					ids = append(ids, key.id)
 				}
-				renderInspectorSection(c, data, i, key.id, key.extra, state, closePopover)
 			}
-			i := 0
-			for i < len(keys) && !keys[i].extra {
-				section(i)
-				i++
-			}
-			if i < len(keys) || hasMemory {
-				ui.Column().Key("extras").Style(style.Width(style.Fill), style.MinWidth(0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(theme.Of(c).Separator()), style.PaddingY(11)).Children(func() {
-					for ; i < len(keys); i++ {
-						section(i)
-					}
-					if hasMemory {
-						p.renderContactMemorySection(c, ctx, closePopover, memoryOpen)
-					}
-				})
-			}
+			return ids
+		}, slices.Equal).Get
+	}
+	primary, extras := sections(false), sections(true)
+	draw := func(ids func() []string, extra bool) {
+		ui.For(ids, func(id string) string { return id }, func(id string) {
+			ui.Dynamic(func() { renderInspectorSection(c, data, id, extra, disclosureFor(id), closePopover) })
+		})
+	}
+	draw(primary, false)
+	ui.Show(func() bool { return len(extras()) > 0 || memory.Get() }, func() {
+		ui.Column().Key("extras").Style(style.Width(style.Fill), style.MinWidth(0), style.BorderWidth(1, 0, 0, 0), style.BorderColor(func() style.Color { return theme.Of(c).Separator() }), style.PaddingY(11)).Children(func() {
+			draw(extras, true)
+			ui.Dynamic(func() {
+				if memory.Get() {
+					p.renderContactMemorySection(c, ctx, closePopover, memoryOpen)
+				}
+			})
 		})
 	})
 }
 
-func renderInspectorSection(c *ui.Context, data *ui.Memo[inspectorContent], i int, id string, extra bool, state *disclosure, closePopover func()) {
+func renderInspectorSection(c *ui.Context, data *ui.Memo[inspectorContent], id string, extra bool, state *disclosure, closePopover func()) {
 	current := func() InspectorSection {
-		list := data.Get().sections
-		if i >= len(list) || list[i].ID != id {
-			return InspectorSection{}
+		for _, sec := range data.Get().sections {
+			if sec.ID == id {
+				return sec
+			}
 		}
-		return list[i]
+		return InspectorSection{}
 	}
 	// The first nonempty primary group opens once. Keep the same signal for
 	// the disclosure, subsequent data deliveries and the host fold button.

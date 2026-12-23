@@ -514,3 +514,61 @@ func TestGroupOverviewConnectChannelDialog(t *testing.T) {
 		t.Fatal("locale change lost the draft or retained the old label")
 	}
 }
+
+func TestInspectorKeepsPressedSlotAcrossLateSections(t *testing.T) {
+	cfg := defaultConfig()
+	node := protocol.NodeID{3}
+	late := ui.NewSignal(false)
+	mounts, selected := 0, 0
+	WithInspectorSections(func(c *ui.Context, ctx SlotContext) []InspectorSection {
+		sections := []InspectorSection{{ID: "tasks", Title: "Tasks", Order: 10, BodyKey: "tasks", Render: func(*ui.Context, func()) {
+			mounts++
+			ui.ButtonBase().Label("Check task").OnClick(func() { selected++ }).Children(func() { ui.Text("Check task") })
+			for range 32 {
+				ui.Row().Children(func() { ui.Text("Task"); ui.Text("Today"); ui.Text("Ready") })
+			}
+		}}}
+		if late.Get() {
+			sections = append(sections, InspectorSection{ID: "plugin", Title: "Plugin", Order: 15, BodyKey: "plugin", Render: func(*ui.Context, func()) { ui.Text("Plugin data") }})
+		}
+		return sections
+	})(&cfg)
+	ctrl := newController(t.Context(), viewapi.Services{Node: node}, func() bool { return true }, cfg, nil)
+	defer ctrl.close()
+	ct := ContactView{Key: "role:one", Kind: "bot", Name: "Ada", Node: node}
+	ctrl.contactByKey[ct.Key] = ct
+	state := &composer.OverviewState{}
+	tt := uitest.Fast(func(c *ui.Context) {
+		i18n.Bind(c, i18n.New(Locales))
+		o := ui.Untrack(func() *viewapi.ConversationOverview { return ctrl.contactOverview(c, ct) })
+		state.GroupButton(c)
+		composer.OverviewPanel(c, state, &composer.Overview{BodyKey: o.BodyKey, CustomBody: o.Render})
+	}, 410, 1600, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	for i := range 8 {
+		b, ok := tt.AccessByRole(ui.RoleButton, "Check task")
+		if !ok {
+			t.Fatal("missing task")
+		}
+		at := b.Bounds.Center()
+		tt.Press(at, 0)
+		if i%4 == 0 {
+			ctrl.contactMemories = &contactMemoryRead{node: node, target: ct.Key, cancel: func() {}, done: true, entries: []viewapi.MemorySummary{{ID: "memo", Title: "Memo"}}}
+		} else if i%4 == 2 {
+			ctrl.contactMemories = nil
+		}
+		late.Set(i%4 == 1 || i%4 == 2)
+		ctrl.publish()
+		tt.Frame()
+		tt.Release(at)
+		tt.Frame()
+		if mounts != 1 || selected != i+1 {
+			t.Fatalf("step %d replaced sibling: %d mounts, %d presses", i, mounts, selected)
+		}
+		if tt.HasText("Memo") != (ctrl.contactMemories != nil) || tt.HasText("Plugin data") != late.Peek() {
+			t.Fatalf("step %d missing section update", i)
+		}
+	}
+}
