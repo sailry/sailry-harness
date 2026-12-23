@@ -58,7 +58,6 @@ func (o *overviewRead) clearThumbnails() {
 		binding.release()
 	}
 	o.thumbnails = nil
-	o.projection = nil
 }
 
 func (o *overviewRead) cancelRead() {
@@ -78,6 +77,7 @@ func (o *overviewRead) current() bool {
 
 func (o *overviewRead) discardInventory() {
 	o.clearThumbnails()
+	o.projection = nil
 	o.loaded, o.groups, o.before, o.checkpoint = false, nil, nil, ""
 	o.loadedRevision, o.loadedInventory = 0, 0
 }
@@ -220,9 +220,15 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	if view.More {
 		view.Before = *read.before
 	}
+	generation := read.generation
 	view.Opened = func(open bool) {
 		read.open = open
 		if open {
+			// Closing releases all readers, but the header may reuse this
+			// same inventory before the next conversation publication.
+			if read.projection == projection && read.current() {
+				generation = read.generation
+			}
 			if !read.current() {
 				r.loadOverview(session.ID, read, false)
 			}
@@ -235,7 +241,6 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 		}
 		read.cancelRead()
 	}
-	generation := read.generation
 	view.Load = func(more bool) {
 		if r.overviews[session.ID] == read && read.generation == generation && (!more || read.before != nil) {
 			r.loadOverview(session.ID, read, more)

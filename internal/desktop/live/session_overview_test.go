@@ -798,3 +798,48 @@ func BenchmarkSessionCheckpointOverview(b *testing.B) {
 		}
 	}
 }
+
+// A docked panel can reopen from the header's existing publication, without
+// a new conversation frame between the close and the first visible tiles.
+func TestOverviewReopenWithoutPublication(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, cv, id := cacheTestRuntime(t)
+		state := cacheTestFrame(t, r, cv, id)
+		r.initAttachments()
+		defer r.closeAttachments()
+		read := r.overviewReadFor(id)
+		read.loaded, read.loadedRevision, read.loadedInventory = true, state.Snapshot.Page.Revision, state.InventoryVersion
+		read.revision, read.inventory = read.loadedRevision, read.loadedInventory
+		read.groups = []protocol.ConversationAssetsGroup{overviewFixtureAsset(2, "two.png")}
+		read.before = new(uint64(2))
+		source.handle = func(request protocol.Request) (link.Response, bool) {
+			if request.Command.Kind != "list_conversation_assets" {
+				return link.Response{}, false
+			}
+			return link.Response{Output: protocol.Output{Kind: "conversation_assets", Data: protocol.ConversationAssetsPage{Session: id, Revision: read.revision, Groups: []protocol.ConversationAssetsGroup{overviewFixtureAsset(1, "one.png")}}}}, true
+		}
+		view := r.sessionOverview(nil, cv)
+		key := view.Output[0].ID
+		initial := len(r.attachments.files)
+		for i := range 3 {
+			view.Opened(true)
+			if view.ResolveThumbnail(key, false) == nil {
+				t.Fatalf("opening %d lost the current thumbnail", i+1)
+			}
+			if i == 2 {
+				break
+			}
+			view.Opened(false)
+			if len(r.attachments.files) != initial || view.ResolveThumbnail(key, false) != nil {
+				t.Fatal("closed gallery still owns a reader")
+			}
+		}
+		view.Load(true)
+		r.workers.Wait()
+		applyOverviewCallbacks(r, nil)
+		if len(read.groups) != 2 || view.ResolveThumbnail(key, false) != nil {
+			t.Fatal("reopened inventory did not page or invalidate old callbacks")
+		}
+		view.Opened(false)
+	})
+}
