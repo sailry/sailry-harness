@@ -81,7 +81,8 @@ func TestBrowserTabOpenUsesEffectiveShortcut(t *testing.T) {
 }
 
 func TestBrowserCommandRepeatsAndFailedNavigation(t *testing.T) {
-	s := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, shell.Assemble(Register)).Panel
+	assembly := shell.Assemble(Register)
+	s := shell.NewLiveWithAssembly(&viewmodel.Data{Workspace: &viewmodel.Workspace{}}, assembly).Panel
 	s.New(panel.Browser)
 	page := ui.NewSignal(panel.BrowserPage{Address: "https://example.test/first"})
 	var mounts, reloads, picks, inspections int
@@ -94,13 +95,17 @@ func TestBrowserCommandRepeatsAndFailedNavigation(t *testing.T) {
 	}
 	tt := ui.NewTester(func() {
 		c := ui.Current()
+		i18n.Bind(c, i18n.New(assembly.Locales...))
 		theme.Apply(c, "", theme.Light)
 		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { panel.View(c, s, nil, nil) })
 	}, 700, 400)
 	defer tt.Close()
 	defer uitest.CheckSignals(t, tt)
-	// SetLocale rebuilds the window. Count only the mounted locale's view.
-	mounts = 0
+	// Only the translated controls should follow a locale change.
+	tt.Frame()
+	if mounts != 1 {
+		t.Fatalf("initial web view mounts=%d", mounts)
+	}
 	tt.SetLocale("en")
 	tt.Frame()
 	if mounts != 1 {
@@ -121,8 +126,14 @@ func TestBrowserCommandRepeatsAndFailedNavigation(t *testing.T) {
 	if reloads != 1 || picks != 1 || inspections != 1 {
 		t.Fatalf("reloads=%d picks=%d inspections=%d", reloads, picks, inspections)
 	}
+	before := len(tt.Remakes())
 	page.Set(panel.BrowserPage{Address: "https://example.test/redirect"})
 	tt.Frame()
+	for _, r := range tt.Remakes()[before:] {
+		if r.Remade() {
+			t.Fatalf("redirect rebuilt browser controls: %+v", r)
+		}
+	}
 	if mounts != 1 {
 		t.Fatalf("redirect mounted the web view %d times", mounts)
 	}

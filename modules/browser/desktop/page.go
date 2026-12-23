@@ -136,21 +136,17 @@ func render(c *ui.Context, s *settings.State) {
 		profile            string
 	}
 	progress := settings.ObserveValue(s.Model, func() importState { return importState{b.Enabled, b.Importing, b.ImportingProfile} })
-	ui.Dynamic(func() {
-		if len(profiles()) == 0 {
-			return
-		}
-		progress()
+	ui.Show(func() bool { return len(profiles()) != 0 }, func() {
 		open := ui.NewSignal(true)
-		title := t("browser_choose_profile")
-		kit.Dialog(c, open, func(dialog ui.Element) {
-			dialog.Key("browser-profiles-dialog").Style(style.Width(func() float32 { return settings.DialogWidth(c, 388+2*kit.DialogInset) })).Label(title)
-			kit.DialogHeader(c, title)
+		title := func() string { return t("browser_choose_profile") }
+		content := func() {
+			state := progress()
+			kit.DialogHeader(c, title())
 			ui.ScrollView().Key("profiles").Style(style.Width(style.Fill), style.MaxHeight(320), style.Gap(4)).Children(func() {
-				for _, profile := range b.Profiles {
+				for _, profile := range profiles() {
 					profile := profile
-					busy := b.Importing && b.ImportingProfile == profile.ID
-					disabled := !b.Enabled || (b.Importing && !busy)
+					busy := state.importing && state.profile == profile.ID
+					disabled := !state.enabled || (state.importing && !busy)
 					kit.TextActionBusy(c, profile.Name, disabled, busy).Key(profile.ID).Style(style.Width(style.Fill), style.Justify(style.Start)).
 						OnClick(func() {
 							if act := s.BrowserActions; s.Live && act != nil && act.ImportChrome != nil {
@@ -159,9 +155,17 @@ func render(c *ui.Context, s *settings.State) {
 						})
 				}
 			})
+		}
+		kit.Dialog(c, open, func(dialog ui.Element) {
+			dialog.Key("browser-profiles-dialog").Style(style.Width(func() float32 { return settings.DialogWidth(c, 388+2*kit.DialogInset) })).Label(title)
+			ui.Dynamic(content)
 		})
 		ui.Watch(open.Get, func(shown, _ bool) {
-			if shown || len(b.Profiles) == 0 || b.Importing {
+			if shown || len(b.Profiles) == 0 {
+				return
+			}
+			if b.Importing {
+				open.Set(true)
 				return
 			}
 			defer s.Refresh()

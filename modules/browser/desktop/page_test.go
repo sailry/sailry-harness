@@ -165,3 +165,43 @@ func TestBrowserSettingsPersistenceWithoutImport(t *testing.T) {
 		t.Fatalf("unexpected local changes: %v", changes)
 	}
 }
+
+func TestBrowserImportPickerKeepsPortalDuringImport(t *testing.T) {
+	assembly := shell.Assemble(Register)
+	catalog := i18n.New(assembly.Locales...)
+	s := settings.NewLive()
+	s.SetNativePages(assembly.SettingsPages)
+	s.Open(settings.Browser)
+	s.Browser = settings.BrowserSettings{Supported: true, Enabled: true}
+	s.BrowserActions = &settings.BrowserActions{
+		ScanChrome: func() {
+			s.Browser.Profiles = []settings.BrowserProfile{{ID: "one", Name: "Personal"}, {ID: "two", Name: "Work"}}
+			s.Refresh()
+		},
+		ImportChrome: func(id string) { s.Browser.Importing, s.Browser.ImportingProfile = true, id; s.Refresh() },
+	}
+	view := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, catalog)
+		settings.Page(c, s, nil, settings.Look{})
+	}, 940, 760, 1, "en", uitest.Quiet)
+	defer view.Close()
+	defer uitest.CheckSignals(t, view)
+	view.Frame()
+	if err := view.Click(catalog.In("en", "browser_import")); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	before := len(view.Remakes())
+	if err := view.Click("Personal"); err != nil {
+		t.Fatal(err)
+	}
+	view.Frame()
+	if other, ok := view.AccessByRole(ui.RoleButton, "Work"); !ok || !other.Disabled || s.Browser.ImportingProfile != "one" {
+		t.Fatal("missing import progress")
+	}
+	for _, r := range view.Remakes()[before:] {
+		if r.Remade() && r.Made == 0 && r.Retired == 0 {
+			t.Errorf("import progress replaced a portal: %+v", r)
+		}
+	}
+}

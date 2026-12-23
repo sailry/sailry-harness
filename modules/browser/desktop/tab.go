@@ -62,17 +62,22 @@ func renderBrowser(c *ui.Context, state *panel.State, tab panel.Tab, observe fun
 	})
 	col.Children(func() {
 		ui.Row().Key("toolbar").Style(style.Height(40), style.Shrink(0), style.PaddingX(8), style.Gap(4), style.BorderWidth(0, 0, 1, 0), style.BorderColor(func() style.Color { return theme.Of(c).Border })).Children(func() {
-			ui.Dynamic(func() {
+			type navigation struct{ back, forward, loading, empty bool }
+			controls := ui.NewMemo(func() navigation {
 				p := page.Get()
-				kit.Action(c, icons.ArrowLeft, i18n.T(c, "browser_back"), !p.Back).Key("back").OnClick(func() { a.Back(tab.ID) })
-				kit.Action(c, icons.ArrowRight, i18n.T(c, "browser_forward"), !p.Forward).Key("forward").OnClick(func() { a.Forward(tab.ID) })
-				if p.Loading {
+				return navigation{p.Back, p.Forward, p.Loading, p.Address == ""}
+			})
+			ui.Dynamic(func() {
+				p := controls.Get()
+				kit.Action(c, icons.ArrowLeft, i18n.T(c, "browser_back"), !p.back).Key("back").OnClick(func() { a.Back(tab.ID) })
+				kit.Action(c, icons.ArrowRight, i18n.T(c, "browser_forward"), !p.forward).Key("forward").OnClick(func() { a.Forward(tab.ID) })
+				if p.loading {
 					kit.Action(c, icons.Close, i18n.T(c, "browser_stop"), false).Key("reload").OnClick(reload)
 				} else {
-					kit.Action(c, icons.Reload, i18n.T(c, "browser_reload"), p.Address == "").Key("reload").OnClick(reload)
+					kit.Action(c, icons.Reload, i18n.T(c, "browser_reload"), p.empty).Key("reload").OnClick(reload)
 				}
 			})
-			label := i18n.T(c, "browser_address")
+			label := func() string { return i18n.T(c, "browser_address") }
 			if b.Text == b.Shown {
 				b.Shown = ui.Untrack(page.Get).Address
 				b.Text = b.Shown
@@ -110,33 +115,36 @@ func renderBrowser(c *ui.Context, state *panel.State, tab panel.Tab, observe fun
 				}
 			})
 			if a.Pick != nil {
+				picking := ui.NewMemo(func() bool { return page.Get().Picking })
+				enabled := ui.NewMemo(pickable)
 				ui.Dynamic(func() {
-					p := page.Get()
-					available := pickable()
+					active, available := picking.Get(), enabled.Get()
 					pick := "browser_annotate"
-					if p.Picking {
+					if active {
 						pick = "browser_cancel_selection"
 					}
 					hint := kit.KeyText(ui.Cmd|ui.Shift, ui.KeyC)
-					x := kit.IconButtonHint(c, icons.Target, i18n.T(c, pick), hint, 28, p.Picking).Key("pick").Disabled(!available)
+					x := kit.IconButtonHint(c, icons.Target, i18n.T(c, pick), hint, 28, active).Key("pick").Disabled(!available)
 					if !available {
 						x.Style(style.Opacity(0.5))
 					}
 					x.OnClick(func() { a.Pick(tab.ID) })
 				})
 			}
-			kit.MenuButton(c, "browser-more", func(x ui.Element) {
-				kit.IconLook(c, x, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
-			}, func(m *kit.Menu) {
-				m.DynamicTail(func(m *kit.Menu) {
-					enabled := canInspect.Get()
-					if a.Inspect != nil && m.Item(i18n.T(c, "browser_inspect")).Icon(icons.Code).
-						Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyI)).Disabled(!enabled).Chosen() && enabled {
-						a.Inspect(tab.ID)
-					}
-					if a.Settings != nil && m.Item(i18n.T(c, "settings")).Icon(icons.Settings).Chosen() {
-						a.Settings()
-					}
+			ui.Dynamic(func() {
+				kit.MenuButton(c, "browser-more", func(x ui.Element) {
+					kit.IconLook(c, x, icons.EllipsisVertical, i18n.T(c, "more"), "", 28, false)
+				}, func(m *kit.Menu) {
+					m.DynamicTail(func(m *kit.Menu) {
+						enabled := canInspect.Get()
+						if a.Inspect != nil && m.Item(i18n.T(c, "browser_inspect")).Icon(icons.Code).
+							Shortcut(kit.KeyText(ui.Cmd|ui.Shift, ui.KeyI)).Disabled(!enabled).Chosen() && enabled {
+							a.Inspect(tab.ID)
+						}
+						if a.Settings != nil && m.Item(i18n.T(c, "settings")).Icon(icons.Settings).Chosen() {
+							a.Settings()
+						}
+					})
 				})
 			})
 		})
@@ -154,13 +162,17 @@ func renderBrowser(c *ui.Context, state *panel.State, tab panel.Tab, observe fun
 			return failure{p.Error, p.Address}
 		}, func(f failure) {
 			if f.problem != "" {
-				kit.Result(c, kit.ResultProps{Status: kit.ResultError, Title: i18n.T(c, f.problem), SubTitle: f.address, Extra: func() {
-					kit.Secondary(c, i18n.T(c, "browser_reload")).Key("retry").OnClick(func() { a.Reload(tab.ID) })
-				}}).Style(style.Grow(1), style.Justify(style.Center))
+				ui.Dynamic(func() {
+					kit.Result(c, kit.ResultProps{Status: kit.ResultError, Title: i18n.T(c, f.problem), SubTitle: f.address, Extra: func() {
+						kit.Secondary(c, i18n.T(c, "browser_reload")).Key("retry").OnClick(func() { a.Reload(tab.ID) })
+					}}).Style(style.Grow(1), style.Justify(style.Center))
+				})
 				return
 			}
 			if !a.View(c, tab.ID) {
-				kit.Result(c, kit.ResultProps{Icon: icons.Web, Title: i18n.T(c, "browser_unavailable")}).Style(style.Grow(1), style.Justify(style.Center))
+				ui.Dynamic(func() {
+					kit.Result(c, kit.ResultProps{Icon: icons.Web, Title: i18n.T(c, "browser_unavailable")}).Style(style.Grow(1), style.Justify(style.Center))
+				})
 			}
 		})
 	})
