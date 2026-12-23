@@ -426,25 +426,28 @@ func (node *Node) workspaceIO(ctx context.Context, caller protocol.NodeID, reque
 		return protocol.Output{Kind: "attachment_download", Data: value}, err
 	case "download_image":
 		input := command.Data.(*protocol.CommandDownloadImagePayload)
-		var data []byte
-		err := node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-			var err error
-			data, err = store.ReadCanonicalImage(ctx, db, input.Session, input.Image)
-			return err
-		})
-		if err != nil {
-			return protocol.Output{}, err
+		check := func(db *sql.Conn) error {
+			return store.CheckCanonicalImage(ctx, db, input.Session, input.Image)
 		}
-		root, err = node.workspaceRoot(ctx, input.Image.Attachment.Spec.Worktree, false)
-		if err != nil {
-			return protocol.Output{}, err
+		resolve := func(original bool) (string, []byte, error) {
+			var data []byte
+			read := check
+			if original {
+				read = func(db *sql.Conn) error {
+					var err error
+					data, err = store.ReadCanonicalImage(ctx, db, input.Session, input.Image)
+					return err
+				}
+			}
+			if err := node.profile.Store.Node.Read(ctx, read); err != nil {
+				return "", nil, err
+			}
+			root, err := node.workspaceRoot(ctx, input.Image.Attachment.Spec.Worktree, false)
+			return root, data, err
 		}
-		value, err := node.transfers.DownloadBytes(ctx, caller, root, input.Image.Attachment, data, thumbnailEdge)
+		value, err := node.transfers.DownloadCanonicalImage(ctx, caller, input.Image.Attachment, thumbnailEdge, resolve)
 		if err == nil {
-			err = node.profile.Store.Node.Read(ctx, func(db *sql.Conn) error {
-				_, err := store.ReadCanonicalImage(ctx, db, input.Session, input.Image)
-				return err
-			})
+			err = node.profile.Store.Node.Read(ctx, check)
 			if err != nil {
 				_ = node.transfers.Cancel(caller, protocol.UserID{}, value.Stream)
 			}

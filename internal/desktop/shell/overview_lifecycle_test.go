@@ -1,6 +1,8 @@
 package shell
 
 import (
+	"fmt"
+	"image"
 	"slices"
 	"testing"
 	"time"
@@ -185,4 +187,39 @@ func TestOverviewLifecycle(t *testing.T) {
 			t.Fatalf("observing a shared value wrapped or duplicated its callback: %v", opened)
 		}
 	})
+}
+
+func TestOverviewGalleryReleasesReadersOnRepeatedClose(t *testing.T) {
+	f := newOverviewLifecycleFixture(t, 1280)
+	f.complete = true
+	var output []composer.OverviewAsset
+	for i := range 41 {
+		name := fmt.Sprintf("file-%02d.png", i)
+		output = append(output, composer.OverviewAsset{ID: name, Name: name, Picture: true})
+	}
+	readers := 0
+	hook := f.app.Hooks.Overview
+	f.app.Hooks.Overview = func(c *ui.Context, cv *viewmodel.Conversation) *composer.Overview {
+		o := hook(c, cv)
+		o.Output = output
+		o.ResolveThumbnail = func(id string, detail bool) *conversation.Image {
+			readers++
+			ui.OnCleanup(func() { readers-- })
+			return &conversation.Image{ID: id, Source: ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 256, 171)))}
+		}
+		return o
+	}
+	f.settle()
+	for i := range 30 {
+		clickOverviewHeader(t, f.tester)
+		f.settle()
+		if readers == 0 || readers >= len(output) {
+			t.Fatalf("open %d has %d active gallery readers", i, readers)
+		}
+		f.app.togglePanel()
+		f.settle()
+		if readers != 0 {
+			t.Fatalf("close %d retained %d gallery readers", i, readers)
+		}
+	}
 }

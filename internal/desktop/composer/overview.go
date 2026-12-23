@@ -59,7 +59,7 @@ type Overview struct {
 	Load             func(more bool)
 	OpenChild        func(id string)
 	OpenAsset        func(id string)
-	ResolveThumbnail func(id string) *conversation.Image
+	ResolveThumbnail func(id string, detail bool) *conversation.Image
 	OpenSource       func(uri string)
 	// OpenChange reviews a changed file in the turn that changed it last.
 	OpenChange func(turn, path string)

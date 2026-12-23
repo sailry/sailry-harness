@@ -23,7 +23,7 @@ func TestOverviewImageTracksVisibleSource(t *testing.T) {
 	scroll := ui.NewScrollState()
 	var s OverviewState
 	var readers, reads int
-	o := &Overview{ResolveThumbnail: func(id string) *conversation.Image {
+	o := &Overview{ResolveThumbnail: func(id string, detail bool) *conversation.Image {
 		reads++
 		readers++
 		ui.OnCleanup(func() { readers-- })

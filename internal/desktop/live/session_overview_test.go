@@ -569,7 +569,7 @@ func TestOverviewThumbnailRefresh(t *testing.T) {
 			if p.byID[id] == nil {
 				t.Fatalf("lost image identity %q", id)
 			}
-			return r.overviewThumbnail(read, session, p.byID[id])
+			return r.overviewThumbnail(read, session, p.byID[id], false)
 		}
 		resolve(first)
 		resolve(second)
@@ -714,7 +714,7 @@ func TestOverviewThumbnailRevision(t *testing.T) {
 		}
 		p := apply(120, false)
 		a, b := p.output[1].ID, p.output[2].ID
-		load := func(id string) *conversation.Image { return r.overviewThumbnail(read, session, p.byID[id]) }
+		load := func(id string) *conversation.Image { return r.overviewThumbnail(read, session, p.byID[id], false) }
 		load(a)
 		load(b)
 		settle()
@@ -755,19 +755,19 @@ func TestOverviewThumbnailBoundToInventory(t *testing.T) {
 			}
 			reads++
 			input, ok := detail[protocol.CommandDownloadFilePayload](request.Command.Data)
-			if !ok || input.Worktree != picture.Worktree || input.ThumbnailEdge != attachmentThumbnailEdge || input.Path != "picture.png" {
+			if !ok || input.Worktree != picture.Worktree || input.ThumbnailEdge != galleryThumbnailEdge || input.Path != "picture.png" {
 				t.Errorf("thumbnail request: %+v", request.Command.Data)
 			}
 			body := cardThumbnailDownload(picture.Worktree, input.Path, protocol.StreamID{1}, source.image)
 			return link.Response{Output: protocol.Output{Kind: "file_download", Data: body}}, true
 		}
 		read := r.overviewReadFor(session)
-		if r.overviewThumbnail(read, session, &rows[1]) != nil || len(read.thumbnails) != 0 {
+		if r.overviewThumbnail(read, session, &rows[1], false) != nil || len(read.thumbnails) != 0 {
 			t.Fatal("a non-image requested a thumbnail")
 		}
-		r.overviewThumbnail(read, session, &rows[0])
+		r.overviewThumbnail(read, session, &rows[0], false)
 		settle()
-		got := r.overviewThumbnail(read, session, &rows[0])
+		got := r.overviewThumbnail(read, session, &rows[0], false)
 		if got == nil || got.Width != 160 || got.Height != 96 || got.Source == nil || reads != 1 {
 			t.Fatalf("thumbnail=%+v reads=%d", got, reads)
 		}

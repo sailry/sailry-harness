@@ -94,7 +94,7 @@ func TestOverviewDetailVisibilityAndScroll(t *testing.T) {
 	}
 	s := OverviewState{Docked: true, all: map[string]bool{"output": true}}
 	reads := map[string]int{}
-	o := &Overview{Session: true, ResolveThumbnail: func(id string) *conversation.Image {
+	o := &Overview{Session: true, ResolveThumbnail: func(id string, detail bool) *conversation.Image {
 		reads[id]++
 		return &conversation.Image{ID: id}
 	}}
@@ -157,7 +157,7 @@ func TestOverviewDetailVisibilityAndScroll(t *testing.T) {
 
 func TestOverviewDetailRestoresNarrowGalleryEnd(t *testing.T) {
 	s := OverviewState{Docked: true, all: map[string]bool{"output": true}}
-	o := &Overview{Session: true, ResolveThumbnail: func(id string) *conversation.Image { return &conversation.Image{ID: id} }}
+	o := &Overview{Session: true, ResolveThumbnail: func(id string, detail bool) *conversation.Image { return &conversation.Image{ID: id} }}
 	for i := range 40 {
 		id := fmt.Sprintf("%d.png", i)
 		o.Output = append(o.Output, OverviewAsset{ID: id, Name: id, Picture: true})
@@ -199,7 +199,7 @@ func TestOverviewDetailWithoutThumbnailOpensOriginal(t *testing.T) {
 
 func TestOverviewDetailKeepsNavigationWhileInventoryChanges(t *testing.T) {
 	s := OverviewState{Docked: true}
-	o := &Overview{Session: true, ResolveThumbnail: func(id string) *conversation.Image { return &conversation.Image{ID: id} }}
+	o := &Overview{Session: true, ResolveThumbnail: func(id string, detail bool) *conversation.Image { return &conversation.Image{ID: id} }}
 	for i := range 40 {
 		id := fmt.Sprintf("%d.png", i)
 		o.Output = append(o.Output, OverviewAsset{ID: id, Name: id, Picture: true})
@@ -241,7 +241,7 @@ func TestOverviewMeterSurvivesPreviewChanges(t *testing.T) {
 		Session:          true,
 		Usage:            &conversation.ContextStats{Tokens: new(uint64(2000)), Limit: 10000},
 		Output:           []OverviewAsset{{ID: "file", Name: "preview.png", Picture: true}},
-		ResolveThumbnail: func(id string) *conversation.Image { return &conversation.Image{ID: id} },
+		ResolveThumbnail: func(id string, detail bool) *conversation.Image { return &conversation.Image{ID: id} },
 	}
 	s.openDetail(o, o.Output[0], false)
 	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")

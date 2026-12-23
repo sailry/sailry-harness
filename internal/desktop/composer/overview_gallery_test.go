@@ -68,7 +68,7 @@ func TestOverviewGalleryGridAndList(t *testing.T) {
 			{ID: "four", Name: "four.png"},
 		},
 		OpenAsset: func(id string) { opened = id },
-		ResolveThumbnail: func(id string) *conversation.Image {
+		ResolveThumbnail: func(id string, detail bool) *conversation.Image {
 			if id == "one" {
 				return &conversation.Image{Source: bitmap}
 			}
@@ -151,7 +151,7 @@ func TestOverviewGalleryResolvesOnlyVisibleTiles(t *testing.T) {
 		{ID: "three", Name: "three.png"},
 		{ID: "four", Name: "four.png"},
 		{ID: "five", Name: "five.png"},
-	}, ResolveThumbnail: func(id string) *conversation.Image {
+	}, ResolveThumbnail: func(id string, detail bool) *conversation.Image {
 		reads = append(reads, id)
 		return nil
 	}}

@@ -502,8 +502,20 @@ type thumbnailRequest uint8
 const (
 	thumbnailFacts thumbnailRequest = iota
 	thumbnailStill
+	thumbnailGallery
 	thumbnailPlayback
 )
+
+// Gallery cells are typically 100 DIPs wide. Reserve and decode at their
+// own resolution, including on older Nodes that return the original image.
+const galleryThumbnailEdge = 256
+
+func (request thumbnailRequest) edge() int {
+	if request == thumbnailGallery {
+		return galleryThumbnailEdge
+	}
+	return attachmentThumbnailEdge
+}
 
 func (d attachmentDescriptor) gifSource() bool {
 	return strings.EqualFold(d.mime, "image/gif") || strings.EqualFold(filepath.Ext(d.name), ".gif") || strings.EqualFold(filepath.Ext(d.path), ".gif")
@@ -524,7 +536,7 @@ func (r *Runtime) readAttachmentThumbnail(ctx context.Context, descriptor attach
 		}
 		return thumb, err
 	}
-	edge := uint32(attachmentThumbnailEdge)
+	edge := uint32(request.edge())
 	// Node derivatives contain only the first frame. Request the revision-checked original for GIF tiles.
 	if request == thumbnailPlayback && descriptor.gifSource() {
 		edge = 0
@@ -540,7 +552,7 @@ func (r *Runtime) readAttachmentThumbnail(ctx context.Context, descriptor attach
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	thumb, err := decodeAttachmentThumbnail(data, download.originalRevision, download.derived)
+	thumb, err := request.decodeThumbnail(data, download.originalRevision, download.derived)
 	if err == nil && request == thumbnailPlayback && !download.derived {
 		r.attachments.animateGIF(ctx, thumb, data)
 	}
@@ -778,7 +790,7 @@ func (r *Runtime) attachmentThumbnailFor(cache *attachmentImageState, key string
 		return nil
 	}
 	ctx, cancel := context.WithCancel(cache.ctx)
-	if r.loadAttachmentThumbnail(ctx, attachmentThumbnailEdge, func(finish attachmentThumbnailResult) {
+	if r.loadAttachmentThumbnail(ctx, request.edge(), func(finish attachmentThumbnailResult) {
 		finish(r.readAttachmentThumbnail(ctx, descriptor, request))
 	}, func(thumbnail *attachmentThumbnail, err error) bool {
 		if ctx.Err() != nil {
@@ -793,7 +805,7 @@ func (r *Runtime) attachmentThumbnailFor(cache *attachmentImageState, key string
 			return false
 		}
 		if err == nil {
-			thumbnail.gifPosterOnly = request == thumbnailStill && descriptor.gifSource()
+			thumbnail.gifPosterOnly = request != thumbnailPlayback && descriptor.gifSource()
 			width, height := thumbnail.size()
 			facts := attachmentImageFacts{width, height, thumbnail.originalRevision}
 			if cache.facts[key] != facts {
@@ -860,12 +872,12 @@ func attachmentImageConfig(data []byte) (image.Config, error) {
 	return config, nil
 }
 
-func decodeAttachmentThumbnail(data []byte, revision string, derived bool) (*attachmentThumbnail, error) {
+func (request thumbnailRequest) decodeThumbnail(data []byte, revision string, derived bool) (*attachmentThumbnail, error) {
 	config, err := attachmentImageConfig(data)
-	if err != nil || derived && max(config.Width, config.Height) > attachmentThumbnailEdge {
+	if err != nil || derived && max(config.Width, config.Height) > request.edge() {
 		return nil, fileActionFault(protocol.ErrorCodeInvalidRequest, "image thumbnail dimensions are invalid")
 	}
-	bitmap, err := ui.DecodeBitmapScaled(data, attachmentThumbnailEdge)
+	bitmap, err := ui.DecodeBitmapScaled(data, request.edge())
 	if err != nil {
 		return nil, fileActionFault(protocol.ErrorCodeInvalidRequest, "image could not be decoded")
 	}

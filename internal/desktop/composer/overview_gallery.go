@@ -161,7 +161,7 @@ func (s *OverviewState) overviewImage(p *theme.Palette, o *Overview, a OverviewA
 			ui.DynamicOn(func() ui.ImageSource {
 				thumbnail := a.Thumbnail
 				if thumbnail == nil && available() && o.ResolveThumbnail != nil {
-					thumbnail = o.ResolveThumbnail(a.ID)
+					thumbnail = o.ResolveThumbnail(a.ID, fit == ui.Contain)
 				}
 				if thumbnail != nil {
 					return thumbnail.Source

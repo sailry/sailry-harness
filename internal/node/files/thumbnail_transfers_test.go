@@ -121,6 +121,45 @@ func TestThumbnailTransfersKeepOriginalFactsAndScope(t *testing.T) {
 	}
 }
 
+func TestCanonicalGalleryRechecksWithoutRereadingOriginal(t *testing.T) {
+	transfers, root, caller := transferFixture(t)
+	data := syntheticThumbnailSource(t, 800, 400)
+	attachment := protocol.Attachment{ID: protocol.NewAttachmentID(), Spec: protocol.AttachmentSpec{
+		Worktree: protocol.NewWorktreeID(), Name: "gallery.png", Size: uint64(len(data)), Revision: revision(data),
+	}}
+	var checks, originals int
+	read := func(original bool) (string, []byte, error) {
+		checks++
+		if original {
+			originals++
+			return root, data, nil
+		}
+		return root, nil, nil
+	}
+	for range 20 {
+		out, err := transfers.DownloadCanonicalImage(t.Context(), caller, attachment, 256, read)
+		if err != nil || out.Thumbnail == nil || out.Attachment != attachment {
+			t.Fatalf("gallery download: %+v, %v", out, err)
+		}
+		if got := readThumbnailTransfer(t, transfers, caller, protocol.UserID{}, out.Stream); revision(got) != out.Thumbnail.Revision {
+			t.Fatal("wrong thumbnail")
+		}
+	}
+	if checks != 20 || originals != 1 {
+		t.Fatalf("got %d scope checks and %d full reads", checks, originals)
+	}
+	denied := errors.New("removed from history")
+	if _, err := transfers.DownloadCanonicalImage(t.Context(), caller, attachment, 256, func(bool) (string, []byte, error) {
+		return "", nil, denied
+	}); !errors.Is(err, denied) {
+		t.Fatal("cached image bypassed session check")
+	}
+	out, err := transfers.DownloadCanonicalImage(t.Context(), caller, attachment, 0, read)
+	if err != nil || originals != 2 || out.Thumbnail != nil || !bytes.Equal(readThumbnailTransfer(t, transfers, caller, protocol.UserID{}, out.Stream), data) {
+		t.Fatal("cached thumbnail replaced original")
+	}
+}
+
 func faultCodeForThumbnail(err error) protocol.ErrorCode {
 	var fault *protocol.Fault
 	if errors.As(err, &fault) {

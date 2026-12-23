@@ -110,7 +110,7 @@ func TestGIFBudgetAndFinitePlayback(t *testing.T) {
 	r.initAttachments()
 	defer r.closeAttachments()
 	data := chatGIF(t, 1)
-	thumb, err := decodeAttachmentThumbnail(data, "rev", false)
+	thumb, err := thumbnailStill.decodeThumbnail(data, "rev", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func BenchmarkVisibleGIFLookup(b *testing.B) {
 	r.initAttachments()
 	defer r.closeAttachments()
 	data := chatGIF(b, 0)
-	thumb, err := decodeAttachmentThumbnail(data, "rev", false)
+	thumb, err := thumbnailStill.decodeThumbnail(data, "rev", false)
 	if err != nil {
 		b.Fatal(err)
 	}

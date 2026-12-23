@@ -103,6 +103,14 @@ func TestConversationAssetGeneratedImageAliases(t *testing.T) {
 				return fmt.Errorf("independent image was merged into a generated file: %+v", item)
 			}
 		}
+		if err := CheckCanonicalImage(ctx, db, session.ID, preview); err != nil {
+			return err
+		}
+		changed := preview
+		changed.Attachment.Spec.Size++
+		if CheckCanonicalImage(ctx, db, session.ID, changed) == nil || CheckCanonicalImage(ctx, db, protocol.SessionID{}, preview) == nil {
+			return errors.New("thumbnail accepted changed metadata or another session")
+		}
 		body, err := ReadCanonicalImage(ctx, db, session.ID, preview)
 		if err != nil || !bytes.Equal(body, firstBytes) {
 			return fmt.Errorf("inventory changed canonical preview access: %q, %v", body, err)
@@ -110,6 +118,17 @@ func TestConversationAssetGeneratedImageAliases(t *testing.T) {
 		return nil
 	})
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		if _, err := db.ExecContext(ctx, "DELETE FROM agent_blobs WHERE digest=?1", preview.Attachment.Spec.Revision); err != nil {
+			return err
+		}
+		if CheckCanonicalImage(ctx, db, session.ID, preview) == nil {
+			return errors.New("cached thumbnail accepted a missing blob")
+		}
+		return nil
+	}); err != nil {
 		t.Fatal(err)
 	}
 }

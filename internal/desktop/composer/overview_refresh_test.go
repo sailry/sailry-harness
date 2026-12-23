@@ -160,7 +160,7 @@ func TestOverviewVisibleThumbnailFollowsResolverAvailability(t *testing.T) {
 	defer uitest.CheckSignals(t, tt)
 	tt.Frame()
 	var readers, starts int
-	o.ResolveThumbnail = func(id string) *conversation.Image {
+	o.ResolveThumbnail = func(id string, detail bool) *conversation.Image {
 		starts++
 		readers++
 		ui.OnCleanup(func() { readers-- })

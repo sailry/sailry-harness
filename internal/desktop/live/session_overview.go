@@ -49,7 +49,7 @@ type overviewRead struct {
 
 	// Only mounted tiles own descriptors. Pixels and pending reads live in
 	// the shared image cache and survive unrelated inventory updates.
-	thumbnails map[string]overviewThumbnailBinding
+	thumbnails map[overviewThumbnailKey]overviewThumbnailBinding
 	projection *overviewProjection
 }
 
@@ -235,12 +235,12 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	view.Load = func(more bool) { r.loadOverview(session.ID, read, more) }
 	view.OpenChild = func(id string) { r.openLiveChild(cv, id) }
 	view.OpenSource = func(uri string) { r.openChatLink(c, cv.ID, uri) }
-	view.ResolveThumbnail = func(id string) *conversation.Image {
+	view.ResolveThumbnail = func(id string, detail bool) *conversation.Image {
 		if !read.open || r.overviews[session.ID] != read || r.attachments == nil || read.projection != projection {
 			return nil
 		}
 		if row := projection.byID[id]; row != nil && row.picture {
-			return r.overviewThumbnail(read, session.ID, row)
+			return r.overviewThumbnail(read, session.ID, row, detail)
 		}
 		return nil
 	}
@@ -471,7 +471,7 @@ func (o *overviewRead) projectAssets(delivery overviewDelivery) *overviewProject
 		}
 	}
 	for id, binding := range o.thumbnails {
-		row := p.byID[id]
+		row := p.byID[id.asset]
 		if row == nil || !row.picture || !binding.matches(row) {
 			binding.release()
 			delete(o.thumbnails, id)
@@ -608,6 +608,11 @@ func (row *overviewAsset) file(session protocol.SessionID) (conversation.File, a
 	return file, descriptor
 }
 
+type overviewThumbnailKey struct {
+	asset  string
+	detail bool
+}
+
 type overviewThumbnailBinding struct {
 	runtime     *Runtime
 	state       *attachmentState
@@ -644,22 +649,27 @@ func (o *overviewRead) pruneThumbnails(cache *attachmentImageState) {
 	}
 }
 
-func (r *Runtime) overviewThumbnail(read *overviewRead, session protocol.SessionID, row *overviewAsset) *conversation.Image {
+func (r *Runtime) overviewThumbnail(read *overviewRead, session protocol.SessionID, row *overviewAsset, detail bool) *conversation.Image {
 	if !row.picture {
 		return nil
 	}
 	owner := session.String()
-	id := "thumbnail/overview/" + row.view.ID
-	if read.thumbnails == nil {
-		read.thumbnails = make(map[string]overviewThumbnailBinding)
+	// The selected image and its filmstrip tile can be mounted at once.
+	slot := overviewThumbnailKey{row.view.ID, detail}
+	id, request := "thumbnail/overview/"+row.view.ID, thumbnailGallery
+	if detail {
+		id, request = "thumbnail/detail/"+row.view.ID, thumbnailStill
 	}
-	if _, ok := read.thumbnails[row.view.ID]; !ok {
+	if read.thumbnails == nil {
+		read.thumbnails = make(map[overviewThumbnailKey]overviewThumbnailBinding)
+	}
+	if _, ok := read.thumbnails[slot]; !ok {
 		key := attachmentKey(owner, id)
 		_, descriptor := row.file(session)
 		r.attachments.files[key] = descriptor
-		read.thumbnails[row.view.ID] = overviewThumbnailBinding{runtime: r, state: r.attachments, owner: owner, key: key, publication: row.publication}
+		read.thumbnails[slot] = overviewThumbnailBinding{runtime: r, state: r.attachments, owner: owner, key: key, publication: row.publication}
 	}
-	image := r.resolveImageTile(owner, conversation.Image{ID: id, Name: row.view.Name}, thumbnailStill)
+	image := r.resolveImageTile(owner, conversation.Image{ID: id, Name: row.view.Name}, request)
 	return &image
 }
 

@@ -111,6 +111,25 @@ func (t *Transfers) thumbnailForOpenFile(ctx context.Context, file *os.File, siz
 	return t.thumbnailFor(ctx, data, digest, edge)
 }
 
+// DownloadCanonicalImage checks the session even on cache hits. Only a
+// cache miss or an original download needs the full content-addressed blob.
+func (t *Transfers) DownloadCanonicalImage(ctx context.Context, caller protocol.NodeID, attachment protocol.Attachment, edge uint32, resolve func(original bool) (string, []byte, error)) (protocol.AttachmentDownload, error) {
+	var cached *thumbnailCacheEntry
+	if edge != 0 {
+		cached = t.cachedThumbnail(thumbnailCacheKey{attachment.Spec.Revision, edge})
+	}
+	root, data, err := resolve(cached == nil)
+	if err != nil {
+		return protocol.AttachmentDownload{}, err
+	}
+	if cached == nil {
+		return t.DownloadBytes(ctx, caller, root, attachment, data, edge)
+	}
+	out := protocol.AttachmentDownload{Attachment: attachment}
+	out.Stream, out.Thumbnail, err = t.stageThumbnail(ctx, caller, protocol.UserID{}, root, attachment.Spec.Worktree, cached)
+	return out, err
+}
+
 func (t *Transfers) stageAttachmentThumbnail(ctx context.Context, caller protocol.NodeID, draftUser protocol.UserID, root string, attachment protocol.Attachment, data []byte, edge uint32) (protocol.AttachmentDownload, error) {
 	out := protocol.AttachmentDownload{Attachment: attachment}
 	thumbnail, err := t.thumbnailFor(ctx, data, attachment.Spec.Revision, edge)

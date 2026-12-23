@@ -2,6 +2,7 @@ package live
 
 import (
 	"fmt"
+	"runtime"
 	"testing"
 	"testing/synctest"
 
@@ -54,9 +55,9 @@ func TestOverviewPreviewChurn(t *testing.T) {
 				rows := overviewAssets(groups)
 				for i := 0; i < len(rows); i += 2 {
 					read.pruneThumbnails(r.attachments.imageSessions[id.String()])
-					r.overviewThumbnail(read, id, &rows[i])
+					r.overviewThumbnail(read, id, &rows[i], false)
 					settle()
-					img := r.overviewThumbnail(read, id, &rows[i])
+					img := r.overviewThumbnail(read, id, &rows[i], false)
 					if img == nil || img.Source == nil {
 						t.Fatal("missing gallery image")
 					}
@@ -158,6 +159,85 @@ func TestOverviewPreviewPendingBudget(t *testing.T) {
 		r.invalidateFilePreview(nil)
 		if pending > cap(r.attachments.imageSlots) || len(r.attachments.imageSlots) != 0 {
 			t.Fatal("unbounded preview completions or unreleased slots")
+		}
+	})
+}
+
+// Reopen the same gallery with a warm Node cache. Each close must release
+// both completed placements and the descriptors created by that opening.
+func TestOverviewGalleryRepeatedOpen(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source, settle := readRecoveryFixture(t)
+		id := protocol.SessionID{1}
+		r.conversationSeen = map[protocol.SessionID]bool{id: true}
+		read := r.overviewReadFor(id)
+		const items, rounds = 12, 20
+		for i := range items {
+			read.groups = append(read.groups, overviewFixtureAsset(uint64(i+1), fmt.Sprintf("image-%d.png", i)))
+		}
+		images := map[uint32][]byte{
+			attachmentThumbnailEdge: cardPNG(t, attachmentThumbnailEdge, 320),
+			galleryThumbnailEdge:    cardPNG(t, galleryThumbnailEdge, 171),
+		}
+		respond := source.handle
+		source.handle = func(req protocol.Request) (link.Response, bool) {
+			if req.Command.Kind != "download_file" {
+				return respond(req)
+			}
+			in, _ := detail[protocol.CommandDownloadFilePayload](req.Command.Data)
+			source.image = images[in.ThumbnailEdge]
+			d := cardThumbnailDownload(in.Worktree, in.Path, protocol.StreamID{1}, source.image)
+			return link.Response{Output: protocol.Output{Kind: "file_download", Data: d}}, true
+		}
+		settle()
+		initial := len(r.attachments.files)
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		var peak int
+		for range rounds {
+			read.open = true
+			p := read.projectAssets(overviewDelivery{})
+			for _, asset := range p.output {
+				row := p.byID[asset.ID]
+				r.overviewThumbnail(read, id, row, false)
+				settle()
+				if got := r.overviewThumbnail(read, id, row, false); got == nil || got.Source == nil || got.Width != galleryThumbnailEdge {
+					t.Fatal("missing gallery image")
+				}
+			}
+			peak = max(peak, r.retainedThumbnailPixels())
+			read.open = false
+			read.cancelRead()
+			r.pruneAttachmentImages()
+			if r.retainedThumbnailPixels() != 0 || len(r.attachments.files) != initial || len(r.attachments.imageSlots) != 0 {
+				t.Fatal("closed gallery retained image resources")
+			}
+		}
+		runtime.ReadMemStats(&after)
+		if peak != items*thumbnailPixels(galleryThumbnailEdge, 171) {
+			t.Fatalf("unexpected gallery size: %d pixels", peak)
+		}
+		t.Logf("%d openings of %d tiles, peak %d pixels, %.2f MiB allocated per opening", rounds, items, peak, float64(after.TotalAlloc-before.TotalAlloc)/rounds/(1<<20))
+
+		read.open = true
+		p := read.projectAssets(overviewDelivery{})
+		row := p.byID[p.output[0].ID]
+		for _, detail := range []bool{false, true} {
+			r.overviewThumbnail(read, id, row, detail)
+			settle()
+		}
+		small := r.overviewThumbnail(read, id, row, false)
+		large := r.overviewThumbnail(read, id, row, true)
+		if small.Width != galleryThumbnailEdge || large.Width != attachmentThumbnailEdge || small.Source == large.Source {
+			t.Fatal("detail and filmstrip did not keep separate image sizes")
+		}
+		r.overviewThumbnail(read, id, p.byID[p.output[1].ID], false)
+		r.workers.Wait()
+		read.cancelRead()
+		settle()
+		r.pruneAttachmentImages()
+		if r.retainedThumbnailPixels() != 0 || len(r.attachments.files) != initial || len(r.attachments.imageSlots) != 0 {
+			t.Fatal("late thumbnail survived closing detail")
 		}
 	})
 }

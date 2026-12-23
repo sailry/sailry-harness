@@ -385,10 +385,10 @@ func TestAttachmentThumbnailBudgetAcrossSessionsAndDocuments(t *testing.T) {
 
 func TestAttachmentThumbnailRejectsOversizeDerivative(t *testing.T) {
 	data := cardPNG(t, attachmentThumbnailEdge+1, 1)
-	if _, err := decodeAttachmentThumbnail(data, "original", true); faultCode(err) != protocol.ErrorCodeInvalidRequest {
+	if _, err := thumbnailStill.decodeThumbnail(data, "original", true); faultCode(err) != protocol.ErrorCodeInvalidRequest {
 		t.Fatalf("larger-than-requested derivative = %v", err)
 	}
-	thumb, err := decodeAttachmentThumbnail(data, "original", false)
+	thumb, err := thumbnailStill.decodeThumbnail(data, "original", false)
 	if err != nil {
 		t.Fatal(err)
 	}

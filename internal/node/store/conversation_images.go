@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -82,14 +83,15 @@ func projectAgentImages(ctx context.Context, db *sql.Conn, record canonical.Reco
 	}
 	return values, nil
 }
-func ReadCanonicalImage(ctx context.Context, db *sql.Conn, session protocol.SessionID, image protocol.ConversationImage) ([]byte, error) {
+
+func checkCanonicalImageRef(ctx context.Context, db *sql.Conn, session protocol.SessionID, image protocol.ConversationImage) error {
 	record, err := readBody[canonical.Record](ctx, db, "SELECT e.body FROM conversation_events h JOIN agent_events e ON e.sequence=h.sequence WHERE h.session=?1 AND e.id=?2", session.String(), image.Entry)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	missing := func() error { return fault(protocol.ErrorCodeNotFound, "image is unavailable in this conversation") }
 	if record == nil || record.Message() == nil {
-		return nil, missing()
+		return missing()
 	}
 	var asset *canonical.AssetRef
 	for _, block := range record.Message().Content {
@@ -109,26 +111,51 @@ func ReadCanonicalImage(ctx context.Context, db *sql.Conn, session protocol.Sess
 		}
 	}
 	if asset == nil || !supportedAgentImage(*asset) {
-		return nil, missing()
+		return missing()
 	}
-	data, err := GetBlob(ctx, db, asset.Digest)
+	run, err := visibleAgentRun(ctx, db, session, record.Turn)
+	if err != nil {
+		return err
+	}
+	current, err := describeAgentImage(record.Turn, run.Worktree, record.ID, image.Part, image.Index, *asset)
+	if err != nil {
+		return err
+	}
+	if current != image {
+		return fault(protocol.ErrorCodeRevisionConflict, "image metadata changed")
+	}
+	return nil
+}
+
+// CheckCanonicalImage rechecks ownership and the immutable blob reference
+// without copying the original into Go for each cached thumbnail or recheck.
+func CheckCanonicalImage(ctx context.Context, db *sql.Conn, session protocol.SessionID, image protocol.ConversationImage) error {
+	if err := checkCanonicalImageRef(ctx, db, session, image); err != nil {
+		return err
+	}
+	spec := image.Attachment.Spec
+	var size uint64
+	err := db.QueryRowContext(ctx, "SELECT length(bytes) FROM agent_blobs WHERE digest=?1", spec.Revision).Scan(&size)
+	if errors.Is(err, sql.ErrNoRows) {
+		return fault(protocol.ErrorCodeNotFound, "conversation asset is unavailable")
+	}
+	if err == nil && size != spec.Size {
+		return fault(protocol.ErrorCodeRevisionConflict, "image data changed")
+	}
+	return err
+}
+
+func ReadCanonicalImage(ctx context.Context, db *sql.Conn, session protocol.SessionID, image protocol.ConversationImage) ([]byte, error) {
+	if err := checkCanonicalImageRef(ctx, db, session, image); err != nil {
+		return nil, err
+	}
+	data, err := GetBlob(ctx, db, image.Attachment.Spec.Revision)
 	if err != nil {
 		return nil, err
 	}
 	sum := blake3.Sum256(data)
-	if uint64(len(data)) != asset.Size || hex.EncodeToString(sum[:]) != asset.Digest {
+	if uint64(len(data)) != image.Attachment.Spec.Size || hex.EncodeToString(sum[:]) != image.Attachment.Spec.Revision {
 		return nil, fault(protocol.ErrorCodeRevisionConflict, "image data changed")
-	}
-	run, err := visibleAgentRun(ctx, db, session, record.Turn)
-	if err != nil {
-		return nil, err
-	}
-	current, err := describeAgentImage(record.Turn, run.Worktree, record.ID, image.Part, image.Index, *asset)
-	if err != nil {
-		return nil, err
-	}
-	if current != image {
-		return nil, fault(protocol.ErrorCodeRevisionConflict, "image metadata changed")
 	}
 	return data, nil
 }
