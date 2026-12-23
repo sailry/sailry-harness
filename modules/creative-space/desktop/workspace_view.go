@@ -83,7 +83,8 @@ func (w *workspace) dialogs(c *ui.Context) {
 		return nil
 	}, func(f *form) {
 		if f != nil {
-			w.current.renderForm(c)
+			p := w.current
+			ui.Dynamic(func() { p.renderForm(c) })
 		}
 	})
 }

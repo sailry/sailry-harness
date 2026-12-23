@@ -24,7 +24,7 @@ func (p *projectState) renderForm(c *ui.Context) {
 	if f.action == "replace" {
 		title = "creative_keep"
 	}
-	kit.FormDialog(c, open, i18n.T(c, title), func() {
+	body := func() {
 		switch f.action {
 		case "replace":
 			ui.Text(replacementLabel(c, "creative_replace", f)).Style(st.FontSize(kit.RowFont))
@@ -39,7 +39,8 @@ func (p *projectState) renderForm(c *ui.Context) {
 			}
 			ui.Text(i18n.T(c, key, "name", f.tab.canvas.Name)).Style(st.FontSize(kit.RowFont))
 		}
-	}, func() {
+	}
+	actions := func() {
 		kit.Secondary(c, i18n.T(c, "settings_cancel")).Key("cancel").OnClick(func() { open.Set(false) })
 		if f.action == "copy" {
 			kit.PrimaryBusy(c, i18n.T(c, title), false, false).Key("apply").Disabled(func() bool { return strings.TrimSpace(name.Get()) == "" }).OnClick(apply)
@@ -50,6 +51,6 @@ func (p *projectState) renderForm(c *ui.Context) {
 			}
 			kit.Danger(c, label).Key("confirm").OnClick(apply)
 		}
-	})
-
+	}
+	kit.FormDialog(c, open, i18n.T(c, title), func() { ui.Dynamic(body) }, func() { ui.Dynamic(actions) })
 }

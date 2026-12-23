@@ -260,15 +260,17 @@ func (w *workspace) render(c *ui.Context) {
 		p := key.project
 		ui.Column().Key("creative-root").Style(st.Size(st.Fill), st.MinHeight(0), st.MinWidth(0), st.Overflow(st.Clip)).Children(func() {
 			if p == nil || p.active == nil {
-				title := i18n.T(c, "creative_project")
-				var extra func()
-				if p != nil {
-					title = i18n.T(c, "creative_open")
-					extra = func() {
-						kit.SecondaryIcon(c, icons.Plus, i18n.T(c, "creative_new")).Key("start").OnClick(w.action(func() { p.blank(c) }))
+				ui.Dynamic(func() {
+					title := i18n.T(c, "creative_project")
+					var extra func()
+					if p != nil {
+						title = i18n.T(c, "creative_open")
+						extra = func() {
+							kit.SecondaryIcon(c, icons.Plus, i18n.T(c, "creative_new")).Key("start").OnClick(w.action(func() { p.blank(c) }))
+						}
 					}
-				}
-				kit.Result(c, kit.ResultProps{Icon: icons.Cards, Title: title, Extra: extra}).Style(st.Grow(1), st.Justify(st.Center))
+					kit.Result(c, kit.ResultProps{Icon: icons.Cards, Title: title, Extra: extra}).Style(st.Grow(1), st.Justify(st.Center))
+				})
 				return
 			}
 			t := p.active

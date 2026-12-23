@@ -104,3 +104,36 @@ func TestBoardClearMenu(t *testing.T) {
 		t.Fatal("undo failed")
 	}
 }
+
+func TestBlankBoardAndCopyDialogBindings(t *testing.T) {
+	p, tab := fixture(t)
+	p.tabs, p.active = nil, nil
+	catalog := i18n.New(shell.Assemble(Register).Locales...)
+	tt := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, catalog)
+		p.render(c)
+	}, 840, 580, 1, "en", uitest.Quiet)
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	if !tt.HasText(catalog.In("en", "creative_open")) {
+		t.Fatalf("missing empty state: %v", tt.Texts())
+	}
+	p.tabs, p.active = []*canvasTab{tab}, tab
+	p.dialog = &form{action: "copy", tab: tab}
+	p.publish()
+	tt.Frame()
+	name := catalog.In("en", "form_name_hint")
+	if _, ok := tt.AccessByRole(ui.RoleTextField, name); !ok {
+		t.Fatalf("missing copy input: %q", tt.Texts())
+	}
+	tt.Type("Launch")
+	tt.Frame()
+	p.publish()
+	tt.Frame()
+	tt.Type(" copy")
+	tt.Frame()
+	if p.dialog.name != "Launch copy" {
+		t.Fatalf("copy draft lost focus: %q", p.dialog.name)
+	}
+}
