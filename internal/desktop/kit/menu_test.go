@@ -460,3 +460,40 @@ func TestMenuKeyboardAndSelectSignal(t *testing.T) {
 		t.Fatal("external value did not update the trigger")
 	}
 }
+
+func TestOpenMenuTracksRowsAndRetainsPress(t *testing.T) {
+	label := ui.NewSignal("Before")
+	publication := ui.NewSignal(0)
+	chosen := -1
+	tt := uitest.Fast(func(c *ui.Context) {
+		MenuButton(c, "bound-menu", func(b ui.Element) { GhostLook(c, b.Label("Open"), false).Children(func() { ui.Text("Open") }) }, func(m *Menu) {
+			n := publication.Get()
+			if m.Item(label.Get()).Chosen() {
+				chosen = n
+			}
+		})
+	}, 360, 320, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	if err := tt.Click("Open"); err != nil {
+		t.Fatal(err)
+	}
+	tt.Advance(250 * time.Millisecond)
+	label.Set("After")
+	tt.Frame()
+	r, ok := tt.Find("After")
+	if !ok || tt.HasText("Before") {
+		t.Fatalf("stale menu: %q", tt.Texts())
+	}
+	point := ui.Point{X: r.X + r.W/2, Y: r.Y + r.H/2}
+	tt.Press(point, 0)
+	for i := 1; i <= 4; i++ {
+		publication.Set(i)
+		tt.Frame()
+	}
+	tt.Release(point)
+	tt.Frame()
+	if chosen != 4 {
+		t.Fatalf("menu lost press or used stale action: %d", chosen)
+	}
+}

@@ -54,7 +54,14 @@ type Menu struct {
 
 // Item is a row of a Menu, set up by its methods before Chosen.
 type Item struct {
-	m                         *Menu
+	menuItemLook
+	m    *Menu
+	mark func()
+	act  func()
+	sub  *Menu
+}
+
+type menuItemLook struct {
 	index                     int
 	label, trailing, shortcut string
 	description               string
@@ -62,14 +69,30 @@ type Item struct {
 	badgeTone                 Tone
 	icon                      *ui.SVG
 	image                     bool
-	mark                      func()
 	tint                      [2]s.Color
 	checked, danger, disabled bool
 	warning                   bool
 	separator                 bool
 	action                    string
-	act                       func()
-	sub                       *Menu
+}
+
+// Chosen replays the current builder on activation. Keep plain rows and
+// keyboard focus across publications with identical presentation. Custom
+// callbacks can capture new state even when their labels are identical.
+func sameMenu(a, b *Menu) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	if a.tail != nil || b.tail != nil || len(a.items) != len(b.items) {
+		return false
+	}
+	for i, x := range a.items {
+		y := b.items[i]
+		if x.menuItemLook != y.menuItemLook || x.act != nil || y.act != nil || x.mark != nil || y.mark != nil || !sameMenu(x.sub, y.sub) {
+			return false
+		}
+	}
+	return true
 }
 
 // MenuOptions place a Menu and set its look. At and Self attach the menu's
@@ -169,16 +192,22 @@ func MenuButton(c *ui.Context, id string, look func(ui.Element), build func(*Men
 				if o.modelPicker != nil && o.modelPicker(c, id, entry.open) {
 					return
 				}
-				m := &Menu{collect: true}
-				build(m)
-				m.rows(c, parts, parts, o, func(index int) { build(&Menu{chosen: index}) })
-				if m.tail != nil {
-					ui.Dynamic(func() {
-						tail := &Menu{collect: true}
-						m.tail(tail)
-						tail.rows(c, parts, parts, o, func(index int) { m.tail(&Menu{chosen: index}) })
-					})
-				}
+				items := ui.NewMemoFunc(func() *Menu {
+					m := &Menu{collect: true}
+					build(m)
+					return m
+				}, sameMenu)
+				ui.Dynamic(func() {
+					m := items.Get()
+					m.rows(c, parts, parts, o, func(index int) { build(&Menu{chosen: index}) })
+					if m.tail != nil {
+						ui.Dynamic(func() {
+							tail := &Menu{collect: true}
+							m.tail(tail)
+							tail.rows(c, parts, parts, o, func(index int) { m.tail(&Menu{chosen: index}) })
+						})
+					}
+				})
 			})
 		}, place)
 	}
@@ -271,7 +300,7 @@ func (m *Menu) DynamicTail(build func(*Menu)) {
 
 // Item adds an item labeled label.
 func (m *Menu) Item(label string) *Item {
-	it := &Item{m: m, index: m.next(), label: label}
+	it := &Item{m: m, menuItemLook: menuItemLook{index: m.next(), label: label}}
 	if m.collect {
 		m.items = append(m.items, it)
 	}
@@ -293,7 +322,7 @@ func (m *Menu) Submenu(label string, build func(m *Menu)) *Item {
 func (m *Menu) Separator() {
 	m.next()
 	if m.collect {
-		m.items = append(m.items, &Item{separator: true})
+		m.items = append(m.items, &Item{menuItemLook: menuItemLook{separator: true}})
 	}
 }
 
