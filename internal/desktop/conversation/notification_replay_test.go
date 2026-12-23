@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 
@@ -46,7 +47,7 @@ func TestTranscriptNotificationReplay(t *testing.T) {
 					}
 					session := Session{MarkdownBlocks: map[string]func(*ui.Context, string, string) bool{"plugin": render("Plugin result")}}
 					turns := []Turn{row}
-					chat := &publishedFeed{}
+					chat := &movingFeed{}
 					chat.generation, chat.revision = 1, 1
 					panel := &dockedResourceActions{revision: 1, scope: "left"}
 					panel.generation, panel.catalog = 1, 1
@@ -87,6 +88,22 @@ func TestTranscriptNotificationReplay(t *testing.T) {
 							}
 						}
 					}
+					// A background reply can advance while scrolling back through
+					// older pages. Each row must retain its content and callbacks
+					// as the list index moves, including the subsequent correction.
+					turns = append(turns, Turn{ID: "stream", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: "Streaming"}}}})
+					checkRowRefresh(t, tt, false, update)
+					for i := range 4 {
+						older := fmt.Sprintf("Earlier %d", i)
+						turns = append([]Turn{{ID: older, User: older}}, turns...)
+						line := fmt.Sprintf("Streaming %d", i)
+						turns[len(turns)-1].Reply.Blocks[0].Text = line
+						checkRowRefresh(t, tt, false, update)
+						if !tt.HasText(line) || !tt.HasText(older) {
+							t.Fatalf("missing page or tail after %d: %q", i, tt.Texts())
+						}
+					}
+					moved := &turns[len(turns)-2]
 					switch row.ID {
 					case "plugin":
 						if !tt.HasText("Plugin result") {
@@ -98,21 +115,21 @@ func TestTranscriptNotificationReplay(t *testing.T) {
 							t.Fatal("stale renderer")
 						}
 					case "joined":
-						turns[0].Segments[1].Inputs[0].User = "Corrected follow up"
+						moved.Segments[1].Inputs[0].User = "Corrected follow up"
 						checkRowRefresh(t, tt, true, update)
 						if !tt.HasText("Corrected follow up") {
 							t.Fatal("stale notice input")
 						}
-						turns[0].Reply.Blocks[0].Text = "Revised message"
+						moved.Reply.Blocks[0].Text = "Revised message"
 						checkRowRefresh(t, tt, true, update)
 						if !tt.HasText("Revised message") {
 							t.Fatal("stale notice reply")
 						}
 					case "compact":
-						turns[0].Compaction.State = CompactionFailed
+						moved.Compaction.State = CompactionFailed
 						checkRowRefresh(t, tt, true, update)
 					case "external":
-						turns[0].ExternalSender = &protocol.ConversationExternalSender{Name: "May"}
+						moved.ExternalSender = &protocol.ConversationExternalSender{Name: "May"}
 						checkRowRefresh(t, tt, true, update)
 						if !tt.HasText("May") {
 							t.Fatal("stale sender")
