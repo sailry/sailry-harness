@@ -520,6 +520,8 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 			if !m.directHistory(t, prev) {
 				return nil
 			}
+			// A partial feed cannot vouch for a tool loader yet.
+			key.resources = 0
 			direct = true
 		}
 	}

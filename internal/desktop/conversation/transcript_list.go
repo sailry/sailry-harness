@@ -786,6 +786,11 @@ func (l *transcriptList) view() ui.Element {
 				cache.boundWork = pos.text != nil && pos.text.boundWork || snapshot.published != nil && snapshot.published.boundWork
 				cache.published = nil
 				cache.directImages = pos.text != nil && pos.text.directImages
+				if p := snapshot.published; p != nil && p.history && p.key.resources == 0 {
+					// A later notification can recycle the host's file or tool
+					// slices. Lazy details must read the retained descriptors.
+					t.Reply.Blocks, t.Reply.Citations = p.blocks, p.citations
+				}
 				if snapshot.published != nil && snapshot.published.directInput {
 					cache.directImages = true
 					t.Images = snapshot.published.input.images

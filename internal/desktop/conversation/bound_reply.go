@@ -75,8 +75,8 @@ func (m *sessionMount) directHistory(t *Turn, prev *publishedRow) bool {
 		return false
 	}
 	// The live host installs resolvers before it has a feed. Plain rows
-	// never use them. Citations and search results can introduce links
-	// even when the Markdown source itself contains none.
+	// never use them. Citations can introduce links even when the
+	// Markdown source itself contains none.
 	resolvers := s.Embed != nil || s.OpenTurnLink != nil || m.state.Embed != nil
 	if resolvers && len(r.Citations) != 0 {
 		return false
@@ -94,14 +94,28 @@ func (m *sessionMount) directHistory(t *Turn, prev *publishedRow) bool {
 				return false
 			}
 		case ToolsBlock, ChildrenBlock:
-			if unversionedResources(*b) {
+			// captureBlocks rejects loaders and callbacks without an owner.
+			// Inline media descriptors can be compared by value when they
+			// do not rely on a host resolver.
+			for _, call := range b.Calls {
+				if m.state.toolCards[m.id][call.ID] != nil || call.Output != nil && len(call.Output.Images) != 0 && s.ResolveImage != nil {
+					return false
+				}
+			}
+		case ImagesBlock:
+			if s.ResolveImage != nil {
 				return false
 			}
-		case SearchBlock:
-			if resolvers {
+		case FilesBlock:
+			if s.ResolveVideo != nil && videoBlock(*b) {
 				return false
 			}
-		case ReasoningBlock, ProgressBlock, RetryBlock, QuestionBlock, ErrorBlock, LimitBlock, CompactionBlock:
+			for _, f := range b.Files {
+				if f.Image != nil && s.ResolveImage != nil {
+					return false
+				}
+			}
+		case ReasoningBlock, ProgressBlock, RetryBlock, QuestionBlock, SearchBlock, ErrorBlock, LimitBlock, CompactionBlock:
 		default:
 			return false
 		}

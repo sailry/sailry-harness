@@ -288,3 +288,51 @@ func TestCompletedResourceGuards(t *testing.T) {
 		t.Fatal("custom renderer retained")
 	}
 }
+
+func TestStandaloneToolResultsSurviveSiblingEdits(t *testing.T) {
+	bitmap := ui.NewBitmap(image.NewRGBA(image.Rect(0, 0, 24, 24)))
+	defer bitmap.ReleasePixels()
+	s, actions := New(), &previewCardActions{}
+	s.Embed = func(_, _, _ string, _ bool) (Embed, bool) { return Embed{}, false }
+	session := &Session{}
+	blocks := []Block{
+		{Kind: ToolsBlock, Calls: []Call{{ID: "inspect", Label: "Inspect", Output: &Output{Images: []Image{{ID: "shot", Source: bitmap}}}}}},
+		{Kind: SearchBlock, Sources: []Citation{{URI: "https://example.test/", Title: "Reference"}}},
+		{Kind: FilesBlock, Files: []File{{ID: "old", Path: "report.md", Kind: MarkdownFile}}},
+	}
+	turns := []Turn{{ID: "result", Reply: Reply{Status: Failed, Blocks: blocks}}, {ID: "next", User: "Continue", Reply: Reply{Status: Running, Blocks: []Block{{Text: "Working"}}}}}
+	tt := ui.NewTester(func() {
+		c := ui.Current()
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "chat", turns, session, actions)
+	}, 960, 1050)
+	defer tt.Close()
+	tt.SetLocale("en")
+	tt.Frame()
+	tt.Frame()
+	update := func() { s.UpdateSession("chat", turns, session, actions) }
+	for range 8 {
+		turns[1].Reply.Blocks[0].Text += "."
+		checkRowRefresh(t, tt, false, update)
+		checkRowRefresh(t, tt, false, func() { s.NotifySession("chat") })
+	}
+	open := func(want string) {
+		t.Helper()
+		if err := tt.Click(i18n.In("en", "artifact_open")); err != nil {
+			t.Fatal(err)
+		}
+		tt.Frame()
+		if actions.opened != want {
+			t.Fatalf("opened %q, want %q", actions.opened, want)
+		}
+	}
+	open("old")
+	blocks[2].Files[0].ID = "next"
+	checkRowRefresh(t, tt, true, update)
+	open("next")
+	blocks[0].Calls[0].Output.Images[0].Name = "Changed shot"
+	checkRowRefresh(t, tt, true, update)
+	checkRowRefresh(t, tt, false, update)
+	session.ResolveImage = func(_ string, im Image) Image { return im }
+	checkRowRefresh(t, tt, true, update)
+}
