@@ -71,21 +71,21 @@ func processDialogs(c *ui.Context, s *State, h *Host, act Actions) {
 	kit.Dialog(c, s.detailed, func(panel ui.Element) {
 		muted := func() style.Color { return theme.Of(c).MutedForeground }
 		value := func() style.Color { return theme.Of(c).PopoverForeground }
-		title := i18n.T(c, "host_process_details")
+		title := func() string { return i18n.T(c, "host_process_details") }
 		x := s.detail
 		pid := dash
 		if x.PID != 0 {
 			pid = strconv.FormatUint(uint64(x.PID), 10)
 		}
 		panel.Key("process-details").Label(title).Style(style.Width(func() float32 { return max(0, min(420, size.Get().Width-48)) }))
-		kit.DialogHeader(c, title)
+		ui.Dynamic(func() { kit.DialogHeader(c, title()) })
 		ui.Column().Key("facts").Style(style.Gap(6)).Children(func() {
 			for _, f := range []Fact{
 				{"host_process_name", x.Name}, {"host_pid", pid},
 				{"metrics_cpu", orDash(Percent(x.CPU))}, {"metrics_memory", orDash(Bytes(float64(x.Memory)))},
 			} {
 				ui.Row().Key(f.Label).Style(style.Gap(12), style.Align(style.Start)).Children(func() {
-					ui.Text(i18n.T(c, f.Label)).Style(style.FontSize(kit.RowFont), style.Width(96), style.Shrink(0), style.TextColor(muted))
+					ui.Text(func() string { return i18n.T(c, f.Label) }).Style(style.FontSize(kit.RowFont), style.Width(96), style.Shrink(0), style.TextColor(muted))
 					ui.Text(f.Value).Style(style.FontSize(kit.RowFont), style.Grow(1), style.Shrink(1), style.MinWidth(0)).Selectable().Style(style.TextColor(value))
 				})
 			}

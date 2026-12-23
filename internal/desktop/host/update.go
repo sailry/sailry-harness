@@ -15,9 +15,9 @@ import (
 func updateDialog(c *ui.Context, s *State, h *Host, act Actions) {
 	size := c.Size()
 	kit.Dialog(c, s.updating, func(panel ui.Element) {
-		title := i18n.T(c, "host_update")
+		title := func() string { return i18n.T(c, "host_update") }
 		panel.Key("host-update").Label(title).Style(style.Width(func() float32 { return max(0, min(480, size.Get().Width-48)) }))
-		kit.DialogHeader(c, title)
+		ui.Dynamic(func() { kit.DialogHeader(c, title()) })
 		// Unrelated monitor samples must not replace a pressed update action.
 		type status struct {
 			available bool
@@ -64,7 +64,7 @@ func updateDialog(c *ui.Context, s *State, h *Host, act Actions) {
 			})
 		})
 		kit.DialogFooter(c, func() {
-			kit.Secondary(c, i18n.T(c, "close")).OnClick(func() { s.updating.Set(false) })
+			ui.Dynamic(func() { kit.Secondary(c, i18n.T(c, "close")).OnClick(func() { s.updating.Set(false) }) })
 			ui.Dynamic(func() {
 				st := current.Get()
 				if !st.available {
@@ -97,7 +97,7 @@ func updateDialog(c *ui.Context, s *State, h *Host, act Actions) {
 				return
 			}
 			if !h.Live && st.update.Error != "" && st.update.Error != s.failed {
-				kit.Error(c, title, st.update.Error)
+				kit.Error(c, title(), st.update.Error)
 			}
 			s.failed = st.update.Error
 		})

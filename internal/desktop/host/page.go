@@ -129,11 +129,13 @@ func header(c *ui.Context, s *State, h *Host, act Actions) {
 				// The header offers the update only once there is one to
 				// follow; More checks for one at any time.
 				ui.Show(func() bool { s.changes.Get(); return h.Update != nil && h.Update.Pending() }, func() {
-					kit.IconButton(c, icons.ArrowUp, i18n.T(c, "host_update"), 28, false).
-						OnClick(func() { s.OpenUpdate(h) }).
-						DrawOver(func(pt *ui.Painter, r ui.Rect) {
-							pt.Fill(ui.Rect{X: r.X + r.W - 8, Y: r.Y + 3, W: 6, H: 6}, theme.Of(c).Danger, 3)
-						})
+					ui.Dynamic(func() {
+						kit.IconButton(c, icons.ArrowUp, i18n.T(c, "host_update"), 28, false).
+							OnClick(func() { s.OpenUpdate(h) }).
+							DrawOver(func(pt *ui.Painter, r ui.Rect) {
+								pt.Fill(ui.Rect{X: r.X + r.W - 8, Y: r.Y + 3, W: 6, H: 6}, theme.Of(c).Danger, 3)
+							})
+					})
 				})
 			})
 		})

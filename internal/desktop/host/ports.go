@@ -93,26 +93,28 @@ func portDialogs(c *ui.Context, s *State, h *Host, actions Actions) {
 	size := c.Size()
 	kit.Dialog(c, s.portOpen, func(panel ui.Element) {
 		pk := s.ports
-		title, action := i18n.T(c, "port_add"), i18n.T(c, "port_create")
+		title, action := "port_add", "port_create"
 		edited := pk.editing
 		if edited != nil {
-			title, action = i18n.T(c, "port_edit"), i18n.T(c, "settings_save")
+			title, action = "port_edit", "settings_save"
 		}
-		panel.Key("port-add").Label(title).Style(style.Width(func() float32 { return max(0, min(420, size.Get().Width-48)) }), style.Gap(16))
-		kit.DialogHeader(c, title)
-		for _, f := range []struct {
-			key, label string
-			value      *ui.Signal[string]
-		}{{"remote", "port_remote", pk.remote}, {"local", "port_local", pk.local}} {
-			label := i18n.T(c, f.label)
-			kit.Field(c, f.key, label, "", func() {
-				ui.TextInput(f.value).Element.Key("input").Label(label).Style(style.Width(style.Fill))
-			})
-		}
-		kit.DialogFooter(c, func() {
-			kit.Secondary(c, i18n.T(c, "settings_cancel")).OnClick(func() { s.portOpen.Set(false) })
-			ui.Dynamic(func() {
-				kit.PrimaryBusy(c, action, false, pk.pending.Get()).OnClick(func() { s.savePort(c, h, pk, actions) })
+		panel.Key("port-add").Label(func() string { return i18n.T(c, title) }).Style(style.Width(func() float32 { return max(0, min(420, size.Get().Width-48)) }), style.Gap(16))
+		ui.Dynamic(func() {
+			kit.DialogHeader(c, i18n.T(c, title))
+			for _, f := range []struct {
+				key, label string
+				value      *ui.Signal[string]
+			}{{"remote", "port_remote", pk.remote}, {"local", "port_local", pk.local}} {
+				label := i18n.T(c, f.label)
+				kit.Field(c, f.key, label, "", func() {
+					ui.TextInput(f.value).Element.Key("input").Label(label).Style(style.Width(style.Fill))
+				})
+			}
+			kit.DialogFooter(c, func() {
+				kit.Secondary(c, i18n.T(c, "settings_cancel")).OnClick(func() { s.portOpen.Set(false) })
+				ui.Dynamic(func() {
+					kit.PrimaryBusy(c, i18n.T(c, action), false, pk.pending.Get()).OnClick(func() { s.savePort(c, h, pk, actions) })
+				})
 			})
 		})
 	})

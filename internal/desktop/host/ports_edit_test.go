@@ -29,10 +29,12 @@ func TestPortEditUsesReplacementAndKeepsFailedDraft(t *testing.T) {
 		},
 	}
 	tester := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, i18n.New())
 		theme.Apply(c, "", theme.Light)
 		Page(c, state, host, actions)
 	}, 600, 400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true}})
 	t.Cleanup(tester.Close)
+	defer uitest.CheckSignals(t, tester)
 	tester.Frame()
 	tester.Frame()
 	if err := tester.Click(i18n.In("en", "settings_save")); err != nil {
