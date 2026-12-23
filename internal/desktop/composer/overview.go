@@ -50,6 +50,7 @@ type Overview struct {
 	// Loading is a read under way, Failed its failure (Retry reads the same
 	// page again) and More a page still unread.
 	Loading, Failed, More bool
+	Before                uint64 // Exclusive history cursor, zero while a read is in flight.
 
 	// Opened tells the owner the overview shows or no longer does: it reads
 	// the first page when what it holds is behind, and drops a read under
@@ -748,6 +749,9 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		if !popover {
 			section("output", "chat_assets_output", outputCount, nil, func() { s.galleryActions(c) }, func() {
 				ui.Dynamic(func() { s.gallery(c, o, len(o.Output)) })
+				s.historyEdge(o, func() bool {
+					return limit("output", outputCount()) == outputCount()
+				})
 				capped("output", outputCount, true)
 			})
 		}
@@ -898,12 +902,17 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				capped("output", outputCount, false)
 			})
 		}
+		if !popover {
+			s.historyEdge(o, func() bool {
+				return outputCount() == 0 || limit("output", outputCount()) < outputCount() && limit("sources", sourceCount()) == sourceCount() && s.all["sources"]
+			})
+		}
 		// Only the Host's inventory waits for its read; what the transcript
 		// holds shows at once. Further pages follow a list shown whole.
 		type readState struct{ loading, failed, more bool }
 		inventory := overviewValue(s, func() readState {
 			v := readState{loading: o.Loading, failed: o.Failed}
-			if o.More && !o.Loading && !o.Failed && (!popover || !o.empty()) {
+			if o.More && !o.Loading && !o.Failed && (popover || o.Before == 0) && (!popover || !o.empty()) {
 				sections["output"].Get()
 				sections["sources"].Get()
 				v.more = s.all["output"] || s.all["sources"] || len(o.Output) <= outputLimit() && len(o.Sources)+len(o.Citations) <= overviewRows
@@ -994,4 +1003,30 @@ func siteOf(uri string) string {
 		return ""
 	}
 	return strings.TrimPrefix(u.Hostname(), "www.")
+}
+
+// Mount a fresh marker for each cursor so visibility is measured after
+// layout of the appended rows. An old in-view result must not drain history.
+func (s *OverviewState) historyEdge(o *Overview, ready func() bool) {
+	cursor := overviewValue(s, func() uint64 {
+		if o.More && !o.Loading && !o.Failed && o.Load != nil && (ready == nil || ready()) {
+			return o.Before
+		}
+		return 0
+	})
+	ui.Dynamic(func() {
+		before := cursor()
+		if before == 0 {
+			return
+		}
+		marker := ui.Box().Key("history-edge").Style(style.Width(style.Fill), style.Height(1), style.Shrink(0))
+		near := marker.InView(ui.InViewOptions{Margin: style.Edges{Bottom: 160}})
+		sent := false
+		ui.Effect(func() {
+			if !sent && near.Get() && cursor() == before {
+				sent, s.more = true, true
+				o.Load(true)
+			}
+		})
+	})
 }

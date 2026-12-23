@@ -181,5 +181,13 @@ func (s *OverviewState) showDetail(c *ui.Context, o *Overview, detail *ui.Memo[o
 				})
 			})
 		})
+		s.historyEdge(o, nil)
+		ui.Show(overviewValue(s, func() bool { return o.Failed }), func() {
+			kit.Secondary(c, i18n.T(c, "chat_retry")).OnClick(func() {
+				if o.Load != nil {
+					o.Load(s.more)
+				}
+			})
+		})
 	})
 }

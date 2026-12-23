@@ -270,3 +270,67 @@ func TestOverviewMeterSurvivesPreviewChanges(t *testing.T) {
 		t.Fatalf("removing the picture interrupted a meter press: open=%v detail=%q", s.usageOpen, s.detailID)
 	}
 }
+
+func TestOverviewScrollReadsOlderPictures(t *testing.T) {
+	for _, detail := range []bool{false, true} {
+		t.Run(fmt.Sprintf("detail=%t", detail), func(t *testing.T) {
+			s := OverviewState{Docked: true, all: map[string]bool{"output": true}}
+			o := &Overview{Session: true, More: true, Before: 100, ResolveThumbnail: func(id string, detail bool) *conversation.Image { return &conversation.Image{ID: id} }}
+			var requests []uint64
+			o.Load = func(more bool) {
+				if !more {
+					t.Fatal("reset history while paging")
+				}
+				requests = append(requests, o.Before)
+			}
+			appendPage := func() {
+				for range 42 {
+					id := fmt.Sprintf("%d.png", len(o.Output))
+					o.Output = append(o.Output, OverviewAsset{ID: id, Name: id, Picture: true})
+				}
+			}
+			appendPage()
+			tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")
+			scroll := s.scroll
+			if detail {
+				if err := tt.Click("0.png"); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				scroll = s.detailScroll
+			}
+			settle := func() {
+				for range 5 {
+					s.Publish()
+					tt.Frame()
+				}
+			}
+			settle()
+			if len(requests) != 0 {
+				t.Fatalf("offscreen read: %v", requests)
+			}
+			scroll.ScrollTo(0, scroll.MaxY()-55)
+			settle()
+			if len(requests) != 1 || requests[0] != 100 {
+				t.Fatalf("near end: %v", requests)
+			}
+			y := scroll.Y()
+			o.Before = 50
+			appendPage()
+			settle()
+			if len(requests) != 1 || y != scroll.Y() || detail && s.detailID != "0.png" {
+				t.Fatalf("after append: %v y=%v want %v selected %q", requests, scroll.Y(), y, s.detailID)
+			}
+			scroll.ScrollTo(0, scroll.MaxY())
+			settle()
+			if len(requests) != 2 || requests[1] != 50 {
+				t.Fatalf("second end: %v", requests)
+			}
+			o.More, o.Before = false, 0
+			settle()
+			if len(requests) != 2 {
+				t.Fatalf("continued past end: %v", requests)
+			}
+		})
+	}
+}

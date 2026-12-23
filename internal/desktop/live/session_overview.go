@@ -217,6 +217,9 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 	projection := read.projectAssets(delivery)
 	view.Output, view.Sources = projection.output, projection.sources
 	view.Loading, view.Failed, view.More = read.loading && !read.refreshing, read.failed, read.loaded && read.before != nil
+	if view.More && !read.loading {
+		view.Before = *read.before
+	}
 	view.Opened = func(open bool) {
 		read.open = open
 		if open {
@@ -232,7 +235,11 @@ func (r *Runtime) sessionOverview(c *ui.Context, cv *viewmodel.Conversation) *co
 		}
 		read.cancelRead()
 	}
-	view.Load = func(more bool) { r.loadOverview(session.ID, read, more) }
+	view.Load = func(more bool) {
+		if r.overviews[session.ID] == read && (!more || read.before != nil) {
+			r.loadOverview(session.ID, read, more)
+		}
+	}
 	view.OpenChild = func(id string) { r.openLiveChild(cv, id) }
 	view.OpenSource = func(uri string) { r.openChatLink(c, cv.ID, uri) }
 	view.ResolveThumbnail = func(id string, detail bool) *conversation.Image {
