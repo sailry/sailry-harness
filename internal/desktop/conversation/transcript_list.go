@@ -59,8 +59,8 @@ type sessionMount struct {
 // must not discard selection, open tools or the Markdown parser on append.
 type mountedStream struct {
 	bound        bool
-	row          int
-	revision     uint64
+	page         streamPage
+	position     rowPosition
 	shape        streamShape
 	text         *ui.Signal[string]
 	elapsed      *ui.Signal[string]
@@ -72,25 +72,41 @@ type mountedStream struct {
 	citations    []Citation
 }
 
+// The list and older marker follow page changes independently of the
+// Markdown, tools and attachments in a mounted stream.
+type streamPage struct {
+	first           string
+	row, older      int
+	loading, failed bool
+}
+
+func (m *sessionMount) streamPage() streamPage {
+	p := streamPage{row: len(m.turns) - 1, first: m.turns[0].ID}
+	if s := m.session; s != nil {
+		p.older, p.loading, p.failed = s.Older, s.LoadingOlder, s.OlderFailed
+	}
+	return p
+}
+
 // Keep the shape by value: the host may reuse the very same pointers and
 // backing arrays for a new projection. A simultaneous status, timer or
 // paging change must not disappear behind a text-only update.
 type streamShape struct {
-	hideMenus, hideChanges, workClosed             bool
-	id, user, source, speaker, role                string
-	blocks, waiting, older                         int
-	phase                                          Phase
-	status                                         RunStatus
-	sent                                           time.Time
-	resource, generation                           uint64
-	catalog, invalidation                          uint64
-	docked                                         dockedIdentity
-	speakers                                       SpeakerMode
-	compact, notice                                bool
-	anchor                                         string
-	controls                                       Controls
-	connection                                     Connection
-	loading, loadingOlder, failed, readonly, login bool
+	hideMenus, hideChanges, workClosed bool
+	id, user, source, speaker, role    string
+	blocks, waiting                    int
+	phase                              Phase
+	status                             RunStatus
+	sent                               time.Time
+	resource, generation               uint64
+	catalog, invalidation              uint64
+	docked                             dockedIdentity
+	speakers                           SpeakerMode
+	compact, notice                    bool
+	anchor                             string
+	controls                           Controls
+	connection                         Connection
+	loading, readonly, login           bool
 }
 
 func (m *sessionMount) streamTail() (streamShape, string) {
@@ -143,8 +159,7 @@ func (m *sessionMount) streamTail() (streamShape, string) {
 	}
 	if s != nil {
 		shape.hideMenus, shape.hideChanges = s.HideTurnMenus, s.HideTurnChanges
-		shape.older = s.Older
-		shape.loading, shape.loadingOlder, shape.failed = s.Loading, s.LoadingOlder, s.OlderFailed
+		shape.loading = s.Loading
 		// Legacy text-only appends bypass the session revision entirely.
 		if shape.generation == 0 {
 			shape.connection, shape.readonly = s.Connection, s.ReadOnly
@@ -155,12 +170,13 @@ func (m *sessionMount) streamTail() (streamShape, string) {
 
 func (m *sessionMount) appendText() bool {
 	v := m.stream
-	if v == nil || v.row != len(m.turns)-1 {
+	last := len(m.turns) - 1
+	if v == nil || last < 0 || m.turns[last].ID != v.shape.id {
 		return false
 	}
 	shape, next := m.streamTail()
 	previous := v.text.Peek()
-	if shape.id == "" || !strings.HasPrefix(next, previous) || !v.input.matches(m.turns[v.row].Images, m.turns[v.row].Files) {
+	if shape.id == "" || !strings.HasPrefix(next, previous) || !v.input.matches(m.turns[last].Images, m.turns[last].Files) {
 		return false
 	}
 	appendOnly := len(next) > len(previous) && previous != "" && v.bound
@@ -177,7 +193,7 @@ func (m *sessionMount) appendText() bool {
 	if prior.resource == 0 && appendOnly && v.shape.blocks == 1 && len(v.input.images)+len(v.input.files) == 0 && !strings.ContainsAny(previous, "[<") && !strings.Contains(previous, "://") {
 		prior.resource = shape.resource
 	}
-	turn := &m.turns[v.row]
+	turn := &m.turns[last]
 	if !slices.Equal(v.citations, turn.Reply.Citations) || !v.guidance.matches(m, turn) {
 		return false
 	}
@@ -189,7 +205,7 @@ func (m *sessionMount) appendText() bool {
 		return false
 	}
 	v.shape = shape
-	r := &m.turns[v.row].Reply
+	r := &turn.Reply
 	v.elapsed.Set(displayElapsed(r.Elapsed))
 	v.phaseElapsed.Set(r.PhaseElapsed.Truncate(time.Second))
 	v.text.Set(next)
@@ -202,9 +218,13 @@ func (m *sessionMount) notify() {
 	}
 	if !m.appendText() {
 		m.stream = nil
-	} else if m.stream.shape.generation == 0 {
-		// Legacy append notifications carry no new projection.
-		return
+	} else {
+		page := m.streamPage()
+		if m.stream.shape.generation == 0 && m.stream.page == page {
+			// Only a text-only append may bypass list reconciliation.
+			return
+		}
+		m.stream.page = page
 	}
 	// A feed delivery may also update an earlier message. Only the matching
 	// tail keeps its row key; other visible rows compare their own snapshots.
@@ -634,9 +654,9 @@ func (r *rowSnapshot) position(m *sessionMount, id string, i int, revision uint6
 		r.published = nil
 		return rowPosition{text: r.text}
 	}
-	if v := m.stream; v != nil && v.row == i && v.shape.id == id {
+	if v := m.stream; v != nil && v.page.row == i && v.shape.id == id {
 		r.published = nil
-		return rowPosition{revision: v.revision, index: i}
+		return v.position
 	}
 	if next == nil {
 		next = m.publishedSnapshot(i, revision, r.published)
@@ -787,7 +807,7 @@ func (l *transcriptList) view() ui.Element {
 					}
 				} else if i == len(m.turns)-1 {
 					if shape, src := m.streamTail(); shape.id != "" {
-						v := &mountedStream{row: i, revision: pos.revision, shape: shape, text: ui.NewSignal(src),
+						v := &mountedStream{page: m.streamPage(), position: pos, shape: shape, text: ui.NewSignal(src),
 							elapsed: ui.NewSignal(displayElapsed(t.Reply.Elapsed)), phaseElapsed: ui.NewSignal(t.Reply.PhaseElapsed.Truncate(time.Second))}
 						if v.input.capture(t.Images, t.Files) && v.guidance.capture(m, &t) && v.capturePrefix(t.Reply.Blocks) {
 							v.citations = slices.Clone(t.Reply.Citations)

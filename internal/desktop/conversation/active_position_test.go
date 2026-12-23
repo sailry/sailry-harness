@@ -197,3 +197,49 @@ func TestPagingKeepsInputAndCompactionBesideStreamingTail(t *testing.T) {
 		})
 	}
 }
+
+func TestUnversionedStreamKeepsAttachmentsAcrossPageMoves(t *testing.T) {
+	s, session, feed := New(), &Session{Older: 3, LoadingOlder: true}, &olderRecorder{}
+	tail := Turn{ID: "active", User: "Review files", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: "Writing"}}}}
+	for i := range 12 {
+		tail.Files = append(tail.Files, File{ID: fmt.Sprint(i), Path: fmt.Sprintf("report-%d.go", i)})
+	}
+	turns := []Turn{tail}
+	tt := uitest.Fast(func(c *ui.Context) {
+		theme.Apply(c, "", theme.Light)
+		View(c, s, "chat", turns, session, feed)
+	}, 1060, 2200, "en")
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Frame()
+	update := func() { s.UpdateSession("chat", turns, session, feed) }
+	for i := range 6 {
+		if i < 3 {
+			turns = append([]Turn{{ID: fmt.Sprint(i), User: fmt.Sprintf("Earlier %d", i)}}, turns...)
+		} else {
+			turns = turns[1:]
+		}
+		session.Older = 4 - len(turns)
+		session.LoadingOlder = i < 2
+		tail.Reply.Blocks[0].Text += " more"
+		checkRowRefresh(t, tt, false, update)
+		if !tt.HasText(tail.Reply.Blocks[0].Text) || tt.HasText("Earlier 0") != (i < 5) {
+			t.Fatalf("missing page or tail at %d: %q", i, tt.Texts())
+		}
+	}
+	turns = []Turn{{ID: "left", User: "Previous page"}, tail}
+	tail.Reply.Blocks[0].Text += " left"
+	checkRowRefresh(t, tt, false, update)
+	turns[0] = Turn{ID: "right", User: "Replacement page"}
+	tail.Reply.Blocks[0].Text += " right"
+	checkRowRefresh(t, tt, false, update)
+	if !tt.HasText("Replacement page") || tt.HasText("Previous page") {
+		t.Fatal("same-size page was not published")
+	}
+	tail.Files[0].Path = "corrected.go"
+	tail.Reply.Blocks[0].Text += " after"
+	checkRowRefresh(t, tt, true, update)
+	if !tt.HasText("corrected.go") || tt.HasText("report-0.go") {
+		t.Fatalf("stale input: %q", tt.Texts())
+	}
+}
