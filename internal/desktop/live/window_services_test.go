@@ -6,12 +6,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/client"
+	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/fileview"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
@@ -392,5 +394,50 @@ func TestWindowServicesConversationMountLifecycle(t *testing.T) {
 	}
 	if len(r.nativeWindowResources) != 0 || len(r.pluginViews.drafts) != 0 {
 		t.Fatal("window close retained its remaining mounted conversation")
+	}
+}
+
+func TestMountedConversationPicksDirectoryReference(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "My folder")
+	if err := os.Mkdir(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "private.txt"), []byte("private"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	snapshot := protocol.DefaultSnapshot()
+	snapshot.Node = protocol.NodeID{7}
+	profile := protocol.DatabaseID{3}
+	snapshot.Databases = []protocol.DatabaseProfile{{ID: profile}}
+	r, services, _ := newWindowServicesFixture(t, &terminalTabsTestNode{pluginViewTestNode: pluginViewTestNode{snapshot: snapshot}}, nil)
+	r.SetPickDirectory(func(reply func(string)) { reply(dir) })
+	mount := services.MountConversation(fixtureConversationSpec(profile))
+	defer mount.Close()
+	tester := mountFixtureWindow(t, r.App.View, 960, 700, "", ui.TesterOptions{})
+	tester.Frame()
+	var selection view.AttachmentSelection
+	var pickErr error
+	done := false
+	if !mount.PickAttachments(view.PickDirectory, func(got view.AttachmentSelection, err error) {
+		selection, pickErr, done = got, err, true
+	}) {
+		t.Fatal("picker unavailable")
+	}
+	for end := time.Now().Add(5 * time.Second); !done && time.Now().Before(end); {
+		tester.Frame()
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !done || pickErr != nil || selection != (view.AttachmentSelection{Directories: 1}) || len(r.pluginViews.drafts) != 1 {
+		t.Fatal("directory picker result", done, pickErr, selection)
+	}
+	for id := range r.pluginViews.drafts {
+		comp := r.App.Composer(id)
+		if len(comp.References) != 1 || comp.References[0].Kind != composer.Folder || comp.References[0].ID != dir || len(comp.Attachments) != 0 {
+			t.Fatal("expected one local folder", comp.Draft, comp.References, comp.Attachments)
+		}
+		input := conversationInput(composer.Message{Text: comp.Draft, References: comp.References})
+		if !strings.Contains(input.Text, dir+string(filepath.Separator)) || len(input.References) != 0 || len(input.Attachments) != 0 {
+			t.Fatalf("expected only a local path hint: %+v", input)
+		}
 	}
 }

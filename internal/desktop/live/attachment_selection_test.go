@@ -28,13 +28,13 @@ func TestComposerNativeAttachmentSelection(t *testing.T) {
 		mode  view.AttachmentPickMode
 		paths []string
 		want  view.AttachmentSelection
-	}{{view.PickSingleFile, []string{a}, view.AttachmentSelection{Files: 1, Bytes: 3}}, {view.PickMultipleFiles, []string{a, b}, view.AttachmentSelection{Files: 2, Bytes: 6}}, {view.PickDirectory, []string{dir}, view.AttachmentSelection{Directories: 2, Files: 2, Bytes: 6}}, {view.PickDirectory, nil, view.AttachmentSelection{}}} {
+	}{{view.PickSingleFile, []string{a}, view.AttachmentSelection{Files: 1, Bytes: 3}}, {view.PickMultipleFiles, []string{a, b}, view.AttachmentSelection{Files: 2, Bytes: 6}}, {view.PickDirectory, []string{dir}, view.AttachmentSelection{Directories: 1}}, {view.PickDirectory, nil, view.AttachmentSelection{}}} {
 		batch, err := collectPicked(t.Context(), tc.mode, tc.paths, composer.MaxAttachments)
 		if err != nil || batch.AttachmentSelection != tc.want {
 			t.Fatalf("selection %#v: %v, %v", tc, batch, err)
 		}
-		if tc.mode == view.PickDirectory && batch.Files == 2 && batch.cards[1].PickedName != "sub/notes.md" {
-			t.Fatal("relative names lost")
+		if tc.mode == view.PickDirectory && len(tc.paths) > 0 && (len(batch.folders) != 1 || batch.folders[0] != dir || len(batch.cards) != 0) {
+			t.Fatal("expected only the chosen folder")
 		}
 		for _, card := range batch.cards {
 			file, err := card.OpenPicked()
@@ -65,8 +65,8 @@ func TestComposerNativeAttachmentSelection(t *testing.T) {
 	if err := os.Symlink(t.TempDir(), filepath.Join(dir, "outside")); err != nil {
 		t.Skip(err)
 	}
-	if _, err := collectPicked(t.Context(), view.PickDirectory, []string{dir}, 8); err == nil {
-		t.Fatal("folder symlink admitted")
+	if got, err := collectPicked(t.Context(), view.PickDirectory, []string{dir}, 0); err != nil || got.Directories != 1 || len(got.cards) != 0 {
+		t.Fatal("selection inspected a link inside the folder", got, err)
 	}
 }
 
@@ -86,16 +86,16 @@ func TestMixedDropRejectsWholeSelection(t *testing.T) {
 		path  string
 		slots int
 	}{
-		{folder, 2}, {filepath.Join(dir, "missing"), 8}, {t.TempDir(), 8}, {"relative", 8},
+		{folder, 0}, {filepath.Join(dir, "missing"), 8}, {"relative", 8},
 	} {
-		if cards, err := collectEntries(t.Context(), []string{file, tc.path}, tc.slots); err == nil || len(cards) != 0 {
-			t.Fatalf("partial selection for %q: %v, %v", tc.path, cards, err)
+		if batch, err := collectEntries(t.Context(), []string{file, tc.path}, tc.slots); err == nil || len(batch.cards) != 0 || len(batch.folders) != 0 {
+			t.Fatalf("partial selection for %q: %v, %v", tc.path, batch, err)
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if cards, err := collectEntries(ctx, []string{file, folder}, 3); err != context.Canceled || len(cards) != 0 {
-		t.Fatal(cards, err)
+	if batch, err := collectEntries(ctx, []string{file, folder}, 3); err != context.Canceled || len(batch.cards) != 0 || len(batch.folders) != 0 {
+		t.Fatal(batch, err)
 	}
 }
 
@@ -119,7 +119,7 @@ func TestComposerNativeAttachmentLimits(t *testing.T) {
 		mode     view.AttachmentPickMode
 		paths    []string
 		capacity int
-	}{{view.PickSingleFile, []string{a, b}, 8}, {view.PickMultipleFiles, []string{a, b}, 8}, {view.PickDirectory, []string{dir}, 1}, {view.PickDirectory, []string{a}, 8}, {view.PickSingleFile, []string{"relative"}, 8}, {view.PickSingleFile, []string{dir}, 8}} {
+	}{{view.PickSingleFile, []string{a, b}, 8}, {view.PickMultipleFiles, []string{a, b}, 8}, {view.PickDirectory, []string{a}, 8}, {view.PickSingleFile, []string{"relative"}, 8}, {view.PickSingleFile, []string{dir}, 8}} {
 		got, err := collectPicked(t.Context(), tc.mode, tc.paths, tc.capacity)
 		if err == nil || len(got.cards) != 0 || got.Files != 0 {
 			t.Fatalf("partially accepted %#v: %#v %v", tc, got, err)
@@ -129,7 +129,7 @@ func TestComposerNativeAttachmentLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	many := t.TempDir()
-	for i := range maxPickedDirectories {
+	for i := range 100 {
 		if err := os.Mkdir(filepath.Join(many, fmt.Sprint(i)), 0700); err != nil {
 			t.Fatal(err)
 		}
@@ -137,8 +137,11 @@ func TestComposerNativeAttachmentLimits(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(many, "file"), nil, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := collectPicked(t.Context(), view.PickDirectory, []string{many}, 8); err == nil {
-		t.Fatal("directory count unbounded")
+	for _, folder := range []string{many, dir, t.TempDir()} {
+		got, err := collectEntries(t.Context(), []string{folder}, 0)
+		if err != nil || got.Files != 0 || got.Bytes != 0 || got.Directories != 1 || len(got.cards) != 0 || got.folders[0] != folder {
+			t.Fatal("folder used an upload slot or exposed children", got, err)
+		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

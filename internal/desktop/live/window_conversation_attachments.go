@@ -176,13 +176,11 @@ func (m *windowDockedConversation) pickAttachments(h *windowViewHost, mode view.
 			batch, err = collectPicked(ctx, mode, paths, capacity)
 		}
 		h.post(func(c *ui.Context) {
-			if m.pickToken == token {
-				m.pickCancel = nil
-			}
-			cancel()
-			if ctx.Err() != nil {
+			defer cancel()
+			if m.pickToken != token || ctx.Err() != nil {
 				return
 			}
+			m.pickCancel = nil
 			current := m.attachmentTarget(c)
 			if current == nil || current.cv.ID != id || current.comp != x.comp || current.comp.Project != project || current.comp.Worktree != tree {
 				return
@@ -191,12 +189,11 @@ func (m *windowDockedConversation) pickAttachments(h *windowViewHost, mode view.
 			if now.ID != session.ID || now.Worktree != session.Worktree {
 				return
 			}
-			if err == nil && len(batch.cards) > composer.MaxAttachments-len(current.comp.Attachments) {
-				err = sourceAttachmentFault("chat_attachment_limit", "too_many", protocol.ErrorCodeInvalidRequest, "attachment capacity changed")
-				batch = pickedBatch{}
-			}
-			if err == nil && len(batch.cards) > 0 {
-				current.comp.AttachPicked(c, batch.cards, current)
+			if err == nil {
+				err = current.applyPicked(batch)
+				if err != nil {
+					batch = pickedBatch{}
+				}
 			}
 			if done != nil {
 				done(batch.AttachmentSelection, err)

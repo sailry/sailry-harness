@@ -11,6 +11,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	"github.com/sailry/sailry-harness/internal/desktop/preferences"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
@@ -193,20 +194,38 @@ func attachmentPickerCommands(t *testing.T) {
 	comp.Draft = "Do not submit"
 	notifyWindow(r.App)
 	settle()
+	press(ui.RoleButton, text("composer_attachment"), 0)
+	press(ui.RoleRow, "src", 0)
+	press(ui.RoleButton, text("directory_open"), 0)
+	checkFolder := func() {
+		t.Helper()
+		if comp.Draft != "Do not submit @src " || len(comp.References) != 1 || comp.References[0].Kind != composer.Folder || comp.References[0].ID != "src" {
+			t.Fatalf("expected a single folder reference: %q %+v", comp.Draft, comp.References)
+		}
+		input := conversationInput(composer.Message{Text: comp.Draft, References: comp.References})
+		if len(input.References) != 1 || input.References[0].Target.Kind != "directory" || input.References[0].Target.Data != "src" {
+			t.Fatalf("wrong model input: %+v", input)
+		}
+	}
+	checkFolder()
+	if len(comp.Attachments) != 2 || len(sent("upload_attachment")) != 2 {
+		t.Fatal("picking a directory uploaded files")
+	}
+	// Dropping the same directory with a file keeps the chip and only uploads the file.
+	settle()
 	box, ok := windowAccess(tester, text("composer"))
 	if !ok || !dropAttachments(tester, box.Bounds, filepath.Join(root, "direct.txt"), folder) {
 		t.Fatal("cannot drop on the live editor", tester.Texts())
 	}
 	settle()
-	if comp.Draft != "Do not submit" || len(comp.Attachments) != 5 {
+	checkFolder()
+	if len(comp.Attachments) != 3 {
 		t.Fatalf("drop: draft %q, cards %v, %q", comp.Draft, comp.Attachments, tester.Texts())
 	}
-	for i, name := range []string{"direct.txt", "general.md", "nested/test.md"} {
-		if card := comp.Attachments[2+i]; card.PickedName != name || card.OpenPicked == nil {
-			t.Fatalf("dropped entry %d: %+v", i, card)
-		}
+	if card := comp.Attachments[2]; card.PickedName != "direct.txt" || card.OpenPicked == nil {
+		t.Fatalf("dropped entry: %+v", card)
 	}
-	if n := len(sent("upload_attachment")); n != 5 {
+	if n := len(sent("upload_attachment")); n != 3 {
 		t.Fatalf("expected one upload per file, got %d", n)
 	}
 	for _, req := range sent("upload_attachment")[2:] {
@@ -245,6 +264,20 @@ func attachmentPickerHost(t *testing.T) {
 	local.App.Sidebar.Actions = &sidebar.Actions{Files: local.files}
 	remote.App, remote.parent = local.App, local
 	local.bindings = map[string]*Runtime{remoteNode.String(): remote}
+	// Even if the two Nodes have identical worktree IDs, a local tree
+	// drag must not become a reference to the peer's directory.
+	remote.initWorkspace()
+	peerPanel := &panel.Project{}
+	remote.workspace.projects[worktree] = &workspaceProject{panel: peerPanel}
+	x := &conversationActions{r: remote, cv: remoteConversation, comp: composer.New("")}
+	dragTreeFolder(t, x, &panel.Project{})
+	if len(x.comp.References) != 0 {
+		t.Fatal("accepted a directory from a different workspace")
+	}
+	dragTreeFolder(t, x, peerPanel)
+	if len(x.comp.References) != 1 || x.comp.References[0].ID != "src/My folder" || x.comp.References[0].Kind != composer.Folder || len(x.comp.Attachments) != 0 {
+		t.Fatal("tree drag did not add one directory reference", x.comp.Draft, x.comp.References)
+	}
 	// listings are the directories a Node was asked to list, "" for its home.
 	listings := func(index int) (asked []string) {
 		owners[index].workers.Wait()

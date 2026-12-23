@@ -3,6 +3,7 @@ package live
 import (
 	"context"
 	"encoding/json"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -812,6 +813,11 @@ func conversationInput(m composer.Message) protocol.ConversationInput {
 		case composer.File:
 			target = protocol.ConversationReferenceTarget{Kind: "file", Data: ref.ID}
 		case composer.Folder:
+			// The draft text already carries absolute location hints. Only
+			// send worktree-relative paths as navigable directory targets.
+			if filepath.IsAbs(ref.ID) {
+				continue
+			}
 			target = protocol.ConversationReferenceTarget{Kind: "directory", Data: ref.ID}
 		case composer.Session:
 			if id, err := protocol.ParseSessionID(ref.ID); err == nil {

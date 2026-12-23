@@ -595,6 +595,15 @@ func (s *State) surface(c *ui.Context, ctx *Context, actions Actions, submit fun
 			}
 		})
 	}
+	if callbacks := s.attachmentCallbacks; callbacks != nil && callbacks.FolderDrop != nil {
+		canDrop := func() bool { return !ctx.Readonly && !s.attachmentsLocked() && !s.pluginEdit.composing }
+		callbacks.FolderDrop(surface, func(over bool) { drag.Set(over && canDrop()) }, func(ref Reference) {
+			drag.Set(false)
+			if canDrop() {
+				s.InsertReference(ref)
+			}
+		})
+	}
 	surface.OnFileDragOver(func(over bool) { drag.Set(over && !ctx.Readonly && !s.attachmentsLocked()) }).OnFileDrop(func(paths []string) {
 		drag.Set(false)
 		if ctx.Readonly || s.attachmentsLocked() || len(paths) == 0 {

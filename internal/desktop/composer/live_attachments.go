@@ -19,9 +19,11 @@ type AttachmentCallbacks struct {
 	// has no picker of its own: without Pick the attach button is disabled.
 	Pick func()
 	// Drop receives the full native selection, including directory paths.
-	Drop   func([]string)
-	Remove func(*Attachment)
-	Image  func(kit.ImageAction, *Attachment)
+	Drop func([]string)
+	// FolderDrop binds the workspace tree's typed folder drag at mount.
+	FolderDrop func(ui.Element, func(bool), func(Reference))
+	Remove     func(*Attachment)
+	Image      func(kit.ImageAction, *Attachment)
 	// ViewerImage resolves the current gallery item while its viewer is open.
 	ViewerImage func(*Attachment) ui.ImageSource
 	// Locked holds attachment changes while the first message is admitted.

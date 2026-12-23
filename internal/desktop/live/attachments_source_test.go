@@ -2,7 +2,6 @@ package live
 
 import (
 	"errors"
-	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -203,61 +202,26 @@ func TestFolderAttachmentRejectionsWarnWithoutInternalSentryError(t *testing.T) 
 	logging.SetReport(func(level slog.Level, values logging.Fields) { severity, fields = level, values })
 	defer logging.SetReport(nil)
 
-	emptyDir := t.TempDir()
-	tooManyDir := t.TempDir()
-	for i := range 3 {
-		if err := os.WriteFile(filepath.Join(tooManyDir, fmt.Sprintf("f%d.txt", i)), []byte("x"), 0600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	tooLargeDir := t.TempDir()
-	largeFile, err := os.Create(filepath.Join(tooLargeDir, "big.bin"))
-	if err != nil {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "direct.txt")
+	if err := os.WriteFile(file, []byte("x"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := largeFile.Truncate(attachmentMaximum + 1); err != nil {
-		largeFile.Close()
-		t.Fatal(err)
-	}
-	largeFile.Close()
-
-	tooManyDirs := t.TempDir()
-	for i := range maxPickedDirectories {
-		if err := os.Mkdir(filepath.Join(tooManyDirs, fmt.Sprint(i)), 0700); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if err := os.WriteFile(filepath.Join(tooManyDirs, "a.txt"), []byte("x"), 0600); err != nil {
-		t.Fatal(err)
-	}
-
 	cases := []struct {
 		name       string
-		dir        string
+		mode       view.AttachmentPickMode
+		paths      []string
 		capacity   int
 		wantReason string
 		wantOp     string
 	}{
-		{"empty directory", emptyDir, composer.MaxAttachments, "empty_directory", "files_upload_source"},
-		{"exceeds capacity", tooManyDir, 2, "too_many", "chat_attachment_limit"},
-		{"exceeds size", tooLargeDir, composer.MaxAttachments, "too_large", "files_upload_too_large"},
-		{"exceeds directories", tooManyDirs, composer.MaxAttachments, "too_large", "files_upload_too_large"},
+		{"file in directory picker", view.PickDirectory, []string{file}, 1, "not_directory", "files_upload_source"},
+		{"folder in file picker", view.PickSingleFile, []string{dir}, 1, "directory", "files_upload_directory"},
+		{"mixed drop without upload slots", pickEntries, []string{dir, file}, 0, "too_many", "chat_attachment_limit"},
 	}
-
-	symlinkDir := t.TempDir()
-	if err := os.Symlink(t.TempDir(), filepath.Join(symlinkDir, "outside")); err == nil {
-		cases = append(cases, struct {
-			name       string
-			dir        string
-			capacity   int
-			wantReason string
-			wantOp     string
-		}{"symlink in folder", symlinkDir, composer.MaxAttachments, "special_source", "files_upload_special_source"})
-	}
-
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, pickErr := collectPicked(t.Context(), view.PickDirectory, []string{tc.dir}, tc.capacity)
+			_, pickErr := collectPicked(t.Context(), tc.mode, tc.paths, tc.capacity)
 			if pickErr == nil {
 				t.Fatalf("expected error for %s", tc.name)
 			}

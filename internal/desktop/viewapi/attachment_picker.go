@@ -10,8 +10,8 @@ const (
 	PickDirectory
 )
 
-// AttachmentSelection describes one admitted selection. Directories includes
-// the chosen root. Cancellation yields a zero selection and no cards.
+// AttachmentSelection describes one admitted selection. Directories counts
+// selected folder references. Files and Bytes count only explicit uploads.
 type AttachmentSelection struct {
 	Directories, Files int
 	Bytes              uint64
