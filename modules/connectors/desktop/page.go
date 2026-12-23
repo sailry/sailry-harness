@@ -135,8 +135,8 @@ func (m *page) cards(c *ui.Context, observe func()) {
 			}
 			settings.Pick(c, "method", t("connector_filter"), &m.method, labels, false).Style(style.Width(164)).OnChange(m.update)
 		}, func() {
-			kit.Secondary(c, t("mcp_add")).Key("add-mcp").OnClick(func() { m.mcp = mcpEditor{open: true}; m.update() })
-			settings.IconButton(c, "add", icons.Plus, t("settings_add"), true, false).OnClick(func() { m.connector = connectorEditor{open: true, fields: map[string]string{}}; m.update() })
+			kit.Action(c, icons.Network, t("mcp_add"), false).Key("add-mcp").OnClick(func() { m.mcp = mcpEditor{open: true}; m.update() })
+			kit.Action(c, icons.Plus, t("settings_add"), false).Key("add").OnClick(func() { m.connector = connectorEditor{open: true, fields: map[string]string{}}; m.update() })
 		})
 		type services struct {
 			keys []string

@@ -313,6 +313,18 @@ func TestConnectors(t *testing.T) {
 		tt.Frame()
 		tt.Advance(time.Second)
 	}
+	t.Run("MCP toolbar uses a named icon", func(t *testing.T) {
+		m := pageFor(settings.NewModel(preview.SettingsData()))
+		tt, _ := testPage(m)
+		add := button(t, tt, en("mcp_add"))
+		if add.Bounds.W != add.Bounds.H || add.Bounds.W != button(t, tt, en("settings_add")).Bounds.W {
+			t.Fatalf("expected an icon button: %v", add.Bounds)
+		}
+		press(tt, add)
+		if !m.mcp.open || m.connector.open {
+			t.Fatal("wrong editor")
+		}
+	})
 	manual := func() (*page, *[]string, *[]settings.MCPDraft, *[]func(bool)) {
 		m := pageFor(settings.NewModel(preview.SettingsData()))
 		m.Live = true
