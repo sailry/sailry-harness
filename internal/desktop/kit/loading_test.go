@@ -159,10 +159,14 @@ func loadingSheet(t *testing.T) {
 		"Ring": true, "Arc": true, "Circular dots": true, "Classic": true}
 	for _, mode := range []theme.Mode{theme.Dark, theme.Light} {
 		name := map[theme.Mode]string{theme.Dark: "dark", theme.Light: "light"}[mode]
-		tt := ui.NewTester(func() {
-			c := ui.Current()
-			theme.Apply(c, "", mode)
-			p := theme.Of(c)
+		sheet := func(draw func(*ui.Context, *theme.Palette), w, h float32) *ui.Tester {
+			return ui.NewTester(func() {
+				c := ui.Current()
+				theme.Apply(c, "", mode)
+				ui.Dynamic(func() { draw(c, theme.Of(c)) })
+			}, w, h)
+		}
+		tt := sheet(func(c *ui.Context, p *theme.Palette) {
 			ui.Row().Style(s.Size(s.Fill), s.Background(p.Background), s.Padding(12), s.Gap(12), s.Wrap(true), s.Align(s.Start)).Children(func() {
 				for _, spinner := range loading.All() {
 					if !considered[spinner.Name] {
@@ -186,10 +190,7 @@ func loadingSheet(t *testing.T) {
 			save(tt, fmt.Sprintf("loading-candidates-%s-%d", name, i))
 		}
 
-		tt = ui.NewTester(func() {
-			c := ui.Current()
-			theme.Apply(c, "", mode)
-			p := theme.Of(c)
+		tt = sheet(func(c *ui.Context, p *theme.Palette) {
 			ui.Column().Style(s.Size(s.Fill), s.Background(p.Background), s.Padding(16), s.Gap(12)).Children(func() {
 				ui.Row().Key("busy").Style(s.Gap(8), s.Align(s.Center)).Children(func() {
 					PrimaryBusy(c, "保存", false, true).Key("primary")

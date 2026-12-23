@@ -248,7 +248,7 @@ func TestRoleAvatars(t *testing.T) {
 					c := ui.Current()
 					i18n.Bind(c, testCatalog)
 					theme.Apply(c, "", mode)
-					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Background(theme.Of(c).Background)).Children(func() { m.render(c, true) })
+					ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill), style.Padding(24), style.Dynamic(func() style.Attr { return style.Background(theme.Of(c).Background) })).Children(func() { m.render(c, true) })
 				}, 820, 760, ui.TesterOptions{Dark: mode == theme.Dark, Preferences: ui.Preferences{ReduceTransparency: true}})
 				t.Cleanup(tt.Close)
 				tt.SetLocale("en")

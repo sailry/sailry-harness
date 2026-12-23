@@ -416,10 +416,9 @@ func TestVisualQASnapshots(t *testing.T) {
 				Title: "Release Brief",
 				Icon:  icons.FileText,
 				Render: func(c *ui.Context) {
-					p := theme.Of(c)
 					ui.Column().Key("brief").Style(style.Padding(16), style.Gap(8)).Children(func() {
-						ui.Text("Bot Release Brief").Style(style.FontSize(15), style.TextColor(p.Foreground))
-						ui.Text("Owned by Alpha Bot inside shared split panel.").Style(style.FontSize(13), style.TextColor(p.MutedForeground))
+						ui.Text("Bot Release Brief").Style(style.FontSize(15), style.Dynamic(func() style.Attr { return style.TextColor(theme.Of(c).Foreground) }))
+						ui.Text("Owned by Alpha Bot inside shared split panel.").Style(style.FontSize(13), style.Dynamic(func() style.Attr { return style.TextColor(theme.Of(c).MutedForeground) }))
 					})
 				},
 			})
@@ -467,10 +466,9 @@ func TestVisualQASnapshots(t *testing.T) {
 				Title: "Bot Notes",
 				Icon:  icons.FileText,
 				Render: func(c *ui.Context) {
-					p := theme.Of(c)
 					ui.Column().Key("notes").Style(style.Padding(16), style.Gap(8)).Children(func() {
-						ui.Text("Bot Notes").Style(style.FontSize(15), style.TextColor(p.Foreground))
-						ui.Text("Merged right panel tab attributed to Alpha Bot.").Style(style.FontSize(13), style.TextColor(p.MutedForeground))
+						ui.Text("Bot Notes").Style(style.FontSize(15), style.Dynamic(func() style.Attr { return style.TextColor(theme.Of(c).Foreground) }))
+						ui.Text("Merged right panel tab attributed to Alpha Bot.").Style(style.FontSize(13), style.Dynamic(func() style.Attr { return style.TextColor(theme.Of(c).MutedForeground) }))
 					})
 				},
 			})

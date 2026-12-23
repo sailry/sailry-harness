@@ -242,7 +242,7 @@ func TestConnectionRows(t *testing.T) {
 			sheet := uitest.New(func(c *ui.Context) {
 				i18n.Bind(c, testCatalog)
 				theme.Apply(c, "", mode)
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(24)).Style(style.Background(theme.Of(c).Background)).Children(func() { Page().Render(c, state) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(24)).Style(style.Dynamic(func() style.Attr { return style.Background(theme.Of(c).Background) })).Children(func() { Page().Render(c, state) })
 			}, 760, 620, 2, "en", ui.TesterOptions{Dark: mode == theme.Dark, Preferences: ui.Preferences{ReduceTransparency: true}})
 			t.Cleanup(sheet.Close)
 			sheet.Frame()
