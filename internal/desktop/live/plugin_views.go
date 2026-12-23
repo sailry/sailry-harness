@@ -330,7 +330,8 @@ func (r *Runtime) pluginViewsFrame(view *ui.Context) {
 	r.ensureWarmProviderSlot()
 	for _, owner := range state.registries {
 		owner.menu = false
-		owner.seen = owner.visits > 0 || owner.scope.Surface.Kind == "provider" && providerSlotShown(r.providerSettingsScope(), owner.owner, r.App.Settings.DemoMode || r.App.DemoOn())
+		owner.seen = owner.visits > 0 || owner.scope.Surface.Kind == "composer" && r.App.HasComposerRegistry(owner.registry) ||
+			owner.scope.Surface.Kind == "provider" && providerSlotShown(r.providerSettingsScope(), owner.owner, r.App.Settings.DemoMode || r.App.DemoOn())
 		if !rootPluginRegistryCurrent(r, owner) {
 			r.closePluginRegistry(owner)
 			continue
@@ -400,6 +401,12 @@ func (r *Runtime) pluginViewsAfterFrame() {
 		return
 	}
 	for _, owner := range r.pluginViews.registries {
+		// Session watches can rebind or leave the tree after pluginViewsFrame.
+		// Retiring a live registry here wakes its own projection and mounts
+		// the same scripts again on every delivery.
+		if owner.scope.Surface.Kind == "composer" {
+			owner.seen = owner.visits > 0 || r.App.HasComposerRegistry(owner.registry)
+		}
 		if !owner.seen && owner.intents.Load() == 0 && owner.scope.Surface.Kind != "provider" {
 			r.closePluginRegistry(owner)
 		}

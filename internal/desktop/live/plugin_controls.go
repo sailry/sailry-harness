@@ -77,6 +77,7 @@ const (
 func (r *Runtime) projectPluginComposer(view *ui.Context, cv *viewmodel.Conversation, comp *composer.State, context *composer.Context) {
 	scope := composerPluginScope(r, cv, comp)
 	registry := r.pluginRegistry(scope, cv.ID)
+	r.localRuntime().App.TrackComposerRegistry(registry)
 	if registry == nil {
 		comp.SetPluginControls(nil)
 	} else {

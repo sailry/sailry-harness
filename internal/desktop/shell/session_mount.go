@@ -7,6 +7,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/composer"
 	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/plugins"
 	"github.com/sailry/sailry-harness/internal/desktop/preview"
 	"github.com/sailry/sailry-harness/internal/desktop/sidebar"
 )
@@ -18,6 +19,7 @@ type sessionSource struct {
 
 type conversationMount struct {
 	sources  []sessionSource
+	registry *plugins.Registry
 	used     int
 	id       string
 	messages *conversation.State
@@ -51,6 +53,27 @@ func (a *App) TrackSession(node, id string, view *preview.Conversation) {
 		m.sources[m.used] = source
 	}
 	m.used++
+}
+
+// TrackComposerRegistry records the exact command, status and metrics source
+// of the current session projection, even when no toolbar slot is visible.
+func (a *App) TrackComposerRegistry(registry *plugins.Registry) {
+	if m := a.projecting; m != nil && !a.DemoOn() {
+		m.registry = registry
+	}
+}
+
+// HasComposerRegistry checks the surviving panes after reactive cleanup.
+// Parent history tracked by a child pane does not own the parent's plugins.
+func (a *App) HasComposerRegistry(registry *plugins.Registry) bool {
+	if registry != nil && !a.DemoOn() {
+		for m := range a.sessions {
+			if m.messages == a.Messages && m.registry == registry {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func (a *App) WindowMounted() bool { return a.context != nil }
@@ -97,6 +120,7 @@ func (a *App) watchSession(id string, bind bool, update func(feedOnly bool)) {
 			m.cancel = nil
 		}
 		m.used = 0
+		m.registry = nil
 		update(feedOnly)
 		if m.used < len(m.sources) {
 			clear(m.sources[m.used:])

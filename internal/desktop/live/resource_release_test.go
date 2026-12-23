@@ -116,7 +116,8 @@ func TestSelectTeamClosureDoesNotRetainPreviousSnapshot(t *testing.T) {
 	}
 }
 
-func TestPluginContributionUnmountsOnConversationSwitch(t *testing.T) {
+func contributionFixture(t *testing.T) (*Runtime, *pluginViewTestNode, link.Response) {
+	t.Helper()
 	const entry = "dev.sailry.platform/desktop/contrib.js"
 	nodeID, worktree := protocol.NodeID{1}, protocol.WorktreeID{2}
 	sessionA, sessionB := protocol.SessionID{11}, protocol.SessionID{12}
@@ -150,7 +151,14 @@ func TestPluginContributionUnmountsOnConversationSwitch(t *testing.T) {
 	source := &pluginViewTestNode{snapshot: snapshot, bundle: make(chan link.Response, 8)}
 	root := pluginViewFixture(t, source)
 	root.packages.infos[info.Summary.Name] = info
+	return root, source, bundle
+}
 
+func TestPluginContributionUnmountsOnConversationSwitch(t *testing.T) {
+	root, source, bundle := contributionFixture(t)
+	nodeID, worktree := source.snapshot.Node, source.snapshot.Worktrees[0].ID
+	sessionA, sessionB := source.snapshot.Sessions[0].ID, source.snapshot.Sessions[1].ID
+	name := source.snapshot.Plugins[0].Name
 	active := &sessionA
 	scopeFor := func(id protocol.SessionID) protocol.PluginContext {
 		scope := protocol.DefaultPluginContext()
@@ -173,7 +181,7 @@ func TestPluginContributionUnmountsOnConversationSwitch(t *testing.T) {
 		tester.Frame()
 		root.workers.Wait()
 		tester.Frame()
-		key := pluginMountKey{scope: pluginScopeIdentity(nodeID, scopeFor(id)), role: "contribution", name: info.Summary.Name}
+		key := pluginMountKey{scope: pluginScopeIdentity(nodeID, scopeFor(id)), role: "contribution", name: name}
 		mounted := root.pluginViews.mounts[key]
 		if mounted == nil || mounted.host == nil || mounted.mounted == nil {
 			t.Fatalf("session %s did not mount contribution view: %+v", id, mounted)
