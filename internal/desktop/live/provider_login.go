@@ -7,6 +7,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"reflect"
 	"strconv"
 	"strings"
 	"sync"
@@ -94,15 +95,15 @@ func (l *providerLoopback) accepts(callback string) bool {
 	return err == nil || faultCode(err) == protocol.ErrorCodePermissionDenied
 }
 
-func (r *Runtime) localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string, loopback *providerLoopback) (*string, <-chan string, bool, error) {
+func (r *Runtime) localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string, attempt *liveAuthorization) (*string, <-chan string, bool, error) {
 	catalog := i18n.New()
 	if root := r.localRuntime(); root.App != nil && root.App.Settings != nil {
 		catalog = catalog.WithProductName(root.App.Settings.DisplayProductName)
 	}
-	return localAuthorization(ctx, presentation, locale, catalog, loopback)
+	return localAuthorization(ctx, presentation, locale, catalog, attempt)
 }
 
-func localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string, catalog *i18n.Catalog, loopback *providerLoopback) (*string, <-chan string, bool, error) {
+func localAuthorization(ctx context.Context, presentation *protocol.PluginModelAuthPresentation, locale string, catalog *i18n.Catalog, attempt *liveAuthorization) (*string, <-chan string, bool, error) {
 	path, port, manual, needed, localhost := "/auth/callback", uint16(0), false, false, false
 	if presentation != nil {
 		switch presentation.Kind {
@@ -134,14 +135,33 @@ func localAuthorization(ctx context.Context, presentation *protocol.PluginModelA
 		}
 		return nil, nil, false, err
 	}
+	listeners := []net.Listener{listener}
 	address := listener.Addr().String()
 	if localhost {
-		address = net.JoinHostPort("localhost", strconv.Itoa(int(port)))
+		// The browser may resolve localhost to either loopback family.
+		service := strconv.Itoa(int(listener.Addr().(*net.TCPAddr).Port))
+		address = net.JoinHostPort("localhost", service)
+		if ipv6, err := net.Listen("tcp6", net.JoinHostPort("::1", service)); err == nil {
+			listeners = append(listeners, ipv6)
+		}
 	}
 	redirect := "http://" + address + path
 	returned := make(chan string, 1)
 	var once sync.Once
 	server := &http.Server{MaxHeaderBytes: 16 * 1024, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, IdleTimeout: 5 * time.Second}
+	var loopback *providerLoopback
+	if attempt != nil {
+		loopback = attempt.loopback
+		// A restart must release the fixed port before the next bind. Leave
+		// active connections to the asynchronous server shutdown below.
+		cancel := attempt.cancel
+		attempt.cancel = sync.OnceFunc(func() {
+			cancel()
+			for _, socket := range listeners {
+				_ = socket.Close()
+			}
+		})
+	}
 	var stop context.CancelFunc
 	if loopback != nil {
 		loopback.redirect = redirect
@@ -183,12 +203,14 @@ func localAuthorization(ctx context.Context, presentation *protocol.PluginModelA
 			writer.WriteHeader(http.StatusConflict)
 		}
 	})
-	go func() {
-		if stop != nil {
-			defer stop()
-		}
-		_ = server.Serve(listener)
-	}()
+	for _, socket := range listeners {
+		go func() {
+			if stop != nil {
+				defer stop()
+			}
+			_ = server.Serve(socket)
+		}()
+	}
 	go func() {
 		<-ctx.Done()
 		_ = server.Close()
@@ -229,15 +251,40 @@ func (r *Runtime) initAuthorization() {
 	}
 }
 
-// loginEntry is the preset entry a provider was made from, which carries how
-// its sign-in is presented.
+func builtinAccount(provider protocol.ConversationProvider) bool {
+	return provider.Authentication != "" && provider.Authentication != protocol.AuthenticationApiKey && provider.Authentication != protocol.AuthenticationPlugin
+}
+
+// Older accounts may have no preset or an obsolete reference. Like the
+// Node, resolve those accounts by their declared authentication method.
+// Do not infer a callback from the endpoint or another account's brand.
 func (r *Runtime) loginEntry(provider protocol.ConversationProvider) (protocol.ConversationPresetsEntry, bool) {
-	for _, entry := range r.providerPresets {
-		if provider.Preset != nil && provider.Preset.ID == entry.Preset.ID && samePresetSource(provider.Preset.Source, entry.Source) {
-			return entry, true
+	if ref := provider.Preset; ref != nil {
+		for _, entry := range r.providerPresets {
+			if ref.ID == entry.Preset.ID && samePresetSource(ref.Source, entry.Source) {
+				return entry, true
+			}
 		}
 	}
-	return protocol.ConversationPresetsEntry{}, false
+	var match protocol.ConversationPresetsEntry
+	if !builtinAccount(provider) {
+		return match, false
+	}
+	for _, entry := range r.providerPresets {
+		if entry.Preset.Auth.Kind != "builtin" || entry.Login == nil {
+			continue
+		}
+		auth, ok := detail[protocol.ConversationPresetsAuthBuiltinPayload](entry.Preset.Auth.Data)
+		if !ok || auth.Authentication != provider.Authentication {
+			continue
+		}
+		if match.Login != nil && (!samePresetSource(match.Source, entry.Source) ||
+			!reflect.DeepEqual(match.Login, entry.Login) || !reflect.DeepEqual(match.LoginWarning, entry.LoginWarning)) {
+			return protocol.ConversationPresetsEntry{}, false
+		}
+		match = entry
+	}
+	return match, match.Login != nil
 }
 
 func (r *Runtime) loginProvider(id string) (protocol.ConversationProvider, bool) {
@@ -266,7 +313,7 @@ func (r *Runtime) beginProviderLoginFor(id string, recovery *controllerLoginReco
 		return
 	}
 	packages := r.snapshot().Plugins
-	if provider.Preset != nil && (!r.providerPresetsLoaded || !samePresetPackages(r.providerPresetPackages, packages)) {
+	if (provider.Preset != nil || builtinAccount(provider)) && (!r.providerPresetsLoaded || !samePresetPackages(r.providerPresetPackages, packages)) {
 		// A waiting conversation can sign in without opening settings. Resolve
 		// its declared warning and callback before starting the authorization.
 		r.execute(protocol.Command{Kind: "list_channel_presets", Data: protocol.CommandListChannelPresetsPayload{}}, func(c *ui.Context, out protocol.Output, err error) {
@@ -326,16 +373,16 @@ func (r *Runtime) startProviderLoginFor(id string, recovery *controllerLoginReco
 			loopback = &providerLoopback{}
 		}
 	}
-	redirect, returned, manual, err := r.localAuthorization(ctx, presentation, r.packageLocale(), loopback)
+	attempt := &liveAuthorization{loopback: loopback, provider: id, ctx: ctx, cancel: cancel, title: provider.Name, recovery: recovery}
+	redirect, returned, manual, err := r.localAuthorization(ctx, presentation, r.packageLocale(), attempt)
 	if err != nil {
-		cancel()
+		attempt.cancel()
 		r.providerLoginFinished(provider.ID, false)
 		r.enqueue(func(c *ui.Context) {
 			r.reportKeys(c, err, "provider_login_failed", "provider_revision_changed", "provider_login_unknown")
 		})
 		return
 	}
-	attempt := &liveAuthorization{loopback: loopback, provider: id, ctx: ctx, cancel: cancel, title: provider.Name, recovery: recovery}
 	r.authorizations.provider = attempt
 	view := &settings.Authorization{Title: provider.Name, Flow: settings.FlowStarting, Callback: manual}
 	attempt.view = view
@@ -359,7 +406,7 @@ func (r *Runtime) startProviderLoginFor(id string, recovery *controllerLoginReco
 			return
 		}
 		if err != nil {
-			cancel()
+			attempt.cancel()
 			view.Flow = settings.FlowFailed
 			r.reportKeys(c, err, "provider_login_failed", "provider_revision_changed", "provider_login_unknown")
 			if faultCode(err) != protocol.ErrorCodeOutcomeUnknown {
@@ -369,7 +416,7 @@ func (r *Runtime) startProviderLoginFor(id string, recovery *controllerLoginReco
 		}
 		value, ok := detail[protocol.ConversationLoginAttempt](output.Data)
 		if !ok {
-			cancel()
+			attempt.cancel()
 			r.providerLoginFinished(provider.ID, false)
 			return
 		}

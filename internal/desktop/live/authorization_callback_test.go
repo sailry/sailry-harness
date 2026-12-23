@@ -124,7 +124,7 @@ func TestProviderLoopbackCallback(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
 			listener := &providerLoopback{}
-			redirect, returned, manual, err := localAuthorization(ctx, callbackPresentation(), "en", i18n.New(), listener)
+			redirect, returned, manual, err := localAuthorization(ctx, callbackPresentation(), "en", i18n.New(), &liveAuthorization{loopback: listener, cancel: cancel})
 			if err != nil || redirect == nil || manual || returned == nil {
 				t.Fatalf("loopback listener did not start: %v", err)
 			}
