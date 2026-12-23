@@ -50,7 +50,7 @@ func TestPublishedSearchRetainsRowsDuringStream(t *testing.T) {
 	}
 	checkRowRefresh(t, tt, false, update)
 	turns[1].Reply.Blocks[0].Calls[0].Label = "Changed operation"
-	checkRowRefresh(t, tt, true, update)
+	checkRowRefresh(t, tt, false, update)
 	if !tt.HasText("Changed operation") {
 		t.Fatal("search hid an actual tool change")
 	}

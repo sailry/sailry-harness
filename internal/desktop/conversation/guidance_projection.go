@@ -54,13 +54,18 @@ func (p *guidanceSnapshot) captureSegments(m *sessionMount, t *Turn) {
 }
 
 func (p guidanceSnapshot) matches(m *sessionMount, t *Turn) bool {
+	return p.matchesInputs(m, t, true)
+}
+
+// Bound replies observe each segment's work disclosure independently.
+func (p guidanceSnapshot) matchesInputs(m *sessionMount, t *Turn, includeWork bool) bool {
 	if len(p) != len(t.Segments) {
 		return false
 	}
 	for i, part := range p {
 		seg := t.Segments[i]
 		open, chosen := m.state.work[part.workKey]
-		if part.from != seg.From || len(part.inputs) != len(seg.Inputs) || open != part.open || chosen != part.chosen {
+		if part.from != seg.From || len(part.inputs) != len(seg.Inputs) || includeWork && (open != part.open || chosen != part.chosen) {
 			return false
 		}
 		for j, in := range seg.Inputs {

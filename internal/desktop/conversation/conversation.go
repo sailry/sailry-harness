@@ -1357,7 +1357,6 @@ func (s *State) replyHeader(c *ui.Context, partStatus RunStatus, speaker, workKe
 		if !hasWork {
 			ui.Row().Style(st.Align(st.Center), st.TextColor(p.SecondaryInk())).Children(statusText)
 		} else {
-			s.cache.bindDisclosure(workKey)
 			b := ui.ButtonBase().Key("work").Label(label).Style(st.Height(rowHeight(size)), st.MaxWidth(st.Percent(100))).Style(st.Gap(4), st.Justify(st.Start), st.Align(st.Center)).Expanded(workOpen).Style(st.Cursor(st.CursorPointer), st.TextColor(p.SecondaryInk()))
 			b.Style(st.Hover(st.TextColor(p.Foreground)), st.FocusVisible(st.TextColor(p.Foreground)))
 			session := s.renderSession
@@ -1391,6 +1390,11 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 		// from remains readable; then all of them fold. A run that ended
 		// without completing keeps them open to show where it stopped.
 		workOpen = r.Status != Completed
+	}
+	var localWork func() bool
+	if s.cache != nil && s.cache.boundWork && AnswerFrom(blocks) > 0 {
+		localWork = s.cache.workOpen(workKey, false)
+		workOpen = false
 	}
 	// A reply one team or role gave reads as its message: its avatar in a
 	// gutter, its name leading the status line, no rule under it, and the
@@ -1463,7 +1467,17 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 						busy := s.cache.stream.tools.running
 						shimmer = func() bool { return !busy.Get() }
 					}
-					if folded != nil {
+					if localWork != nil {
+						scope := s.contentScope()
+						ui.Dynamic(func() {
+							scope(func() {
+								s.replyHeader(c, partStatus, speaker, workKey, latest, parts.hasWork, localWork(), r.Elapsed, shimmer)
+							})
+						})
+						b := &replyBinding{mount: s.cache.mount, cache: s.cache, id: t.ID, status: r.Status}
+						b.completedWork(c, key, segment, localWork)
+					} else if folded != nil {
+						s.cache.bindDisclosure(workKey)
 						scope := s.contentScope()
 						ui.Dynamic(func() {
 							scope(func() {
@@ -1471,6 +1485,9 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 							})
 						})
 					} else {
+						if parts.hasWork {
+							s.cache.bindDisclosure(workKey)
+						}
 						s.replyHeader(c, partStatus, speaker, workKey, latest, parts.hasWork, workOpen, r.Elapsed, shimmer)
 					}
 					if phaseVisible && r.Phase != Compacting {

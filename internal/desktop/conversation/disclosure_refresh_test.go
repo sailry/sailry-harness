@@ -70,8 +70,8 @@ func TestDisclosureLeavesPublishedSiblingMounted(t *testing.T) {
 				rows++
 			}
 		}
-		if rows > 1 {
-			t.Fatalf("disclosure rebuilt %d rows, including the unrelated table", rows)
+		if rows != 0 {
+			t.Fatalf("disclosure rebuilt %d transcript rows", rows)
 		}
 		checkRowRefresh(t, tt, false, func() {
 			feed.generation++

@@ -524,6 +524,7 @@ type turnCache struct {
 	changes      func() *Changes
 	mount        *sessionMount
 	binding      *replyBinding
+	boundWork    bool
 	published    *ui.Memo[bool]
 	directInput  bool
 	details      map[string]*toolRead
@@ -565,11 +566,29 @@ func (cache *turnCache) bindDisclosure(key string) {
 	if cache == nil || cache.mount == nil || cache.local == nil {
 		return
 	}
+	cache.registerDisclosure(key, cache.local)
+}
+
+// A bound work section owns its disclosure. A click must not invalidate
+// the surrounding input, Markdown answer or selection.
+func (cache *turnCache) workOpen(key string, defaultOpen bool) func() bool {
+	revision := ui.NewSignal(uint64(0))
+	cache.registerDisclosure(key, revision)
+	return ui.NewMemo(func() bool {
+		revision.Get()
+		if open, chosen := cache.mount.state.work[key]; chosen {
+			return open
+		}
+		return defaultOpen
+	}).Get
+}
+
+func (cache *turnCache) registerDisclosure(key string, revision *ui.Signal[uint64]) {
 	m := cache.mount
 	if m.disclosures == nil {
 		m.disclosures = make(map[string]*rowDisclosure)
 	}
-	d := &rowDisclosure{cache.local}
+	d := &rowDisclosure{revision}
 	m.disclosures[key] = d
 	ui.OnCleanup(func() {
 		if m.disclosures[key] == d {
@@ -743,6 +762,7 @@ func (l *transcriptList) view() ui.Element {
 					pos.text.bind(&t)
 				}
 				cache.stream, cache.binding = nil, nil
+				cache.boundWork = pos.text != nil && pos.text.boundWork || snapshot.published != nil && snapshot.published.boundWork
 				cache.published = nil
 				cache.directInput = snapshot.published != nil && snapshot.published.directInput
 				if cache.directInput {

@@ -120,7 +120,7 @@ func TestPublishedHistoryIgnoresLiveSibling(t *testing.T) {
 		checkRowRefresh(t, tt, false, update)
 	}
 	turns[0].Reply.Blocks[0].Calls[0].Label = "Changed operation"
-	checkRowRefresh(t, tt, true, update)
+	checkRowRefresh(t, tt, false, update)
 	tt.Advance(time.Second)
 	if !tt.HasText("Changed operation") || !tt.HasText("Working!!!!!") {
 		t.Fatalf("stale history or tail: %q", tt.Texts())

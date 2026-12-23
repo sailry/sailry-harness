@@ -26,6 +26,7 @@ type transcriptResources interface {
 type textProjection struct {
 	presentation  textPresentation
 	usesResources bool
+	boundWork     bool
 	fences        []string
 	imageSources  []any
 	blocks        []projectedBlock
@@ -75,7 +76,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	if r.Status != Completed || r.Phase != PhaseNone || r.Waiting != 0 || r.LoginRecovery || r.PhaseElapsed != 0 ||
 		t.InputOnly || t.Arriving || t.Delivery != NoDelivery || t.Editing != nil || t.Compaction != nil || t.Marker != nil || t.ExternalSender != nil || t.Origin != nil ||
 		len(t.Segments) > maxProjectedItems || len(r.Blocks) > maxProjectedItems || len(r.Citations) > maxProjectedItems ||
-		t.User != "" && len(m.state.turnReferences(m.id, s, t.ID)) != 0 || m.state.work["work-"+t.ID] {
+		t.User != "" && len(m.state.turnReferences(m.id, s, t.ID)) != 0 {
 		return nil
 	}
 	var generation uint64
@@ -141,6 +142,14 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 			presentation.generation, presentation.invalidation = 0, 0
 		}
 	}
+	// Only a published feed can refresh hidden tool loaders independently.
+	// The simple projection excludes terminal tails and error blocks whose
+	// position relative to the answer can change on disclosure.
+	_, published := m.actions.(publishedTranscript)
+	boundWork := published && !docked || docked && panel.resource != 0
+	if !boundWork && m.state.work["work-"+t.ID] {
+		return nil
+	}
 	resources := presentation.resources != 0
 	if !resources && (len(t.Images) != 0 && len(sources) == 0 || len(t.Files) != 0 || len(r.Citations) != 0) {
 		return nil
@@ -150,9 +159,9 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		if !prev.usesResources || len(prev.imageSources) != 0 {
 			comparison.resources = 0
 		}
-		if prev.presentation == comparison && !slices.ContainsFunc(prev.fences, m.registeredFence) &&
+		if prev.boundWork == boundWork && prev.presentation == comparison && !slices.ContainsFunc(prev.fences, m.registeredFence) &&
 			slices.Equal(prev.imageSources, sources) && prev.sameBlocks(r.Blocks) &&
-			slices.Equal(prev.citations, r.Citations) && prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t) {
+			slices.Equal(prev.citations, r.Citations) && prev.input.matches(t.Images, t.Files) && prev.guidance.matchesInputs(m, t, !boundWork) {
 			if resources && len(prev.imageSources) != 0 {
 				// The same resolver survived first publication. Subsequent
 				// changes must follow the normal resource revision again.
@@ -212,7 +221,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	if !usesResources {
 		presentation.resources = 0
 	}
-	next := &textProjection{presentation: presentation, usesResources: usesResources, fences: fences, blocks: make([]projectedBlock, len(r.Blocks)), citations: slices.Clone(r.Citations)}
+	next := &textProjection{boundWork: boundWork, presentation: presentation, usesResources: usesResources, fences: fences, blocks: make([]projectedBlock, len(r.Blocks)), citations: slices.Clone(r.Citations)}
 	if !resources {
 		next.imageSources = sources
 	}
@@ -222,7 +231,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	// Folded work omits mutable tool payloads. An expanded segment must
 	// observe those payloads just like an expanded single-part answer.
 	for _, segment := range next.guidance {
-		if segment.open {
+		if !boundWork && segment.open {
 			return nil
 		}
 	}
@@ -392,6 +401,7 @@ type publishedRow struct {
 	blocks       []Block
 	citations    []Citation
 	bound        bool
+	boundWork    bool
 	status       RunStatus
 	input        projectedAttachments
 	guidance     guidanceSnapshot
@@ -518,7 +528,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	}
 	sameInput := func() bool {
 		return slices.Equal(prev.imageSources, imageSources) && prev.extras.matches(m, t.ID, t.ExternalSender, t.Origin, t.Marker) &&
-			prev.input.matches(t.Images, t.Files) && prev.guidance.matches(m, t)
+			prev.input.matches(t.Images, t.Files) && prev.guidance.matchesInputs(m, t, !prev.bound && !prev.boundWork)
 	}
 	// Input-only rows can share the descriptor snapshot. Only pending
 	// sends have a live delivery label. Segmented notices display both
@@ -636,6 +646,11 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if history && next.input.capture(t.Images, t.Files) && captureBlocks(&next.blocks, r.Blocks, key.resources) {
 		next.guidance.captureSegments(m, t)
 		next.history = true
+		// Terminal calls and errors can move between sections on fold.
+		// Keep the existing full projection in that case.
+		next.boundWork = published && r.Status == Completed && !slices.ContainsFunc(r.Blocks, func(b Block) bool {
+			return b.Kind == ErrorBlock || b.Kind == ToolsBlock && slices.ContainsFunc(b.Calls, func(c Call) bool { return c.Terminal })
+		})
 		next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
 		next.citations = slices.Clone(r.Citations)
 	} else if direct {

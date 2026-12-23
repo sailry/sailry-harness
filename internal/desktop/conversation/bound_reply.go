@@ -152,8 +152,10 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 	v.hasWork = parts.hasWork
 	video := s.ResolveVideo != nil
 	walkBlocks("work-"+key, parts.work, workText, video, func(item blockItem) { v.work = append(v.work, item) })
-	walkBlocks(key, parts.answer, answerText, video, func(item blockItem) { v.answer = append(v.answer, item) })
-	walkBlocks(key+"-errors", parts.failures, nil, video, func(item blockItem) { v.failures = append(v.failures, item) })
+	if b.status != Completed {
+		walkBlocks(key, parts.answer, answerText, video, func(item blockItem) { v.answer = append(v.answer, item) })
+		walkBlocks(key+"-errors", parts.failures, nil, video, func(item blockItem) { v.failures = append(v.failures, item) })
+	}
 	if latest && b.status != Unsynced {
 		v.phase = r.Phase
 		line := phaseLine{true, r.Phase, r.Waiting, r.LoginRecovery}
@@ -181,18 +183,10 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 	return v
 }
 
-func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool) {
-	m, s := b.mount, b.mount.state
-	status := b.status
-	if !latest {
-		status = Completed
-	}
-	workKey := "work-" + key
-	open, chosen := s.work[workKey]
-	if !chosen {
-		open = true
-	}
-	scope := s.contentScope()
+// Versioned feeds can publish control changes or clock ticks without
+// changing the work behind an open disclosure.
+func (b *replyBinding) source() func() {
+	m := b.mount
 	type version struct {
 		generation, page, resource, invalidation uint64
 		phase                                    Phase
@@ -220,9 +214,22 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 		}
 		return v
 	})
+	return func() { source.Get() }
+}
+
+func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool) {
+	m, s := b.mount, b.mount.state
+	status := b.status
+	if !latest {
+		status = Completed
+	}
+	workKey := "work-" + key
+	open := b.cache.workOpen(workKey, true)
+	scope := s.contentScope()
+	source := b.source()
 	view := ui.NewMemo(func() *replyView {
-		source.Get()
-		return b.project(key, segment, latest, open)
+		source()
+		return b.project(key, segment, latest, open())
 	})
 	hasWork := ui.NewMemo(func() bool { return view.Get().hasWork })
 	shimmer := ui.NewMemo(func() bool { return view.Get().shimmer })
@@ -241,32 +248,7 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 		})
 	}
 	section := func(name, turn string, items func(*replyView) []blockItem) {
-		var query func() string
-		if name == "answer" {
-			query = b.cache.query
-		}
-		count := ui.NewMemo(func() int { return len(items(view.Get())) })
-		ui.Show(func() bool { return count.Get() > 0 }, func() {
-			ui.Column().Key(name).Style(st.Gap(workGap)).Children(func() {
-				ui.For(func() []int {
-					keys := make([]int, count.Get())
-					for i := range keys {
-						keys[i] = i
-					}
-					return keys
-				}, func(i int) int { return i }, func(i int) {
-					b.block(c, scope, turn, query, func() (blockItem, Phase, bool, uint64) {
-						v := view.Get()
-						list := items(v)
-						if i >= len(list) {
-							return blockItem{}, PhaseNone, false, 0
-						}
-						active := latest && b.status != Unsynced && (name == "answer" || name == "work-body" && len(v.answer)+len(v.failures) == 0)
-						return list[i], v.phase, active, v.resource
-					})
-				})
-			})
-		})
+		b.section(c, scope, view, latest, name, turn, items)
 	}
 	render := func(speaker string) {
 		ui.Column().Key("reply").Style(st.Dynamic(func() st.Attr {
@@ -277,12 +259,10 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 		})).Children(func() {
 			ui.Column().Style(st.Gap(8)).Children(func() {
 				ui.Dynamic(func() {
-					scope(func() { s.replyHeader(c, status, speaker, workKey, latest, hasWork.Get(), open, 0, shimmer.Get) })
+					scope(func() { s.replyHeader(c, status, speaker, workKey, latest, hasWork.Get(), open(), 0, shimmer.Get) })
 				})
 				phase(func() phaseLine { return view.Get().before })
-				if open {
-					section("work-body", workKey, func(v *replyView) []blockItem { return v.work })
-				}
+				section("work-body", workKey, func(v *replyView) []blockItem { return v.work })
 			})
 			section("answer", key, func(v *replyView) []blockItem { return v.answer })
 			phase(func() phaseLine { return view.Get().trailing })
@@ -304,6 +284,54 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 					s.defaultSpeakerAvatar = m.dockedAvatar
 				}
 				s.speakerReply(c, who, latest, b.status, func() { render(who.name) })
+			})
+		})
+	})
+}
+
+// Completed text rows own their answer independently. Build work only
+// while open and read it from the latest turn, even after a page prepend.
+func (b *replyBinding) completedWork(c *ui.Context, key string, segment int, open func() bool) {
+	source := b.source()
+	view := ui.NewMemo(func() *replyView {
+		if !open() {
+			return nil
+		}
+		source()
+		return b.project(key, segment, false, true)
+	})
+	b.section(c, b.mount.state.contentScope(), view, false, "work-body", "work-"+key, func(v *replyView) []blockItem {
+		if v == nil {
+			return nil
+		}
+		return v.work
+	})
+}
+
+func (b *replyBinding) section(c *ui.Context, scope func(func()), view *ui.Memo[*replyView], latest bool, name, turn string, items func(*replyView) []blockItem) {
+	var query func() string
+	if name == "answer" {
+		query = b.cache.query
+	}
+	count := ui.NewMemo(func() int { return len(items(view.Get())) })
+	ui.Show(func() bool { return count.Get() > 0 }, func() {
+		ui.Column().Key(name).Style(st.Gap(workGap)).Children(func() {
+			ui.For(func() []int {
+				keys := make([]int, count.Get())
+				for i := range keys {
+					keys[i] = i
+				}
+				return keys
+			}, func(i int) int { return i }, func(i int) {
+				b.block(c, scope, turn, query, func() (blockItem, Phase, bool, uint64) {
+					v := view.Get()
+					list := items(v)
+					if i >= len(list) {
+						return blockItem{}, PhaseNone, false, 0
+					}
+					active := latest && b.status.Active() && b.status != Unsynced && (name == "answer" || name == "work-body" && len(v.answer)+len(v.failures) == 0)
+					return list[i], v.phase, active, v.resource
+				})
 			})
 		})
 	})
