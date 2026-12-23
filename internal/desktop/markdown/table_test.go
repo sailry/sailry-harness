@@ -60,6 +60,24 @@ func TestTableFitsOnFirstFrame(t *testing.T) {
 	for _, width := range []float32{800, 620, 760} {
 		tt.Resize(width, 240)
 		first, ok := tt.AccessByRole(ui.RoleTable, "")
+		var headers, cells []float32
+		for _, item := range tt.AccessAll() {
+			switch item.Role {
+			case ui.RoleColumnHeader:
+				headers = append(headers, item.Bounds.W)
+			case ui.RoleCell:
+				cells = append(cells, item.Bounds.W)
+			}
+		}
+		if len(headers) != 2 || len(cells) != 4 || headers[0] <= 0 || headers[0] >= headers[1] ||
+			headers[0]+headers[1] < first.Bounds.W-1 || headers[0]+headers[1] > first.Bounds.W+1 {
+			t.Fatalf("width %.0f: unexpected column widths %v, cells %v, table %v", width, headers, cells, first.Bounds)
+		}
+		for i, cell := range cells {
+			if cell != headers[i%2] {
+				t.Fatalf("width %.0f: misaligned columns %v and %v", width, headers, cells)
+			}
+		}
 		tt.Frame()
 		next, _ := tt.AccessByRole(ui.RoleTable, "")
 		if !ok || first.Bounds.W < width-3 || first.Bounds != next.Bounds {

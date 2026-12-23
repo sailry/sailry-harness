@@ -22,6 +22,7 @@ import (
 
 	"github.com/MoeForge/moego/base64"
 	"github.com/egoist/mygo"
+	mygoprotocol "github.com/egoist/mygo/protocol"
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/identity"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -117,7 +118,7 @@ func RenderForProduct(ctx context.Context, parent *mygo.Window, document client.
 	if assets == "" || strings.ContainsAny(assets, "\\:<>") || strings.Contains(assets, "..") || strings.HasPrefix(assets, "/") {
 		return nil, exportError("export asset directory is invalid")
 	}
-	protocolOnce.Do(func() { protocolErr = mygo.Protocol.HandleFunc("sailry-export", serve) })
+	protocolOnce.Do(func() { protocolErr = mygoprotocol.HandleFunc("sailry-export", serve) })
 	if protocolErr != nil {
 		return nil, protocolErr
 	}

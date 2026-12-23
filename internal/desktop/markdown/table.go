@@ -91,27 +91,3 @@ func (st *viewState) tableRows(c *ui.Context, i int, base spanStyle, previous []
 	ts.widths = append(ts.widths[:0], widths...)
 	return rows, widths
 }
-
-func displayColumns(widths []float32, innerW float32) []float32 {
-	cols := len(widths)
-	displayWidths := make([]float32, cols)
-	copy(displayWidths, widths)
-	var totalW float32
-	for _, w := range widths {
-		totalW += w
-	}
-	if cols > 0 && innerW > totalW {
-		extra := innerW - totalW
-		var sum float32
-		for k := range displayWidths {
-			if totalW > 0 {
-				displayWidths[k] += extra * (widths[k] / totalW)
-			} else {
-				displayWidths[k] = innerW / float32(cols)
-			}
-			sum += displayWidths[k]
-		}
-		displayWidths[cols-1] += innerW - sum
-	}
-	return displayWidths
-}
