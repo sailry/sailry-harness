@@ -28,7 +28,7 @@ func (m *sessionMount) promotePreview(t *Turn, prev *publishedRow, resource uint
 			return false
 		}
 	}
-	if !compareBlocks(prev.blocks, blocks[start:], true) {
+	if !compareBlocks(prev.blocks, blocks[start:], blockBindings{children: true}) {
 		return false
 	}
 	for i := range prev.blocks {

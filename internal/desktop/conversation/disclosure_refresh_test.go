@@ -128,17 +128,20 @@ func TestDisclosureFollowsSegmentAcrossMountedSlots(t *testing.T) {
 	}
 	check(func() { s.setWork("chat", "work-guided-segment-0", true) })
 	check(func() { s.setWork("chat", "work-guided-segment-0", false) })
-	check(func() {
-		tt.Frame()
-		for _, b := range rowButtons(tt, i18n.In("en", "message_expand")) {
-			if b.Bounds.W > 0 && b.Bounds.Center().X < 600 {
-				tt.ClickAt(b.Bounds.Center())
-				return
-			}
-		}
-		t.Fatal("missing expansion button in first slot")
-	})
 	before := made
+	tt.Frame()
+	for _, b := range rowButtons(tt, i18n.In("en", "message_expand")) {
+		if b.Bounds.W > 0 && b.Bounds.Center().X < 600 {
+			tt.ClickAt(b.Bounds.Center())
+			break
+		}
+	}
+	tt.Frame()
+	expanded := rowButtons(tt, i18n.In("en", "message_collapse"))
+	collapsed := rowButtons(tt, i18n.In("en", "message_expand"))
+	if made != before || len(expanded) != 2 || len(collapsed) != 1 || collapsed[0].Bounds.Center().X < 1200 {
+		t.Fatalf("input fold: builds %v -> %v, expanded %d, collapsed %d", before, made, len(expanded), len(collapsed))
+	}
 	s.NotifySession("chat")
 	tt.Frame()
 	if made[0].previous <= before[0].previous || made[1].previous <= before[1].previous || made[2] != before[2] {

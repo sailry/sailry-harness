@@ -269,7 +269,9 @@ func TestCompletedResourceGuards(t *testing.T) {
 	turn.Reply.Citations[0].URI = "https://example.test/later"
 	changed("citation change")
 	m.state.setOpen("chat", "user-more-"+turn.ID, true)
-	changed("user expansion")
+	if m.completedText(0, p) != p {
+		t.Fatal("user expansion invalidated the answer")
+	}
 	m.state.anchorsMD = map[string]string{"chat": "section"}
 	changed("heading navigation")
 	a.revision = 0

@@ -86,7 +86,7 @@ type streamShape struct {
 	catalog, invalidation                          uint64
 	docked                                         dockedIdentity
 	speakers                                       SpeakerMode
-	compact, notice, userExpanded                  bool
+	compact, notice                                bool
 	anchor                                         string
 	controls                                       Controls
 	connection                                     Connection
@@ -112,7 +112,7 @@ func (m *sessionMount) streamTail() (streamShape, string) {
 		source: b.SourceTurn, speaker: b.Label, role: b.SpeakerRole, blocks: len(r.Blocks), waiting: r.Waiting,
 		phase: r.Phase, status: r.Status,
 		login: r.LoginRecovery, notice: r.Notice, workClosed: chosen && !open,
-		compact: m.state.CompactDisplay, anchor: m.state.anchorsMD[m.id], userExpanded: m.state.opened("user-more-" + t.ID)}
+		compact: m.state.CompactDisplay, anchor: m.state.anchorsMD[m.id]}
 	s := m.session
 	if len(t.Images)+len(t.Files) > maxProjectedItems || len(m.state.turnReferences(m.id, s, t.ID)) != 0 {
 		return streamShape{}, ""

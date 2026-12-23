@@ -466,7 +466,10 @@ func TestCompletedTextRetainsOnlyUnchangedRows(t *testing.T) {
 	s.ReaderActive = func(string) bool { return reading }
 	refresh(false)
 	reading = true
-	refresh(true)
+	refresh(false)
+	if _, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "reader_stop")); !ok {
+		t.Fatal("reader action did not follow playback")
+	}
 	refresh(false)
 	old := a
 	a = &feedActions{generation: old.generation}

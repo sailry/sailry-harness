@@ -49,7 +49,7 @@ type textPresentation struct {
 	user, anchor                                 string
 	sent, finished                               time.Time
 	elapsed                                      time.Duration
-	reading, compact, notice, userExpanded       bool
+	compact, notice                              bool
 	hideMenus, hideChanges                       bool
 	preview                                      bool
 	editing                                      bool
@@ -393,7 +393,7 @@ type publishedRow struct {
 	imageSources []any
 	fences       []string
 	outgoing     bool
-	noticeOnly   bool
+	staticInput  bool
 	directInput  bool
 	compaction   *Compaction
 	extras       inputExtras
@@ -536,18 +536,18 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	outgoing := t.InputOnly && t.Delivery != NoDelivery
 	externalNotice := t.InputOnly && t.Delivery == NoDelivery && !t.Arriving &&
 		t.Reply.Notice && t.ExternalSender != nil && key.resources != 0
-	noticeOnly := externalNotice && len(t.Segments) == 0
-	if outgoing || noticeOnly || directInput {
+	staticInput := t.InputOnly && t.Delivery == NoDelivery && !t.Arriving && len(t.Segments) == 0 && key.resources != 0
+	if outgoing || staticInput || directInput {
 		key.generation, key.catalog, key.elapsed = 0, 0, 0
-		if noticeOnly || directInput || key.resources != 0 {
+		if staticInput || directInput || key.resources != 0 {
 			// Recheck the sender, references and attachments on an in-place
 			// notification. Their resource owner is part of the key.
 			key.invalidation = 0
 		}
-		if prev != nil && prev.outgoing == outgoing && prev.noticeOnly == noticeOnly && prev.directInput == directInput && prev.key == key && sameInput() {
+		if prev != nil && prev.outgoing == outgoing && prev.staticInput == staticInput && prev.directInput == directInput && prev.key == key && sameInput() {
 			return prev
 		}
-		next := &publishedRow{outgoing: outgoing, noticeOnly: noticeOnly, directInput: directInput, key: key, revision: revision, imageSources: imageSources}
+		next := &publishedRow{outgoing: outgoing, staticInput: staticInput, directInput: directInput, key: key, revision: revision, imageSources: imageSources}
 		if !next.input.capture(t.Images, t.Files) || !next.guidance.capture(m, t) {
 			return nil
 		}
@@ -557,7 +557,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if t.Arriving || (t.InputOnly && !externalNotice) || t.Delivery != NoDelivery {
 		return nil
 	}
-	if prev != nil && (prev.outgoing || prev.noticeOnly || prev.directInput) {
+	if prev != nil && (prev.outgoing || prev.staticInput || prev.directInput) {
 		prev = nil
 	}
 	// A published row can keep its input snapshot across streamed deltas
@@ -613,7 +613,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 			if promote {
 				same = m.promotePreview(t, prev, key.resources)
 			} else {
-				same = compareBlocks(prev.blocks, r.Blocks, true)
+				same = compareBlocks(prev.blocks, r.Blocks, blockBindings{children: true, work: prev.boundWork})
 			}
 			if same {
 				prev.key = key
@@ -646,9 +646,9 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	if history && next.input.capture(t.Images, t.Files) && captureBlocks(&next.blocks, r.Blocks, key.resources) {
 		next.guidance.captureSegments(m, t)
 		next.history = true
-		// Terminal calls and errors can move between sections on fold.
-		// Keep the existing full projection in that case.
-		next.boundWork = published && r.Status == Completed && !slices.ContainsFunc(r.Blocks, func(b Block) bool {
+		// Only errors and terminal calls in the work prefix can move
+		// between sections on fold. A trailing failure stays visible.
+		next.boundWork = published && !slices.ContainsFunc(r.Blocks[:AnswerFrom(r.Blocks)], func(b Block) bool {
 			return b.Kind == ErrorBlock || b.Kind == ToolsBlock && slices.ContainsFunc(b.Calls, func(c Call) bool { return c.Terminal })
 		})
 		next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
@@ -662,15 +662,11 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 func (m *sessionMount) presentation(i int) textPresentation {
 	t, s := &m.turns[i], m.rowSession()
 	r := &t.Reply
-	reading := m.state.reading == t.ID
-	if active := m.state.ReaderActive; active != nil {
-		reading = active(t.ID)
-	}
 	return textPresentation{
 		invalidation: m.invalidation, speakers: s.speakerMode(), user: t.User,
 		sent: t.Sent, finished: r.Finished, elapsed: r.Elapsed, notice: r.Notice,
-		reading: reading, compact: m.state.CompactDisplay,
+		compact:   m.state.CompactDisplay,
 		hideMenus: s.HideTurnMenus, hideChanges: s.HideTurnChanges,
-		anchor: m.state.anchorsMD[m.id], userExpanded: m.state.opened("user-more-" + t.ID),
+		anchor: m.state.anchorsMD[m.id],
 	}
 }

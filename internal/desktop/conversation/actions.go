@@ -181,24 +181,32 @@ func (s *State) footer(c *ui.Context, t *Turn, over func() bool, actions Actions
 				s.copyText(c, text)
 				kit.Copied(c)
 			})
-			icon, label := icons.Volume, "reader_read"
-			reading := s.reading == t.ID
-			if s.ReaderActive != nil {
-				reading = s.ReaderActive(t.ID)
-			}
-			if reading {
-				icon, label = icons.Square, "reader_stop"
-			}
-			quiet(c, kit.IconButton(c, icon, i18n.T(c, label), 28, false)).OnClick(func() {
-				if s.ReaderActive == nil {
-					if s.reading == t.ID {
-						s.reading = ""
-					} else {
-						s.reading = t.ID
-					}
+			cache := s.cache
+			reading := ui.NewMemo(func() bool {
+				if cache != nil && cache.mount != nil {
+					cache.mount.revision.Get()
 				}
-				actions.Read(t.ID, text)
-				s.NotifySession(session)
+				if s.ReaderActive != nil {
+					return s.ReaderActive(t.ID)
+				}
+				return s.reading == t.ID
+			})
+			ui.Dynamic(func() {
+				icon, label := icons.Volume, "reader_read"
+				if reading.Get() {
+					icon, label = icons.Square, "reader_stop"
+				}
+				quiet(c, kit.IconButton(c, icon, i18n.T(c, label), 28, false)).OnClick(func() {
+					if s.ReaderActive == nil {
+						if s.reading == t.ID {
+							s.reading = ""
+						} else {
+							s.reading = t.ID
+						}
+					}
+					actions.Read(t.ID, text)
+					s.NotifySession(session)
+				})
 			})
 		}
 		hidden, controls := s.hideTurnMenus, s.turnControls(t)
@@ -332,16 +340,16 @@ func (s *State) userFooterAligned(c *ui.Context, t *Turn, over func() bool, fold
 		}
 		session := s.renderSession
 		if fold.long != nil {
-			s.cache.bindDisclosure(fold.key)
 			ui.Dynamic(func() {
 				if !fold.long() {
 					return
 				}
 				label, chevron := i18n.T(c, "message_expand"), icons.ChevronDown
-				if fold.open {
+				open := fold.open()
+				if open {
 					label, chevron = i18n.T(c, "message_collapse"), icons.ChevronUp
 				}
-				quiet(c, kit.GhostLook(c, ui.ButtonBase().Key("fold").Label(label).Expanded(fold.open), false)).Style(st.Height(28), st.PaddingX(8), st.Gap(4)).Children(func() {
+				quiet(c, kit.GhostLook(c, ui.ButtonBase().Key("fold").Label(label).Expanded(open), false)).Style(st.Height(28), st.PaddingX(8), st.Gap(4)).Children(func() {
 					ui.Text(label).Style(st.FontSize(kit.RowFont), st.SingleLine(true))
 					ui.Icon(chevron).Style(st.FontSize(kit.IconFont))
 				}).OnClick(func() { s.toggleFor(session, fold.key); s.notifyDisclosure(session, fold.key) })

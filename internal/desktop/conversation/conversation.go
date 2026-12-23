@@ -1001,7 +1001,7 @@ func (s *State) user(c *ui.Context, session string, sess *Session, t *Turn, mark
 		} else if t.User != "" {
 			hl := bindInputMarks(c, t.User, marks)
 			fold.key = "user-more-" + t.ID
-			fold.open = s.opened(fold.key)
+			fold.open = s.inputExpanded(fold.key)
 			text, shown, long := userMessage(c, t.User, hl, s.inputReferences(session, sess, t.ID), fold.open)
 			fold.long = func() bool { return long() && !hl.revealed() }
 			s.span(shown, text.ID(), 0, 14)
@@ -1083,8 +1083,7 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 		if t.User != "" {
 			hl := bindInputMarks(c, t.User, marks)
 			fold.key = "user-more-" + t.ID
-			fold.open = s.opened(fold.key)
-			expanded := fold.open
+			fold.open = s.inputExpanded(fold.key)
 			line := size * userLeading
 			limit := (collapsedLines + 0.5) * line
 			shown := ui.Column().Key("text").Style(st.Width(st.Fill), st.MinWidth(0), st.Overflow(st.Clip))
@@ -1096,9 +1095,7 @@ func (s *State) systemParticipantMessage(c *ui.Context, session string, sess *Se
 			})
 			sz := body.Size()
 			long := func() bool { return sz.Get().Height > limit }
-			if !expanded {
-				hl.clip(body, shown, line)
-			}
+			hl.clip(body, shown, line, fold.open)
 
 			fold.long = func() bool { return long() && !hl.revealed() }
 			s.span(shown, body.ID(), 0, 0)
@@ -1167,7 +1164,21 @@ func externalSender(c *ui.Context, session string, sess *Session, turn *Turn) {
 type userFold struct {
 	key  string
 	long func() bool
-	open bool
+	open func() bool
+}
+
+// Input clipping and the footer share the same per-input disclosure.
+// A guided turn can have several of these beside a single answer.
+func (s *State) inputExpanded(key string) func() bool {
+	if s.cache == nil || s.cache.mount == nil {
+		return func() bool { return s.opened(key) }
+	}
+	revision := ui.NewSignal(uint64(0))
+	s.cache.registerDisclosure(key, revision)
+	return func() bool {
+		revision.Get()
+		return s.opened(key)
+	}
 }
 
 // userMessage is the muted bubble on the right, in the package's user message
@@ -1176,7 +1187,7 @@ type userFold struct {
 // collapsedLines lines of the text as it wraps at the bubble's width. It
 // returns the text's paragraph, the box that shows it and whether the text
 // lays out in more lines than a collapsed bubble shows.
-func userMessage(c *ui.Context, text string, marks inputMarks, references []Reference, expanded bool) (body, shown ui.Element, long func() bool) {
+func userMessage(c *ui.Context, text string, marks inputMarks, references []Reference, expanded func() bool) (body, shown ui.Element, long func() bool) {
 	size := textSize(c)
 	// Every line is at least the leading high, and system fonts reach no
 	// higher at 1.6 ems: half a line past the collapsed ones is a line more.
@@ -1197,9 +1208,7 @@ func userMessage(c *ui.Context, text string, marks inputMarks, references []Refe
 	// subscribes to the line count, leaving the selection owner intact.
 	sz := body.Size()
 	long = func() bool { return sz.Get().Height > limit }
-	if !expanded {
-		marks.clip(body, shown, line)
-	}
+	marks.clip(body, shown, line, expanded)
 
 	return body, shown, long
 }
@@ -1393,7 +1402,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 	}
 	var localWork func() bool
 	if s.cache != nil && s.cache.boundWork && AnswerFrom(blocks) > 0 {
-		localWork = s.cache.workOpen(workKey, false)
+		localWork = s.cache.workOpen(workKey, r.Status != Completed)
 		workOpen = false
 	}
 	// A reply one team or role gave reads as its message: its avatar in a
@@ -1475,7 +1484,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 							})
 						})
 						b := &replyBinding{mount: s.cache.mount, cache: s.cache, id: t.ID, status: r.Status}
-						b.completedWork(c, key, segment, localWork)
+						b.historyWork(c, key, segment, localWork)
 					} else if folded != nil {
 						s.cache.bindDisclosure(workKey)
 						scope := s.contentScope()

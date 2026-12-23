@@ -44,13 +44,16 @@ func TestTranscriptRowIgnoresUnrelatedPreferences(t *testing.T) {
 }
 
 func TestWorkDisclosureDoesNotReplaceLargeTranscriptRow(t *testing.T) {
-	for _, status := range []RunStatus{Running, Completed} {
+	for _, status := range []RunStatus{Running, Completed, Interrupted, Failed} {
 		t.Run(StatusKey(status), func(t *testing.T) {
 			s, session := New(), &Session{}
 			feed := &publishedFeed{resourceFeed{feedActions: feedActions{generation: 1}, revision: 1}}
 			turns := []Turn{reviewTurn()}
 			r := &turns[0].Reply
 			r.Status = status
+			if status == Failed {
+				r.Blocks = append(r.Blocks, Block{Kind: ErrorBlock, Text: "Upstream unavailable"})
+			}
 			r.Blocks[2].Text += strings.Repeat("\n| stable | data | last |", 16)
 			tt := uitest.Fast(func(c *ui.Context) {
 				theme.Apply(c, "", theme.Light)
@@ -59,12 +62,15 @@ func TestWorkDisclosureDoesNotReplaceLargeTranscriptRow(t *testing.T) {
 			defer tt.Close()
 			defer uitest.CheckSignals(t, tt)
 			tt.Frame()
+			if tt.HasText("Inspect sources") != (status != Completed) {
+				t.Fatal("incorrect initial work visibility")
+			}
 			start := len(tt.Remakes())
 			for i := range 6 {
 				open := (i%2 == 0) == (status == Completed)
 				s.setWork("chat", "work-review", open)
 				tt.Frame()
-				if !tt.HasText("Passed") || tt.HasText("Inspect sources") != open {
+				if !tt.HasText("Passed") || tt.HasText("Inspect sources") != open || status == Failed && !tt.HasText("Upstream unavailable") {
 					t.Fatalf("stale disclosure at %d: %q", i, tt.Texts())
 				}
 				feed.generation++
@@ -78,11 +84,12 @@ func TestWorkDisclosureDoesNotReplaceLargeTranscriptRow(t *testing.T) {
 			}
 			s.setWork("chat", "work-review", true)
 			tt.Frame()
-			r.Blocks[0].Calls[0].Label = "Updated operation"
-			feed.generation++
-			s.UpdateSession("chat", turns, session, feed)
-			tt.Frame()
-			if !tt.HasText("Updated operation") {
+			checkRowRefresh(t, tt, false, func() {
+				r.Blocks[0].Calls[0].Label = "Updated operation"
+				feed.generation++
+				s.UpdateSession("chat", turns, session, feed)
+			})
+			if !tt.HasText("Updated operation") || tt.HasText("Inspect sources") || !tt.HasText("Passed") {
 				t.Fatal("expanded work ignored a new tool label")
 			}
 		})

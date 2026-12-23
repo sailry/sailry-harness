@@ -152,7 +152,7 @@ func (b *replyBinding) project(key string, segment int, latest, open bool) *repl
 	v.hasWork = parts.hasWork
 	video := s.ResolveVideo != nil
 	walkBlocks("work-"+key, parts.work, workText, video, func(item blockItem) { v.work = append(v.work, item) })
-	if b.status != Completed {
+	if b.status.Active() {
 		walkBlocks(key, parts.answer, answerText, video, func(item blockItem) { v.answer = append(v.answer, item) })
 		walkBlocks(key+"-errors", parts.failures, nil, video, func(item blockItem) { v.failures = append(v.failures, item) })
 	}
@@ -289,9 +289,9 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 	})
 }
 
-// Completed text rows own their answer independently. Build work only
+// History rows own their answer independently. Build work only
 // while open and read it from the latest turn, even after a page prepend.
-func (b *replyBinding) completedWork(c *ui.Context, key string, segment int, open func() bool) {
+func (b *replyBinding) historyWork(c *ui.Context, key string, segment int, open func() bool) {
 	source := b.source()
 	view := ui.NewMemo(func() *replyView {
 		if !open() {
@@ -363,7 +363,7 @@ func (b *replyBinding) block(c *ui.Context, scope func(func()), turn string, que
 			block.Text = ""
 		}
 		blocks := []Block{block}
-		if previous != nil && (previousResource == resource || block.Kind != ToolsBlock) && compareBlocks(snapshot, blocks, true) {
+		if previous != nil && (previousResource == resource || block.Kind != ToolsBlock) && compareBlocks(snapshot, blocks, blockBindings{children: true}) {
 			return previous
 		}
 		if captureBlocks(&snapshot, blocks, resource) {

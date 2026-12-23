@@ -63,12 +63,26 @@ func TestLongToolHistoryRetainsUnchangedRows(t *testing.T) {
 				current.Reply.Blocks[0].Text += "!"
 				checkRowRefresh(t, tt, false, update)
 			}
+			checkTool := func(changed bool, publish func()) {
+				t.Helper()
+				before := len(tt.Remakes())
+				checkRowRefresh(t, tt, false, publish)
+				refreshed := false
+				for _, rec := range tt.Remakes()[before:] {
+					if rec.Remade() && strings.Contains(rec.At, "tool_update.go:") {
+						refreshed = true
+					}
+				}
+				if refreshed != changed || !tt.HasText("History") || !tt.HasText("Working") {
+					t.Fatalf("tool refreshed=%v, want %v with history and live tail mounted", refreshed, changed)
+				}
+			}
 			edit(0)
-			checkRowRefresh(t, tt, true, notify)
-			checkRowRefresh(t, tt, false, notify)
+			checkTool(true, notify)
+			checkTool(false, notify)
 			edit(count - 1)
-			checkRowRefresh(t, tt, true, update)
-			checkRowRefresh(t, tt, false, update)
+			checkTool(true, update)
+			checkTool(false, update)
 		})
 	}
 }

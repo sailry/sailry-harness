@@ -123,10 +123,14 @@ func (v *mountedStream) matchesPrefix(blocks []Block) bool {
 }
 
 func matchesBlocks(prefix, blocks []Block) bool {
-	return compareBlocks(prefix, blocks, false)
+	return compareBlocks(prefix, blocks, blockBindings{})
 }
 
-func compareBlocks(prefix, blocks []Block, boundChildren bool) bool {
+type blockBindings struct {
+	children, work bool
+}
+
+func compareBlocks(prefix, blocks []Block, bound blockBindings) bool {
 	if len(prefix) != len(blocks) {
 		return false
 	}
@@ -137,7 +141,7 @@ func compareBlocks(prefix, blocks []Block, boundChildren bool) bool {
 			!slices.Equal(p.Steps, b.Steps) || len(p.Calls) != len(b.Calls) {
 			return false
 		}
-		if boundChildren {
+		if bound.children {
 			if !slices.EqualFunc(p.Children, b.Children, sameBoundChild) {
 				return false
 			}
@@ -149,6 +153,11 @@ func compareBlocks(prefix, blocks []Block, boundChildren bool) bool {
 			return false
 		}
 		for j, call := range b.Calls {
+			// A history disclosure reads the current calls itself. A
+			// terminal call may also appear outside that disclosure.
+			if bound.work && b.Kind == ToolsBlock && !p.Calls[j].Terminal && !call.Terminal {
+				continue
+			}
 			if !sameCall(p.Calls[j], call) {
 				return false
 			}

@@ -18,7 +18,6 @@ type projectedSegment struct {
 	workKey      string
 	open, chosen bool
 	inputs       []Input
-	expanded     []bool
 	extras       []inputExtras
 }
 
@@ -48,7 +47,6 @@ func (p *guidanceSnapshot) captureSegments(m *sessionMount, t *Turn) {
 			part.extras = append(part.extras, m.inputExtras(in.ID, in.ExternalSender, in.Origin, nil))
 			in.ExternalSender, in.Origin = nil, nil
 			in.Images, in.Files = slices.Clone(in.Images), slices.Clone(in.Files)
-			part.expanded = append(part.expanded, m.state.opened("user-more-"+in.ID))
 		}
 	}
 }
@@ -70,7 +68,7 @@ func (p guidanceSnapshot) matchesInputs(m *sessionMount, t *Turn, includeWork bo
 		}
 		for j, in := range seg.Inputs {
 			old := part.inputs[j]
-			if in.ID != old.ID || in.User != old.User || in.Sent != old.Sent || !part.extras[j].matches(m, in.ID, in.ExternalSender, in.Origin, nil) || !slices.Equal(in.Images, old.Images) || !slices.Equal(in.Files, old.Files) || m.state.opened("user-more-"+in.ID) != part.expanded[j] {
+			if in.ID != old.ID || in.User != old.User || in.Sent != old.Sent || !part.extras[j].matches(m, in.ID, in.ExternalSender, in.Origin, nil) || !slices.Equal(in.Images, old.Images) || !slices.Equal(in.Files, old.Files) {
 				return false
 			}
 		}

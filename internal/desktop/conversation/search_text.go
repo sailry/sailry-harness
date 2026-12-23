@@ -56,8 +56,8 @@ func (m inputMarks) revealed() bool {
 	return h != nil && h.reveal
 }
 
-func (m inputMarks) clip(body, shown ui.Element, line float32) {
-	folded := func() bool { return !m.revealed() }
+func (m inputMarks) clip(body, shown ui.Element, line float32, expanded func() bool) {
+	folded := func() bool { return !m.revealed() && (expanded == nil || !expanded()) }
 	body.Style(st.When(folded, st.MaxLines(collapsedLines+1)))
 	shown.Style(st.When(folded, st.MaxHeight(collapsedLines*line)))
 }

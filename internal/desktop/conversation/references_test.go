@@ -21,7 +21,7 @@ func TestSameNameSavedReferencesOpenOnlyTheirPickedTargets(t *testing.T) {
 		c := ui.Current()
 		theme.Apply(c, "", theme.Light)
 		ui.Dynamic(func() {
-			ui.Column().Style(style.Size(style.Fill)).Children(func() { userMessage(c, text, nil, refs, false) })
+			ui.Column().Style(style.Size(style.Fill)).Children(func() { userMessage(c, text, nil, refs, nil) })
 		})
 	}, 900, 400)
 	tester.SetLocale("en")
