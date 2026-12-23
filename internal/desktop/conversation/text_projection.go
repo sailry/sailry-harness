@@ -441,12 +441,7 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 	key.target = m.actions
 	var imageSources []any
 	var direct bool
-	// An unversioned host can show an input without a reply. Keep its
-	// descriptors and let visible tiles consult the current resolver.
-	directInput := !ok && m.slot == m.id && t.InputOnly && !t.Arriving && t.Delivery == NoDelivery &&
-		(len(t.Images) == 0 || s.ResolveImage != nil) &&
-		t.Compaction == nil && t.Editing == nil && t.Marker == nil && t.Origin == nil && t.ExternalSender == nil &&
-		len(t.Segments)+len(t.Files) == 0 && len(t.Images) <= maxProjectedItems && len(m.state.turnReferences(m.id, s, t.ID)) == 0
+	var directInput bool
 	if m.slot != m.id && t.InputOnly && t.Delivery != NoDelivery {
 		// A draft can precede its first published feed. A plain outgoing
 		// message only needs the action owner, text and live delivery label.
@@ -484,11 +479,11 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		key.generation, key.catalog = panel.generation, panel.catalog
 	} else if s.DefaultSpeakerAvatar != nil || s.DefaultSpeaker != "" || s.Speakers != SpeakersOff {
 		return nil
-	} else if ok {
+	} else if ok && t.Compaction == nil {
 		key.generation, key.catalog = host.TranscriptGeneration(), host.TranscriptPageRevision()
 		key.resources = host.TranscriptResourceRevision()
 		if key.generation == 0 && key.catalog == 0 && !t.InputOnly && !t.Arriving && t.Delivery == NoDelivery &&
-			t.Compaction == nil && (t.Reply.Status == Unsynced || !t.Reply.Status.Active() && t.Reply.Phase == PhaseNone) {
+			(t.Reply.Status == Unsynced || !t.Reply.Status.Active() && t.Reply.Phase == PhaseNone) {
 			// A read-only preview can own links and tools before the feed
 			// exists. Its revision is scoped to this action owner and must
 			// never compare equal to a live resource revision.
@@ -497,14 +492,19 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 				key.preview = key.resources != 0
 			}
 		}
-		if !key.preview && (key.generation == 0 || key.catalog == 0) {
-			// During opening and reconnection there is no immutable feed.
-			// Live blocks have local bindings. A static input thumbnail
-			// can also have a stable owner before the feed is published.
+	}
+	// Before the first page, use the same value snapshots as a standalone
+	// view. No callback from an earlier publication may be reused here.
+	if m.slot == m.id && t.Compaction == nil && !key.preview && (key.generation == 0 || key.catalog == 0) {
+		directInput = t.InputOnly && !t.Arriving && t.Delivery == NoDelivery &&
+			(len(t.Images) == 0 || s.ResolveImage != nil) &&
+			t.Editing == nil && t.Marker == nil && t.Origin == nil && t.ExternalSender == nil &&
+			len(t.Segments)+len(t.Files) == 0 && len(t.Images) <= maxProjectedItems && len(m.state.turnReferences(m.id, s, t.ID)) == 0
+		if ok && (t.Delivery != NoDelivery || !t.InputOnly && t.Reply.Status.Active()) {
 			pending := t.InputOnly && t.Delivery != NoDelivery && len(t.Segments) == 0 &&
 				t.ExternalSender == nil && t.Origin == nil && t.Marker == nil && len(m.state.turnReferences(m.id, s, t.ID)) == 0
 			live := !t.InputOnly && t.Reply.Status.Active() && len(t.Segments) <= maxProjectedItems
-			if (!pending && !live) || t.Compaction != nil || len(t.Files) != 0 {
+			if (!pending && !live) || len(t.Files) != 0 {
 				return nil
 			}
 			if len(t.Images) != 0 {
@@ -516,12 +516,12 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 			if pending {
 				key.invalidation = 0
 			}
+		} else if !directInput && !m.dataReply(t) {
+			if !m.directHistory(t, prev) {
+				return nil
+			}
+			direct = true
 		}
-	} else if !directInput && !m.dataReply(t) {
-		if !m.directHistory(t, prev) {
-			return nil
-		}
-		direct = true
 	}
 	// A fresh description of the same edit leaves the field mounted.
 	// The editor follows its submission state separately.

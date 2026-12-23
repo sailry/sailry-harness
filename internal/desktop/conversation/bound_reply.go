@@ -62,17 +62,23 @@ func (m *sessionMount) dataReply(t *Turn) bool {
 	return bind
 }
 
-// A standalone transcript has no feed revision. Finished retries, errors
+// A provisional transcript has no feed revision. Finished retries, errors
 // and citations can still be compared by value when they have no external
 // bindings. Keep mutable resources and widget callbacks on the live path.
 func (m *sessionMount) directHistory(t *Turn, prev *publishedRow) bool {
 	s, r := m.rowSession(), &t.Reply
-	if _, versioned := m.actions.(interface{ TranscriptGeneration() uint64 }); versioned ||
-		r.Status.Active() || r.Phase != PhaseNone || r.Waiting != 0 || r.LoginRecovery || r.PhaseElapsed != 0 ||
+	if r.Status.Active() || r.Phase != PhaseNone || r.Waiting != 0 || r.LoginRecovery || r.PhaseElapsed != 0 ||
 		t.Arriving || t.InputOnly || t.Delivery != NoDelivery || t.Editing != nil || t.Compaction != nil ||
 		t.ExternalSender != nil || t.Origin != nil || t.Marker != nil || len(t.Segments)+len(t.Images)+len(t.Files) != 0 ||
 		len(r.Blocks) > maxProjectedItems || len(r.Citations) > maxProjectedItems ||
-		s.Embed != nil || s.OpenTurnLink != nil || m.state.Embed != nil || len(m.state.turnReferences(m.id, s, t.ID)) != 0 {
+		len(m.state.turnReferences(m.id, s, t.ID)) != 0 {
+		return false
+	}
+	// The live host installs resolvers before it has a feed. Plain rows
+	// never use them. Citations and search results can introduce links
+	// even when the Markdown source itself contains none.
+	resolvers := s.Embed != nil || s.OpenTurnLink != nil || m.state.Embed != nil
+	if resolvers && len(r.Citations) != 0 {
 		return false
 	}
 	for i := range r.Blocks {
@@ -81,7 +87,7 @@ func (m *sessionMount) directHistory(t *Turn, prev *publishedRow) bool {
 		case TextBlock:
 			// Reuse the classification of a plain fence until its source
 			// changes. A custom renderer can change independently of text.
-			known := prev != nil && prev.history && prev.key.target == m.actions &&
+			known := prev != nil && prev.history && prev.key.resources == 0 && prev.key.target == m.actions &&
 				i < len(prev.blocks) && prev.blocks[i].Kind == TextBlock && prev.blocks[i].Text == b.Text &&
 				len(s.MarkdownBlocks)+len(m.state.MarkdownBlocks) == 0
 			if !known && (strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://") || m.customFence(b.Text)) {
@@ -91,7 +97,11 @@ func (m *sessionMount) directHistory(t *Turn, prev *publishedRow) bool {
 			if unversionedResources(*b) {
 				return false
 			}
-		case ReasoningBlock, ProgressBlock, RetryBlock, QuestionBlock, SearchBlock, ErrorBlock, LimitBlock, CompactionBlock:
+		case SearchBlock:
+			if resolvers {
+				return false
+			}
+		case ReasoningBlock, ProgressBlock, RetryBlock, QuestionBlock, ErrorBlock, LimitBlock, CompactionBlock:
 		default:
 			return false
 		}

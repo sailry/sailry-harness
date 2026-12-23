@@ -249,3 +249,88 @@ func TestOpeningLinksObserveHostBindings(t *testing.T) {
 	s.SessionLink = func(string) bool { return true }
 	checkRowRefresh(t, tt, true, update)
 }
+
+func TestOpeningRowsBeforeFirstPublication(t *testing.T) {
+	table := "| Item | Result |\n| --- | --- |\n" + strings.Repeat("| Check | Done |\n", 22)
+	for _, tc := range []struct {
+		name string
+		feed Actions
+	}{
+		{"opening", &movingFeed{}},
+		{"offline", &previewFeed{}},
+		{"standalone", still{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, row := range []Turn{
+				{ID: "compact", Compaction: &Compaction{State: Compacted, Summary: "Notes"}},
+				{ID: "input", User: "Follow up", InputOnly: true},
+				{ID: "failed", Reply: Reply{Status: Failed, Blocks: []Block{{Text: "Partial reply"}, {Kind: ErrorBlock, Text: "Failed"}}}},
+				{ID: "stopped", Reply: Reply{Status: Cancelled, Blocks: []Block{{Text: table}}}},
+				{ID: "retry", Reply: Reply{Status: Interrupted, Blocks: []Block{{Kind: RetryBlock, Retry: &Retry{Attempt: 1, Limit: 3, Stopped: true}}, {Text: "Partial reply"}}}},
+			} {
+				t.Run(row.ID, func(t *testing.T) {
+					s, session := New(), &Session{}
+					if tc.name != "standalone" {
+						// The desktop host installs link resolvers even for rows
+						// containing no links or attachments.
+						session.Embed = func(_, _, _, _ string, _ bool) (Embed, bool) { return Embed{}, false }
+						session.OpenTurnLink = func(*ui.Context, string, string, string) bool { return false }
+					}
+					if tc.name == "offline" {
+						session.Connection = Offline
+					}
+					turns := []Turn{row, {ID: "tail", User: "Current", Reply: Reply{Status: Running, Blocks: []Block{{Text: "Streaming"}}}}}
+					tt := uitest.Fast(func(c *ui.Context) {
+						theme.Apply(c, "", theme.Light)
+						View(c, s, "chat", turns, session, tc.feed)
+					}, 960, 800, "en")
+					defer tt.Close()
+					defer uitest.CheckSignals(t, tt)
+					tt.Frame()
+					tt.Frame()
+					update := func() { s.UpdateSession("chat", turns, session, tc.feed) }
+					for range 5 {
+						turns[1].Reply.Blocks[0].Text += "."
+						checkRowRefresh(t, tt, false, update)
+						checkRowRefresh(t, tt, false, func() { s.NotifySession("chat") })
+					}
+					if !tt.HasText("Streaming.....") {
+						t.Fatal("stale tail")
+					}
+					if row.Compaction != nil {
+						row.Compaction.State = CompactionFailed
+						checkRowRefresh(t, tt, true, update)
+					} else {
+						if row.InputOnly {
+							turns[0].User = "Correction"
+						} else {
+							blocks := turns[0].Reply.Blocks
+							blocks[len(blocks)-1] = Block{Text: "Correction"}
+						}
+						checkRowRefresh(t, tt, true, update)
+						if !tt.HasText("Correction") {
+							t.Fatalf("stale content: %q", tt.Texts())
+						}
+					}
+					checkRowRefresh(t, tt, false, update)
+					if row.ID == "stopped" {
+						// A later edit may make an independent row depend on the
+						// resolver. A new owner must then see the same image.
+						turns[0].Reply.Blocks[0].Text = "![report](report.png)"
+						for _, owner := range []string{"old", "new"} {
+							var observed string
+							session.Embed = func(_, _, dest, _ string, _ bool) (Embed, bool) {
+								observed = owner + dest
+								return Embed{}, false
+							}
+							checkRowRefresh(t, tt, true, update)
+							if observed != owner+"report.png" {
+								t.Fatalf("stale resolver: %q", observed)
+							}
+						}
+					}
+				})
+			}
+		})
+	}
+}
