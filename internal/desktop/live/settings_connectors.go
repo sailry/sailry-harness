@@ -1,19 +1,41 @@
 package live
 
 import (
+	"strings"
+
+	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
+func (r *Runtime) openConversationMCP(c *ui.Context, session, name string) {
+	root := r.localRuntime()
+	owner, _ := root.conversationLinkOwner(session)
+	if owner == nil || !strings.HasPrefix(name, "mcp-") || !plugins.ValidateName(name) ||
+		!(&windowViewHost{runtime: root}).openConnectorEditor(owner.controller.Target(), "mcp", name, nil) {
+		root.connectorError(c, unavailableLink())
+	}
+}
+
 func (h *windowViewHost) openConnectorAccount(node protocol.NodeID, provider string, closed func()) bool {
-	if !h.open() || provider == "" {
+	return h.openConnectorEditor(node, "account", provider, closed)
+}
+
+func (h *windowViewHost) openConnectorEditor(node protocol.NodeID, kind, name string, closed func()) bool {
+	if !h.open() || name == "" {
 		return false
 	}
 	root := h.runtime.localRuntime()
 	app := root.App
 	if app.Page == shell.SettingsPage || app.DemoOn() || app.Settings.Floating != nil {
 		return false
+	}
+	// A second editor may open before the frame that retires the last one.
+	// Release its target first, even when both belong to the same Node.
+	if root.settingsPage(settings.Connectors) != nil {
+		root.syncSettingsPages()
 	}
 	owner := root
 	if node != (protocol.NodeID{}) {
@@ -37,7 +59,7 @@ func (h *windowViewHost) openConnectorAccount(node protocol.NodeID, provider str
 		}
 		root.wake()
 	}
-	if !app.Settings.OpenFloatingEditor(editor, "account", provider) {
+	if !app.Settings.OpenFloatingEditor(editor, kind, name) {
 		return false
 	}
 	root.syncSettingsPages()
@@ -65,6 +87,31 @@ func (r *Runtime) BindConnectorSettings() settings.WindowBinding {
 			}
 			act()
 			return true
+		}
+		// The inline MCP form only needs the selected package. Do not
+		// subscribe to accounts or load the entire plugin inventory.
+		inline := m.Floating != nil && m.Floating.Section == settings.Connectors && m.Floating.Kind == "mcp"
+		configure := owner.configureConnectorMCP
+		if inline {
+			name := m.Floating.ID
+			configure = func(id string) {
+				if id != "mcp:"+name || !strings.HasPrefix(name, "mcp-") {
+					return
+				}
+				owner.readPageCommand(target, protocol.Command{Kind: "read_plugin", Data: protocol.CommandReadPluginPayload{Name: name}}, func(c *ui.Context, output protocol.Output, err error) {
+					info, ok := detail[protocol.PluginInfo](output.Data)
+					if err == nil && (!ok || info.Summary.Name != name || info.McpSource == nil) {
+						err = &protocol.Fault{Code: protocol.ErrorCodeNotFound, Message: "Standalone MCP server is unavailable"}
+					}
+					if err != nil {
+						owner.connectorError(c, err)
+						m.FailMCPConfiguration(id, faultDetail(err))
+						return
+					}
+					state.packages[name] = info
+					owner.configureConnectorMCP(id)
+				})
+			}
 		}
 		m.ConnectorActions = &settings.ConnectorActions{
 			Save: func(draft settings.ConnectorDraft, done func(bool)) {
@@ -97,7 +144,7 @@ func (r *Runtime) BindConnectorSettings() settings.WindowBinding {
 					}
 				})
 			},
-			ConfigureMCP: func(id string) { on(func() { owner.configureConnectorMCP(id) }) },
+			ConfigureMCP: func(id string) { on(func() { configure(id) }) },
 			Busy:         func(id string) bool { return target.Current() && state.connectorBusy[id] },
 			Help: func(id, name string) string {
 				if target.Current() {
@@ -109,6 +156,10 @@ func (r *Runtime) BindConnectorSettings() settings.WindowBinding {
 				}
 				return ""
 			},
+		}
+		if inline {
+			configure("mcp:" + m.Floating.ID)
+			return settings.PageBinding{Close: func() { m.ConnectorActions = nil }}
 		}
 		owner.observeSettingsConnections(target)
 		owner.readConnectorPackages()

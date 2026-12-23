@@ -419,6 +419,8 @@ type Call struct {
 	// Standalone calls start their own block. Terminal calls belong to the
 	// interaction area, for example a question or a plan review.
 	Standalone, Terminal bool
+	// ConfigureMCP offers the protected editor for a resolved server name.
+	ConfigureMCP bool
 	// Lines is how many lines a call's output holds and Hits how many
 	// results a search found, when known: the row says them after its
 	// detail.

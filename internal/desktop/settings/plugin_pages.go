@@ -249,7 +249,8 @@ func settingsNavigation(view *ui.Context, state *State, page PluginPage, active 
 
 // FloatingEditor owns a single dialog's Node projection and its binding.
 type FloatingEditor struct {
-	Section Section
+	Section  Section
+	Kind, ID string
 	PageTarget
 	PageBinding
 }
@@ -259,6 +260,7 @@ func (s *State) OpenFloatingEditor(editor *FloatingEditor, kind, id string) bool
 	if page == nil || page.OpenEditor == nil || page.Dialogs == nil || !page.OpenEditor(editor.Model, kind, id) {
 		return false
 	}
+	editor.Kind, editor.ID = kind, id
 	s.floatingEpoch++
 	if s.Floating != editor {
 		s.CloseFloatingEditor()

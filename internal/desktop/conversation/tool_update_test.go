@@ -78,3 +78,32 @@ func TestRunningToolUpdatesStayInToolRow(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigureMCPFromConversation(t *testing.T) {
+	for _, compact := range []bool{false, true} {
+		s := New()
+		s.CompactDisplay = compact
+		var opened string
+		s.OpenMCP = func(_ *ui.Context, session, name string) { opened = session + "/" + name }
+		calls := []Call{{ID: "other", Name: "read_file", Label: "Read file"}, {ID: "configured", Name: "manage_mcp", Label: "MCP", Detail: "mcp-fixture", ConfigureMCP: true, Standalone: true, Output: &Output{Text: "mcp-fixture"}}}
+		turns := []Turn{{ID: "tail", User: "Install server", Reply: Reply{Status: Running, Phase: ExecutingTool, Blocks: []Block{{Kind: ToolsBlock, Calls: calls}}}}}
+		tt := ui.NewTesterWith(func() {
+			c := ui.Current()
+			theme.Apply(c, "", theme.Light)
+			View(c, s, "chat", turns, &Session{}, still{})
+		}, 670, 520, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
+		defer tt.Close()
+		tt.SetLocale("en")
+		tt.Frame()
+		tt.Frame()
+		button, ok := tt.AccessByRole(ui.RoleButton, "Configure mcp-fixture")
+		if !ok {
+			t.Fatalf("missing MCP action in compact=%v: %q", compact, tt.Texts())
+		}
+		tt.ClickAt(button.Bounds.Center())
+		tt.Frame()
+		if opened != "chat/mcp-fixture" {
+			t.Fatalf("opened %q", opened)
+		}
+	}
+}

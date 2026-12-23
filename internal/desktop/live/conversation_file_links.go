@@ -21,6 +21,7 @@ func (r *Runtime) bindConversationLinks() error {
 		return err
 	}
 	r.App.Messages.OpenLink = r.openChatLink
+	r.App.Messages.OpenMCP = r.openConversationMCP
 	r.App.Messages.SpeakerAvatar = r.speakerAvatar
 	r.App.Messages.SpeakerRoleAvatar = r.speakerRoleAvatar
 	r.App.Messages.MarkdownBlocks = r.markdownBlocks()

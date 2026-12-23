@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"slices"
+	"strings"
 
+	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -36,6 +38,31 @@ func mcpManagerSummary(info protocol.PluginInfo) map[string]any {
 	}
 	return map[string]any{"name": info.Summary.Name, "revision": info.Summary.Revision, "enabled": info.Summary.Enabled,
 		"standalone": info.McpSource != nil, "servers": servers, "credential_slots": slots}
+}
+
+// A definition contains only slot names. Older manually entered command
+// lines and endpoint queries may nevertheless embed credentials. Never
+// return a partially masked definition that could be applied as an update.
+func mcpPublicDefinition(definition protocol.PluginMcpDefinition) bool {
+	if local, ok := dispatchPayload[protocol.PluginMcpDefinitionStdioPayload](definition.Data); ok {
+		for _, arg := range local.Args {
+			lower := strings.ToLower(arg)
+			for _, marker := range []string{"token", "password", "passwd", "secret", "api-key", "apikey", "api_key", "authorization", "bearer ", "credential", "--key", "--auth", "--header", "--env", "msy_", "sk-"} {
+				if strings.Contains(lower, marker) {
+					return false
+				}
+			}
+			if strings.Contains(arg, "://") && strings.ContainsAny(arg, "@?") {
+				return false
+			}
+		}
+		return true
+	}
+	if http, ok := dispatchPayload[protocol.PluginMcpDefinitionStreamableHttpPayload](definition.Data); ok {
+		return !strings.Contains(http.Url, "?")
+	}
+	sse, ok := dispatchPayload[protocol.PluginMcpDefinitionSsePayload](definition.Data)
+	return ok && !strings.Contains(sse.Url, "?")
 }
 
 // mcpManager declares manage_mcp over the installed inventory and the durable
@@ -72,54 +99,50 @@ func (node *Node) mcpManager(inv *store.AgentInvocation) agentTool {
 		if input.Action == nil {
 			return protocol.Command{}, connectionFault(protocol.ErrorCodeInvalidRequest, "MCP action is required")
 		}
-		if !slices.Contains([]string{"list", "install", "update", "uninstall"}, *input.Action) {
+		if !slices.Contains([]string{"list", "inspect", "install", "update", "uninstall"}, *input.Action) {
 			return protocol.Command{}, connectionFault(protocol.ErrorCodeInvalidRequest, "unknown MCP action")
 		}
-		if plan && *input.Action != "list" {
+		if plan && *input.Action != "list" && *input.Action != "inspect" {
 			return protocol.Command{}, connectionFault(protocol.ErrorCodePermissionDenied, "MCP mutations are unavailable in Plan mode")
 		}
 		switch *input.Action {
-		case "install":
-			if input.Definition == nil {
-				return protocol.Command{}, connectionFault(protocol.ErrorCodeInvalidRequest, "invalid tool arguments: missing field `definition`")
+		case "inspect":
+			if !strings.HasPrefix(input.Name, "mcp-") || !plugins.ValidateName(input.Name) {
+				return protocol.Command{}, connectionFault(protocol.ErrorCodeInvalidRequest, "expected a standalone MCP name")
 			}
-			secrets := map[string]protocol.PluginSettingsSecretUpdate{}
-			for _, slot := range mcpSlots(*input.Definition) {
-				secrets[slot] = protocol.PluginSettingsSecretUpdate{Kind: "clear"}
-			}
-			return protocol.Command{Kind: "install_mcp", Data: &protocol.CommandInstallMcpPayload{Name: input.Name, Definition: *input.Definition, Secrets: secrets}}, nil
-		case "update":
-			info, err := read(ctx, input.Name)
-			if err != nil {
-				return protocol.Command{}, err
-			}
-			previous, err := standalone(info, input.ExpectedRevision)
-			if err != nil {
-				return protocol.Command{}, err
+			return protocol.Command{Kind: "read_plugin", Data: &protocol.CommandReadPluginPayload{Name: input.Name}}, nil
+		case "install", "update":
+			var previous protocol.PluginMcpDefinition
+			if *input.Action == "update" {
+				info, err := read(ctx, input.Name)
+				if err != nil {
+					return protocol.Command{}, err
+				}
+				previous, err = standalone(info, input.ExpectedRevision)
+				if err != nil {
+					return protocol.Command{}, err
+				}
+			} else if input.Definition == nil || input.ExpectedRevision != 0 || len(input.ClearCredentials) != 0 {
+				return protocol.Command{}, connectionFault(protocol.ErrorCodeInvalidRequest, "MCP install requires a definition and no prior revision or credentials")
 			}
 			definition := previous
 			if input.Definition != nil {
 				definition = *input.Definition
 			}
-			// Existing credential bindings are retained. Adding or changing slots
-			// belongs in the protected configuration form, never model arguments.
-			slots, retained := mcpSlots(definition), mcpSlots(previous)
-			preserved := definition.Kind == previous.Kind && len(slots) == len(retained)
-			seen := map[string]bool{}
-			for _, slot := range slots {
-				preserved = preserved && !seen[slot] && slices.Contains(retained, slot)
-				seen[slot] = true
-			}
-			if !preserved {
-				return protocol.Command{}, connectionFault(protocol.ErrorCodeInvalidRequest, "MCP updates must preserve transport and credential slots")
-			}
+			// Only exact matches within a transport may retain a binding.
+			// The store also checks command, arguments and URL before reuse.
 			secrets := map[string]protocol.PluginSettingsSecretUpdate{}
-			for _, slot := range slots {
-				secrets[slot] = protocol.PluginSettingsSecretUpdate{Kind: "keep"}
+			retained := mcpSlots(previous)
+			for _, slot := range mcpSlots(definition) {
+				kind := "clear"
+				if previous.Kind == definition.Kind && slices.Contains(retained, slot) {
+					kind = "keep"
+				}
+				secrets[slot] = protocol.PluginSettingsSecretUpdate{Kind: kind}
 			}
 			for _, slot := range input.ClearCredentials {
-				if !seen[slot] || secrets[slot].Kind == "clear" {
-					return protocol.Command{}, connectionFault(protocol.ErrorCodeInvalidRequest, "unknown or repeated MCP credential slot")
+				if secrets[slot].Kind != "keep" {
+					return protocol.Command{}, connectionFault(protocol.ErrorCodeInvalidRequest, "expected an existing, retained credential slot only once")
 				}
 				secrets[slot] = protocol.PluginSettingsSecretUpdate{Kind: "clear"}
 			}
@@ -151,7 +174,33 @@ func (node *Node) mcpManager(inv *store.AgentInvocation) agentTool {
 			return map[string]any{"servers": servers}, nil
 		}
 		if info, found := dispatchPayload[protocol.PluginInfo](output.Data); found && output.Kind == "plugin" {
-			return mcpManagerSummary(info), nil
+			if info.McpSource == nil {
+				return nil, connectionFault(protocol.ErrorCodeInvalidRequest, "expected a standalone MCP package")
+			}
+			result := mcpManagerSummary(info)
+			if mcpPublicDefinition(*info.McpSource) {
+				result["definition"] = info.McpSource
+			} else {
+				result["definition_hidden"] = true
+			}
+			// Settings contain field IDs, not their secret values. A concurrent
+			// settings edit must not turn an already applied mutation into a failure.
+			if slots := mcpSlots(*info.McpSource); len(slots) != 0 && info.Settings != nil {
+				ref := plugins.PackageReference(info)
+				settings, err := node.agentCommand(ctx, inv, protocol.Command{Kind: "read_plugin_settings", Data: &protocol.CommandReadPluginSettingsPayload{Package: ref}}, mcpInventoryLost)
+				if state, ok := dispatchPayload[protocol.PluginSettingsState](settings.Data); err == nil && ok && state.Package == ref {
+					missing := slices.Clone(slots)
+					for _, key := range state.Configured {
+						if title := info.Settings.Properties[key].Title; title != nil {
+							if i := slices.Index(missing, *title); i >= 0 {
+								missing = slices.Delete(missing, i, i+1)
+							}
+						}
+					}
+					result["unconfigured_slots"] = missing
+				}
+			}
+			return result, nil
 		}
 		return nil, connectionFault(protocol.ErrorCodeInvalidRequest, "unexpected MCP management result")
 	}
@@ -163,15 +212,16 @@ func (node *Node) mcpManager(inv *store.AgentInvocation) agentTool {
 	}}
 	name := map[string]any{"type": "string", "pattern": "^mcp-.+"}
 	revision := map[string]any{"type": "integer", "minimum": 1}
-	parameters := actionSchema([]string{"list", "install", "update", "uninstall"}, []map[string]any{
+	parameters := actionSchema([]string{"list", "inspect", "install", "update", "uninstall"}, []map[string]any{
 		objectSchema(map[string]any{}),
+		objectSchema(map[string]any{"name": name}, "name"),
 		objectSchema(map[string]any{"name": name, "definition": definition}, "name", "definition"),
 		objectSchema(map[string]any{"name": name, "expected_revision": revision, "definition": definition, "clear_credentials": slots}, "name", "expected_revision"),
 		objectSchema(map[string]any{"name": name, "expected_revision": revision}, "name", "expected_revision"),
 	})
 	return agentTool{
 		name:        "manage_mcp",
-		description: "Manage MCP servers on this execution Node: list declarations without starting servers, or install/update/uninstall standalone entries using their current revision. Definition env/headers contain credential slot names only. Never include private values in tool arguments, URLs or command arguments; use the protected configuration form. Existing secrets and enabled state are retained on update unless clear_credentials explicitly names a slot. OAuth still requires interactive authorization. Plan permits only list. Changes affect future captures, not this turn's tools. Do not replay uncertain mutations.",
+		description: "Manage MCP on this execution Node. List servers or inspect a standalone name for its definition and revision (also in Plan). Install, update or uninstall standalone servers. Update uses expected_revision and an optional complete replacement definition, including transport, args and all env/header names. Omitted slots are removed. New, renamed or transport-switched slots start empty. Matching credentials stay bound to their original command, args or URL. Use clear_credentials only to intentionally discard retained values. For unconfigured_slots or hidden definitions, direct the user to Configure on the MCP tool row. Never put secrets in chat, tool arguments, URLs or command lines. OAuth is interactive. Changes apply to future turns. Do not replay uncertain mutations.",
 		parameters:  parameters, readOnly: plan, lost: mcpInventoryLost, prepare: prepare, project: project,
 	}
 }

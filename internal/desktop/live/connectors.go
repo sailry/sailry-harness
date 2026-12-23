@@ -112,6 +112,9 @@ func (r *Runtime) followConnectorPackages() {
 // readConnectorPackages reads every installed package once per pass. A call
 // during a pass asks for one more pass instead of a concurrent one.
 func (r *Runtime) readConnectorPackages() {
+	if editor := r.App.Settings.Floating; editor != nil && editor.Section == settings.Connectors && editor.Kind == "mcp" {
+		return
+	}
 	page := r.currentSettingsPage(settings.Connectors)
 	if page == nil {
 		return

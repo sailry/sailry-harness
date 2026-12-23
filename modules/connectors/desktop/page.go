@@ -2,6 +2,7 @@ package desktop
 
 import (
 	"slices"
+	"strings"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -27,29 +28,60 @@ func Page() settings.NativePage {
 		},
 		Render: render,
 		OpenEditor: func(model *settings.Model, kind, id string) bool {
-			if kind != "account" || id == "" || !model.Live {
+			if id == "" || !model.Live {
 				return false
 			}
 			p := pageFor(model)
-			p.connector = connectorEditor{open: true, query: id, direct: true, fields: map[string]string{}}
+			switch kind {
+			case "account":
+				p.connector = connectorEditor{open: true, query: id, direct: true, fields: map[string]string{}}
+			case "mcp":
+				if !strings.HasPrefix(id, "mcp-") || id == "mcp-" {
+					return false
+				}
+				p.mcp = mcpEditor{open: true, loading: true, original: "mcp:" + id, name: strings.TrimPrefix(id, "mcp-")}
+			default:
+				return false
+			}
 			p.update()
 			return true
 		},
+		EditorOpen: func(model *settings.Model) bool {
+			p := pageFor(model)
+			p.observe()
+			return p.editorOpen()
+		},
 		Dialogs: func(c *ui.Context, model *settings.Model) bool {
 			p := pageFor(model)
-			e := &p.connector
-			if e.open && e.kind == nil && e.direct {
-				id := e.query + "/" + e.query
-				if k := p.connType(id); k != nil && k.Enabled {
+			if p.mcp.open {
+				mcpDialog(c, p)
+				return true
+			}
+			ready := settings.ObserveValue(model, func() string {
+				e := &p.connector
+				if e.open && e.kind == nil && e.direct {
+					id := e.query + "/" + e.query
+					if k := p.connType(id); k != nil && k.Enabled {
+						return id
+					}
+				}
+				return ""
+			})
+			ui.Dynamic(func() {
+				if id := ready(); id != "" && p.connector.open && p.connector.kind == nil {
 					p.addCredentials(&preview.Service{Type: id})
 				}
-			}
-			connectorDialog(c, p)
+				connectorDialog(c, p)
+			})
 			connectorAuthorizationDialog(c, p)
-			a := model.ConnectorActions
-			return e.open || a != nil && (a.Authorization.Open || a.Consent != nil && a.Consent.Open)
+			return p.editorOpen()
 		},
 	}
+}
+
+func (p *page) editorOpen() bool {
+	a := p.ConnectorActions
+	return p.mcp.open || p.connector.open || a != nil && (a.Authorization.Open || a.Consent != nil && a.Consent.Open)
 }
 
 type page struct {

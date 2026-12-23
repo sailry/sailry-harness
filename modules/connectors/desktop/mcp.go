@@ -30,7 +30,8 @@ type mcpEditor struct {
 	revision  uint64
 	// source is the transport the saved server has: a credential saved for
 	// a command does not carry over to a URL, nor one for a URL to a command.
-	source int
+	source                   int
+	sourceCommand, sourceURL string
 	// declared is a plugin's own server: its name and transport are fixed.
 	declared bool
 	// loading is the saved configuration being read and unread that the
@@ -71,7 +72,17 @@ func (e *mcpEditor) mark(i int) *slotMark {
 // kept reports whether saving keeps the slot's saved credential: nothing
 // typed over it, under the name and the kind of transport it was saved for.
 func (e *mcpEditor) kept(i int) bool {
-	return e.pinned(i) && (e.source == 0) == (e.transport == 0)
+	return e.pinned(i) && e.sameTarget(e.transport, e.command, e.url)
+}
+
+func (e *mcpEditor) sameTarget(transport int, command, url string) bool {
+	if transport != e.source {
+		return false
+	}
+	if transport == 0 {
+		return command == e.sourceCommand
+	}
+	return url == e.sourceURL
 }
 
 // pinned reports whether the slot still names its saved credential with no
@@ -120,7 +131,7 @@ func (m *page) configurePackage(s *preview.Service) {
 func (m *page) editServer(s *preview.Service, saved []string) {
 	x := s.Servers[0]
 	m.mcp = mcpEditor{open: true, original: s.ID, revision: s.Revision, name: s.Name, transport: x.Transport,
-		source: x.Transport, command: x.Command, args: slices.Clone(x.Args), url: x.URL}
+		source: x.Transport, sourceCommand: x.Command, sourceURL: x.URL, command: x.Command, args: slices.Clone(x.Args), url: x.URL}
 	for _, slot := range x.Env {
 		mark := slotMark{}
 		if slices.Contains(saved, slot.Key) {
@@ -198,6 +209,8 @@ func serverEditor(c *ui.Context, m *page) {
 		locked := e.locked()
 		transport := ui.NewSignal(e.transport)
 		local := ui.NewSignal(e.transport == 0)
+		command, address := draft(&e.command), draft(&e.url)
+		sameTarget := ui.NewMemo(func() bool { return e.sameTarget(transport.Get(), command.Get(), address.Get()) })
 		ui.Watch(transport.Get, func(next, _ int) {
 			previous := e.transport
 			e.transport = next
@@ -217,15 +230,15 @@ func serverEditor(c *ui.Context, m *page) {
 			ui.Dynamic(func() {
 				if local.Get() {
 					kit.Field(c, "command", t("mcp_command"), "", func() {
-						ui.TextInput(draft(&e.command)).Key("input").Label(t("mcp_command")).Placeholder(t("mcp_command_hint")).Style(style.Width(style.Fill), style.Font("monospace")).Disabled(locked)
+						ui.TextInput(command).Key("input").Label(t("mcp_command")).Placeholder(t("mcp_command_hint")).Style(style.Width(style.Fill), style.Font("monospace")).Disabled(locked)
 					})
 					e.arguments(c)
 				} else {
 					kit.Field(c, "url", t("mcp_url"), "", func() {
-						ui.TextInput(draft(&e.url)).Key("input").Label(t("mcp_url")).Placeholder(t("mcp_url_hint")).Style(style.Width(style.Fill)).Disabled(locked)
+						ui.TextInput(address).Key("input").Label(t("mcp_url")).Placeholder(t("mcp_url_hint")).Style(style.Width(style.Fill)).Disabled(locked)
 					})
 				}
-				e.credentials(c)
+				e.credentials(c, sameTarget.Get)
 			})
 		})
 		if e.details && e.detail != "" {
@@ -361,7 +374,7 @@ func (e *mcpEditor) arguments(c *ui.Context) {
 	})
 }
 
-func (e *mcpEditor) credentials(c *ui.Context) {
+func (e *mcpEditor) credentials(c *ui.Context, sameTarget func() bool) {
 	title, field, add, example := "mcp_environment", "env", "mcp_add_environment", "API_KEY"
 	if e.transport != 0 {
 		title, field, add, example = "mcp_headers", "headers", "mcp_add_header", "Authorization"
@@ -377,13 +390,13 @@ func (e *mcpEditor) credentials(c *ui.Context) {
 		name := ui.TextInput(key)
 		name.Key("name").Label(i18n.T(c, "mcp_slot_name")).Placeholder(example).Style(style.Width(style.Percent(34)), style.MinWidth(0)).Disabled(locked)
 		saved := e.mark(i).saved
-		canKeep := saved != "" && (e.source == 0) == (e.transport == 0)
+
 		ui.Box().Key("value").Style(style.Grow(1), style.MinWidth(0)).Children(func() {
 			value := mcpValue(func() *string { return &e.slots[i].Value })
 			shown := mcpValue(func() *bool { return &e.mark(i).shown })
 			input := kit.SecretInput(c, value, shown, kit.SecretInputProps{Label: i18n.T(c, "mcp_slot_value"), Disabled: locked})
 			input.Placeholder(func() string {
-				if canKeep && strings.TrimSpace(key.Get()) == saved && value.Get() == "" {
+				if saved != "" && sameTarget() && strings.TrimSpace(key.Get()) == saved && value.Get() == "" {
 					return i18n.T(c, "mcp_secret_saved")
 				}
 				return i18n.T(c, "form_secret_hint")

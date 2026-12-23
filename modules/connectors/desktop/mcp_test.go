@@ -69,6 +69,24 @@ func checkMCPTransportFields(t *testing.T, width int, locale string) {
 	if header.Y < url.Y+url.H || header.X != url.X || !tt.HasText(label("mcp_headers")) || locale == "zh-CN" && !tt.HasText("headers") || tt.HasText(m.mcp.original) {
 		t.Fatalf("headers must follow the address in one column: %+v %+v", url, header)
 	}
+	choose("plugins_sse")
+	if len(m.mcp.draft().Keep) != 0 || control(ui.RoleTextField, "mcp_slot_value").Placeholder == label("mcp_secret_saved") {
+		t.Fatal("credential would move to another transport")
+	}
+	choose("plugins_http")
+	if len(m.mcp.draft().Keep) != 1 || control(ui.RoleTextField, "mcp_slot_value").Placeholder != label("mcp_secret_saved") {
+		t.Fatal("saved binding lost after switching back")
+	}
+	tt.ClickAt(control(ui.RoleTextField, "mcp_url").Bounds.Center())
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("https://other.test/mcp")
+	tt.Frame()
+	if len(m.mcp.draft().Keep) != 0 || control(ui.RoleTextField, "mcp_slot_value").Placeholder == label("mcp_secret_saved") {
+		t.Fatal("credential would move to another URL")
+	}
+	tt.Key(ui.Cmd, ui.KeyA)
+	tt.Type("https://example.test/mcp")
+	tt.Frame()
 	press("mcp_add_header")
 	tt.Type("X-Client")
 	tt.Frame()
@@ -109,5 +127,43 @@ func checkMCPTransportFields(t *testing.T, width int, locale string) {
 	choose("plugins_stdio")
 	if d := m.mcp.draft(); !slices.Equal(d.Server.Env, []preview.EnvVar{{Key: "EXAMPLE_API_KEY", Value: "fixture-secret"}}) {
 		t.Fatal("local draft was lost")
+	}
+}
+
+func TestInlineMCPProtectedEntry(t *testing.T) {
+	m := settings.NewModel(preview.SettingsData())
+	m.Live = true
+	var draft settings.MCPDraft
+	m.ConnectorActions = &settings.ConnectorActions{SaveMCP: func(d settings.MCPDraft, done func(bool)) { draft = d; done(true) }}
+	page := Page()
+	if !page.OpenEditor(m, "mcp", "mcp-example") {
+		t.Fatal("open")
+	}
+	tt := uitest.New(func(c *ui.Context) { i18n.Bind(c, testCatalog); page.Dialogs(c, m) }, 820, 780, 1, "en", ui.TesterOptions{})
+	defer tt.Close()
+	defer uitest.CheckSignals(t, tt)
+	tt.Advance(time.Second)
+	label := func(k string) string { return testCatalog.In("en", k) }
+	m.OpenMCPConfiguration(settings.MCPConfiguration{Service: preview.Service{ID: "mcp:mcp-example", Revision: 12, Name: "example", Servers: []preview.Server{{Transport: 1, URL: "https://fixture.test/mcp", Env: []preview.EnvVar{{Key: "Authorization"}}}}}})
+	tt.Frame()
+	tt.Advance(time.Second)
+	field, ok := tt.AccessByRole(ui.RoleTextField, label("mcp_slot_value"))
+	if !ok || field.Disabled {
+		t.Fatal("missing protected field")
+	}
+	tt.ClickAt(field.Bounds.Center())
+	tt.Type("Bearer private-fixture")
+	tt.Frame()
+	m.Refresh()
+	tt.Frame()
+	if tt.HasText("Bearer private-fixture") {
+		t.Fatal("credential was visible")
+	}
+	if err := tt.Click(label("settings_save")); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if draft.Service != "mcp:mcp-example" || draft.Revision != 12 || len(draft.Server.Env) != 1 || draft.Server.Env[0].Value != "Bearer private-fixture" || pageFor(m).mcp.open {
+		t.Fatal("credential save lost its draft or target")
 	}
 }

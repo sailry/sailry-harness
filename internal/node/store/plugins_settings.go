@@ -233,6 +233,15 @@ func savePluginSettings(ctx context.Context, db *sql.Conn, info *protocol.Plugin
 			return protocol.PluginSettingsState{}, invalid("unsupported secret update")
 		}
 	}
+	// Removing a standalone MCP slot is also a credential removal.
+	// Purge its old values just as for an explicit clear.
+	if info.McpSource != nil {
+		for name, secret := range stored.Slots {
+			if _, retained := info.Settings.Properties[name]; !retained && secret != nil {
+				cleared = append(cleared, name)
+			}
+		}
+	}
 	for _, name := range cleared {
 		if err := clearPluginSecretHistory(ctx, db, info.Summary.Name, name); err != nil {
 			return protocol.PluginSettingsState{}, err

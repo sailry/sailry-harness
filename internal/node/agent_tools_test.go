@@ -522,6 +522,7 @@ func TestAgentManagementTools(t *testing.T) {
 				return [][3]string{
 					{"ocr-readback", "read_tool_output", `{"output":` + string(ref) + `,"offset":0}`},
 					{"mcp-list", "manage_mcp", `{"action":"list"}`},
+					{"mcp-inspect", "manage_mcp", `{"action":"inspect","name":"mcp-fixture"}`},
 					{"mcp-update", "manage_mcp", `{"action":"update","name":"mcp-fixture","expected_revision":` + field(t, current, "mcp-install", "revision") + `,"clear_credentials":["TOKEN"]}`},
 					{"plugin-remove", "manage_plugins", `{"action":"uninstall","name":"mcp-fixture","expected_revision":1}`},
 					{"edit", "edit_agent", `{"id":"` + id + `","expected_revision":"` + revision + `","description":"Reviews changes"}`},
@@ -582,6 +583,7 @@ func TestAgentManagementTools(t *testing.T) {
 			"ocr-install":     {"local model is not registered"},
 			"ocr-remove":      {"local model is not registered"},
 			"mcp-list":        {`"servers":[`, `"name":"mcp-fixture"`},
+			"mcp-inspect":     {`"command":"fixture-mcp"`, `"args":["serve"]`, `"env":["TOKEN"]`, `"unconfigured_slots":["TOKEN"]`},
 			"mcp-update":      {`"name":"mcp-fixture"`, `"credential_slots":["TOKEN"]`, `"standalone":true`},
 			"plugin-remove":   {"use manage_skills or manage_mcp for standalone packages"},
 			"edit":            {`"description":"Reviews changes"`, `"revision":"2"`},
@@ -646,8 +648,26 @@ func TestAgentManagementTools(t *testing.T) {
 		// authorized: the two refused package removals fail before approval,
 		// and list_agents, list_teams, the roster and the OCR listing are
 		// read-only and never ask.
-		if len(approvals) != 21 {
+		// The mixed MCP manager includes a separate inspection call.
+		if len(approvals) != 22 {
 			t.Fatalf("full permission recorded %d approvals", len(approvals))
+		}
+		var editable []string
+		for _, entry := range history.Page.Entries {
+			for _, part := range entry.Parts {
+				result, ok := dispatchPayload[protocol.ConversationPartToolResultPayload](part.Data)
+				if !ok || result.Name != "manage_mcp" || result.ID == nil || result.Summary == nil || result.Summary.Resolved == nil {
+					continue
+				}
+				resolved := result.Summary.Resolved
+				if resolved.Output != nil && resolved.Output.Preview == "mcp-fixture" && resolved.Input.Summary != nil && resolved.Input.Summary.Text == resolved.Output.Preview {
+					editable = append(editable, *result.ID)
+				}
+			}
+		}
+		slices.Sort(editable)
+		if !slices.Equal(editable, []string{"mcp-inspect", "mcp-install", "mcp-update"}) {
+			t.Fatalf("unexpected MCP configuration targets: %v", editable)
 		}
 		body, err := json.Marshal(history)
 		if err != nil {

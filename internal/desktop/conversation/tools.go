@@ -596,6 +596,18 @@ func (cache *turnCache) readDetail(rail ui.Element, call Call) *ui.Signal[*Outpu
 
 // row is one call: its body is its output.
 func (s *State) row(c *ui.Context, call Call) {
+	if call.ConfigureMCP && s.OpenMCP != nil {
+		session, open := s.renderSession, s.OpenMCP
+		ui.Row().Key("mcp-"+call.ID).Style(style.Align(style.Start), style.Gap(8), style.MaxWidth(style.Fill)).Children(func() {
+			ui.Column().Style(style.MinWidth(0), style.Shrink(1)).Children(func() { s.toolRow(c, call) })
+			kit.Action(c, icons.Settings2, i18n.T(c, "plugins_configure")+" "+call.Detail, false).Key("configure").OnClick(func() { open(c, session, call.Detail) })
+		})
+		return
+	}
+	s.toolRow(c, call)
+}
+
+func (s *State) toolRow(c *ui.Context, call Call) {
 	call = normalizeCallOutput(call)
 	// A call whose loaded output has nothing to draw does not open: its
 	// row already says all there is.
