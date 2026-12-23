@@ -195,7 +195,7 @@ func (s *State) ProjectDirectory(c *ui.Context, title, host string, create func(
 // menu is ProjectDirectory.
 func (s *State) ProjectDirectoryMenu(c *ui.Context, title, host string, create func(), menu func(string, *ui.Menu) bool, children func(string, bool)) {
 	group := kit.SidebarGroup{Key: "projects", Title: title, Art: groupIcons["projects"], Open: s.opened("projects"), AddProject: create,
-		Actions: func(color st.Color) { s.sortMenu(c, color) },
+		Actions: func(color st.Color) { ui.Dynamic(func() { s.sortMenu(c, color) }) },
 	}
 	group.Draw(c, func() {
 		ui.Column().Style(st.Gap(rowGap)).Children(func() {

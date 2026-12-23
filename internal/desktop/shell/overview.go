@@ -44,7 +44,7 @@ func (a *App) publishOverview(c *ui.Context, key string, o *composer.Overview) *
 			}
 		})
 	})
-	entry.title = i18n.T(c, "reference_group_context")
+	ui.Watch(func() string { return i18n.T(c, "reference_group_context") }, func(title, _ string) { entry.title = title })
 	entry.observe(o)
 	return entry
 }

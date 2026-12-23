@@ -170,9 +170,11 @@ func (a *App) header(c *ui.Context, f frame) {
 				})
 			})
 			ui.Show(func() bool { a.Observe(); return a.Preview && !a.Demo() }, func() {
-				tag := ui.Row().Key("preview").Style(style.Radius(999), style.Shrink(0), style.Background(func() style.Color { return theme.Of(c).Background }))
-				kit.Tooltip(c, tag, i18n.T(c, "preview_notice"))
-				tag.Children(func() { kit.Tag(c, i18n.T(c, "preview")) })
+				ui.Dynamic(func() {
+					tag := ui.Row().Key("preview").Style(style.Radius(999), style.Shrink(0), style.Background(func() style.Color { return theme.Of(c).Background }))
+					kit.Tooltip(c, tag, i18n.T(c, "preview_notice"))
+					tag.Children(func() { kit.Tag(c, i18n.T(c, "preview")) })
+				})
 			})
 			ui.Show(func() bool { return panelRoom.Get() > 0 }, func() {
 				row := ui.Row().Key("panel-tabs").Style(style.Height(HeaderHeight), style.Shrink(0), style.Align(style.Center), style.Overflow(style.Clip), style.Dynamic(func() style.Attr { return style.Width(panelRoom.Get()) }))
@@ -335,8 +337,10 @@ func (a *App) conversationActions(c *ui.Context, cv *preview.Conversation, size 
 	if !hasActions(cv) {
 		return
 	}
-	kit.IconButtonHint(c, icons.Search, i18n.T(c, "chat_search"), a.hint("conversation.find"), size, a.Messages.SearchOpenIn(cv.ID)).
-		Key("find").OnClick(a.action(func() { a.Messages.OpenSearch(cv.ID) }))
+	ui.Dynamic(func() {
+		kit.IconButtonHint(c, icons.Search, i18n.T(c, "chat_search"), a.hint("conversation.find"), size, a.Messages.SearchOpenIn(cv.ID)).
+			Key("find").OnClick(a.action(func() { a.Messages.OpenSearch(cv.ID) }))
+	})
 	entry := a.overviewEntry(cv.ID)
 	var overview *composer.Overview
 	if entry.state.Open() {

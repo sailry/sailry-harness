@@ -171,12 +171,14 @@ func (a *App) paneHeader(c *ui.Context, t panes.Target) {
 		} else if pane != nil && pane.HeaderActions != nil {
 			pane.HeaderActions(a, c, t.ID, 28)
 		}
-		a.paneSizeButton(c, t, false)
-		label := i18n.T(c, "pane_drag")
-		drag := kit.GhostLook(c, ui.ButtonBase().Key("pane-drag").Label(label), false).Style(s.Size(28), s.Cursor(s.CursorGrab))
-		kit.Tooltip(c, drag, label)
-		drag.Drag(panes.Drag{Target: t})
-		kit.DragChip(c, drag, a.paneTitle(c, t), func() { ui.Icon(icons.Move).Style(s.FontSize(kit.IconFont)) })
-		kit.IconButton(c, icons.Close, i18n.T(c, "close"), 28, false).Key("pane-close").OnClick(a.action(func() { a.closePane(c, t) }))
+		ui.Dynamic(func() {
+			a.paneSizeButton(c, t, false)
+			label := i18n.T(c, "pane_drag")
+			drag := kit.GhostLook(c, ui.ButtonBase().Key("pane-drag").Label(label), false).Style(s.Size(28), s.Cursor(s.CursorGrab))
+			kit.Tooltip(c, drag, label)
+			drag.Drag(panes.Drag{Target: t})
+			kit.DragChip(c, drag, a.paneTitle(c, t), func() { ui.Icon(icons.Move).Style(s.FontSize(kit.IconFont)) })
+			kit.IconButton(c, icons.Close, i18n.T(c, "close"), 28, false).Key("pane-close").OnClick(a.action(func() { a.closePane(c, t) }))
+		})
 	})
 }
