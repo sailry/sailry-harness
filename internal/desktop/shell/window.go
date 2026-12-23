@@ -284,8 +284,9 @@ func (a *App) route() pageRoute {
 	k := pageRoute{page: a.Page}
 	switch a.Page {
 	case ConversationPage:
-		k.messages, k.tree, k.enlarged = a.Messages, a.panes.Displayed(), a.panes.enlargedFrame
+		k.messages, k.tree = a.Messages, a.panes.Displayed()
 		if k.tree == nil {
+			k.enlarged = a.panes.enlargedFrame
 			k.active = a.panes.Active
 			if k.active.Kind == panes.Session || k.active.Kind == "" {
 				k.active = session(a.Sidebar.Selected)

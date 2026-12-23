@@ -287,3 +287,55 @@ func TestSplitStreamKeepsSiblingState(t *testing.T) {
 		})
 	}
 }
+
+func TestSplitEnlargeRetainsStreamingNeighbor(t *testing.T) {
+	a, tt, feeds := splitInteractionFixture(t)
+	defer checkShellSignals(t, tt)
+	left, right := session(a.Sidebar.Selected), session("other")
+	cv := a.Data.Find(right.ID)
+	cv.Status = viewmodel.Running
+	cv.Turns = slices.Clone(cv.Turns)
+	cv.Turns[len(cv.Turns)-1].Reply = conversation.Reply{Status: conversation.Running, Phase: conversation.Generating,
+		Blocks: []conversation.Block{{Kind: conversation.TextBlock, Text: "Streaming beside the active pane"}}}
+	feed := feeds[right.ID]
+	feed.generation++
+	a.NotifySession(right.ID)
+	settle(tt)
+	neighbor := *a.panes.handle(right)
+	if !neighbor.Valid() || !tt.HasText("Streaming beside the active pane") {
+		t.Fatal("missing streaming pane")
+	}
+	for i := range 6 {
+		turns := slices.Clone(cv.Turns)
+		answer := fmt.Sprintf("Streaming beside the active pane %d", i)
+		turns[len(turns)-1].Reply.Blocks = []conversation.Block{{Kind: conversation.TextBlock, Text: answer}}
+		cv.Turns = turns
+		feed.generation++
+		a.NotifySession(right.ID)
+		var button ui.Rect
+		if i%2 == 0 {
+			rows := paneRows(tt)
+			if len(rows) != 2 {
+				t.Fatalf("step %d found %d pane headers", i, len(rows))
+			}
+			button = rows[0][i18n.In("en", "shortcut_pane_enlarge")]
+		} else if restore, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "pane_restore")); ok {
+			button = restore.Bounds
+		}
+		if button.W <= 0 {
+			t.Fatalf("missing size button at step %d", i)
+		}
+		tt.ClickAt(button.Center())
+		tt.Frame()
+		if (a.panes.enlarged == left) != (i%2 == 0) {
+			t.Fatalf("wrong pane at step %d: %v", i, a.panes.enlarged)
+		}
+		if !neighbor.Valid() || neighbor != *a.panes.handle(right) {
+			t.Fatalf("step %d replaced the streaming neighbor", i)
+		}
+		tt.Advance(120 * time.Millisecond)
+		if !tt.HasText(answer) || len(a.sessions) != 2 {
+			t.Fatalf("stale or duplicated feed at step %d: %d sessions", i, len(a.sessions))
+		}
+	}
+}

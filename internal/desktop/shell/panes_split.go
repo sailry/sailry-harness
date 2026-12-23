@@ -50,11 +50,9 @@ func (a *App) split(c *ui.Context) bool {
 func (a *App) paneNode(c *ui.Context, n *panes.Node, gap func() float32) {
 	if n.Leaf() {
 		t := n.Target
-		if t.Kind != panes.Session || a.panes.enlargedFrame == t {
-			a.paneView(c, t, true)
-		} else {
-			ui.DynamicOn(func() paneSource { return a.paneSource(t) }, func(paneSource) { a.paneView(c, t, true) })
-		}
+		// Lifting one leaf into the floating layer only swaps that leaf
+		// with its placeholder. Sibling lists retain their mount and focus.
+		ui.DynamicOn(func() paneSource { return a.paneSource(t) }, func(paneSource) { a.paneView(c, t, true) })
 		return
 	}
 	keys := make([]any, len(n.Children))
@@ -77,14 +75,15 @@ func (a *App) paneNode(c *ui.Context, n *panes.Node, gap func() float32) {
 // A saved split target only names the session ID. Switching to its twin
 // on another host replaces that leaf, leaving the other panes mounted.
 type paneSource struct {
-	target    panes.Target
-	node      string
-	available bool
+	target      panes.Target
+	node        string
+	available   bool
+	placeholder bool
 }
 
 func (a *App) paneSource(t panes.Target) paneSource {
 	a.Observe()
-	source := paneSource{target: t}
+	source := paneSource{target: t, placeholder: a.panes.enlargedFrame == t}
 	if cv := a.paneSession(t); cv != nil {
 		source.node, source.available = cv.Node, true
 	}
