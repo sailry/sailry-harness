@@ -93,7 +93,6 @@ type providerEditor struct {
 	billingRateBase *uint32
 	advanced        bool
 	models          []*modelDraft
-	removed         int // models taken out, part of a model row's identity (mcpEditor.removed)
 	def             int
 	probing         bool
 	saving          bool // probing is the save's, not a discovery's

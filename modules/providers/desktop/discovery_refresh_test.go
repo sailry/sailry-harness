@@ -148,3 +148,98 @@ func TestDiscoveryRetainsExpandedModel(t *testing.T) {
 		t.Fatal("context input points at an old draft")
 	}
 }
+
+func TestProviderDiscoveryDuringCatalogUpdatesAndModelEdits(t *testing.T) {
+	s := settings.NewLive()
+	s.SetNativePages([]settings.NativePage{Page()})
+	s.Open(settings.Providers)
+	m := For(s)
+	m.Catalog.Updated = true
+	channel := preview.Channel{ID: "example", Name: "Gateway"}
+	for i := range 32 {
+		channel.Models = append(channel.Models, preview.ChannelModel{ID: fmt.Sprintf("standard-%02d", i)})
+	}
+	m.Channels = []preview.Channel{channel}
+	e := &m.provider
+	e.edit(m, &channel)
+	var finish func([]preview.ChannelModel)
+	m.ProviderActions.Discover = func(_ settings.ProviderDraft, done func([]preview.ChannelModel)) { finish = done }
+	tt := uitest.New(func(c *ui.Context) {
+		i18n.Bind(c, testCatalog)
+		settings.Page(c, s, nil, settings.Look{})
+	}, 1250, 945, 1, "en", ui.TesterOptions{})
+	defer tt.Close()
+	defer checkProviderSignals(t, tt)
+	tt.Frame()
+	tt.Advance(time.Second)
+	button := func(key string) ui.Point {
+		t.Helper()
+		for _, b := range tt.AccessAll() {
+			if b.Role == ui.RoleButton && b.Name == testCatalog.In("en", key) && !b.Offscreen && !b.Disabled {
+				return b.Bounds.Center()
+			}
+		}
+		t.Fatalf("missing button %q", key)
+		return ui.Point{}
+	}
+	step := func(name string, run func()) {
+		t.Helper()
+		start := len(tt.Remakes())
+		run()
+		tt.Frame()
+		tt.Advance(50 * time.Millisecond)
+		for _, r := range tt.Remakes()[start:] {
+			if r.Remade() && r.Retired >= len(channel.Models) {
+				t.Errorf("%s remounted the form or catalog: %+v", name, r)
+			}
+		}
+	}
+	for i := range 4 {
+		step("press discovery", func() {
+			pt := button("provider_discover")
+			tt.Press(pt, 0)
+			m.Channels[0].Revision++
+			m.Refresh()
+			tt.Frame()
+			tt.Release(pt)
+		})
+		if finish == nil || !e.probing {
+			t.Fatal("catalog refresh lost discovery press")
+		}
+		step("finish discovery", func() {
+			m.SetBusy(settings.BusyCatalog, i%2 == 0)
+			finish([]preview.ChannelModel{{ID: fmt.Sprintf("auto-%d", i)}})
+			finish = nil
+		})
+		if e.probing || len(e.models) != 33+i {
+			t.Fatal("lost discovered models")
+		}
+	}
+	first, second := e.models[0], e.models[1]
+	step("remove model", func() {
+		row, ok := tt.AccessByRole(ui.RoleButton, first.id)
+		if !ok {
+			t.Fatal("missing first model")
+		}
+		// The nested remove action is at the trailing edge of the model row.
+		tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W - 30, Y: row.Bounds.Center().Y})
+	})
+	if len(e.models) != 35 || e.models[0] != second || e.models[0] == first {
+		t.Fatal("wrong model removed")
+	}
+	step("change default", func() {
+		row, ok := tt.AccessByRole(ui.RoleButton, "standard-02")
+		if !ok {
+			t.Fatal("missing moved model")
+		}
+		tt.ClickAt(ui.Point{X: row.Bounds.X + row.Bounds.W - 70, Y: row.Bounds.Center().Y})
+	})
+	if e.def != 1 || e.models[e.def].id != "standard-02" {
+		t.Fatal("stale model index after deletion")
+	}
+	step("add model", func() { tt.ClickAt(button("provider_add_model")) })
+	if len(e.models) != 36 || !e.models[35].open {
+		t.Fatal("missing draft")
+	}
+
+}

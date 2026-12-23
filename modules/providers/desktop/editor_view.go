@@ -615,6 +615,7 @@ func providerForm(c *ui.Context, m *Controller, e *providerEditor) {
 func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 	t := func(k string) string { return i18n.T(c, k) }
 	ui.Column().Key("model-settings").Style(style.Width(style.Fill), style.Gap(12)).Children(func() {
+		filter := draft(&e.modelQuery)
 		ui.Row().Key("models-heading").Style(style.Gap(8), style.Wrap(true), style.Align(style.Center)).Children(func() {
 			count := ui.NewMemo(func() int { e.discovered.Get(); return len(e.models) })
 			ui.Dynamic(func() {
@@ -673,24 +674,29 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 					return
 				}
 				// A model typed in starts with the tags a save gives it.
-				e.modelQuery = ""
+				filter.Set("")
 				e.models = append(e.models, &modelDraft{open: true, focusID: true})
-				m.updateEditor()
+				e.discovered.Notify()
 			})
 		})
 		label := t("model_library_query")
-		filter := draft(&e.modelQuery)
 		ui.SearchField(filter).Key("model-search").Label(label).Placeholder(label).Style(style.Width(style.Fill))
-		// Structural edits start a new editor scope. Within that scope the
-		// draft index is stable even when an ID is being edited.
-		selected := ui.NewSignal(e.def)
-		defaults := ui.NewSelector(selected)
-		matches := ui.NewMemoFunc(func() []int {
+		// Discovery merges into the same draft. Its address stays stable
+		// when the user edits an ID or removes an earlier model.
+		selection := ui.NewSignal(struct{}{})
+		defaults := ui.NewSelector(ui.NewMemo(func() *modelDraft {
+			selection.Get()
+			e.discovered.Get()
+			if e.def >= 0 && e.def < len(e.models) {
+				return e.models[e.def]
+			}
+			return nil
+		}))
+		matches := ui.NewMemoFunc(func() []*modelDraft {
 			e.discovered.Get()
 			query := strings.ToLower(strings.TrimSpace(filter.Get()))
-			indices := make([]int, 0, len(e.models))
-			for i := range e.models {
-				d := e.models[i]
+			rows := make([]*modelDraft, 0, len(e.models))
+			for _, d := range e.models {
 				// Keep the row mounted while the user edits the ID that matched.
 				if !d.open || d.matchedQuery != query {
 					d.matchedQuery = ""
@@ -699,11 +705,11 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 					if d.open {
 						d.matchedQuery = query
 					}
-					indices = append(indices, i)
+					rows = append(rows, d)
 				}
 			}
-			return indices
-		}, slices.Equal[[]int])
+			return rows
+		}, slices.Equal)
 		empty := ui.NewMemo(func() string {
 			if len(matches.Get()) != 0 {
 				return ""
@@ -719,20 +725,16 @@ func providerModels(c *ui.Context, m *Controller, e *providerEditor) {
 				return
 			}
 			settings.ModalList(c, "models", "", "", "", len(e.models), func() {
-				ui.For(matches, func(i int) int { return i }, func(i int) {
+				ui.For(matches, func(d *modelDraft) *modelDraft { return d }, func(d *modelDraft) {
 					title := ui.NewMemo(func() string {
 						e.discovered.Get()
-						d := e.models[i]
 						if d.id == d.model.ID && d.model.Name != "" {
 							return d.model.Name
 						}
 						return d.id
 					})
 					ui.Dynamic(func() {
-						providerModel(c, m, e, i, title.Get(), defaults.Is(i), func() {
-							e.def = i
-							selected.Set(i)
-						})
+						providerModel(c, m, e, d, title.Get(), defaults.Is(d), selection.Notify)
 					})
 				})
 			}, nil)
@@ -804,7 +806,7 @@ func providerHostSelect(c *ui.Context, hosts []settings.ProviderHost, e *provide
 
 // providerModel is the model's title, Default, its check to make it the
 // default and its removal; open, its ID, context limit and reasoning efforts.
-func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, title string, selected bool, selectDefault func()) {
+func providerModel(c *ui.Context, m *Controller, e *providerEditor, row *modelDraft, title string, selected bool, changedDefault func()) {
 	p := theme.Of(c)
 	t := func(k string) string { return i18n.T(c, k) }
 	if title == "" {
@@ -814,12 +816,8 @@ func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, title
 	if selected {
 		meta = t("provider_model_default")
 	}
-	// Discovery may extend the slice. Keep disclosure local and resolve
-	// the current row on interaction instead of capturing its old address.
-	open := e.models[i].open
-	settings.ListRow{Meta: meta, Expanded: &open, OnClick: func() {
-		open = !open
-		e.models[i].open = open
+	settings.ListRow{Meta: meta, Expanded: &row.open, OnClick: func() {
+		row.open = !row.open
 	},
 		Trailing: func() {
 			tip := t("provider_set_default")
@@ -830,15 +828,20 @@ func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, title
 			if selected {
 				b.Style(style.TextColor(p.Success), style.Opacity(1))
 			}
-			b.OnClick(selectDefault)
+			b.OnClick(func() {
+				if i := slices.Index(e.models, row); i >= 0 {
+					e.def = i
+					changedDefault()
+				}
+			})
 		},
 		Remove: func() {
-			if e.probing {
+			i := slices.Index(e.models, row)
+			if e.probing || i < 0 {
 				return
 			}
 			e.models = slices.Delete(e.models, i, i+1)
-			e.removed++
-			defer m.updateEditor()
+			defer e.discovered.Notify()
 			switch {
 			case e.def == i:
 				e.def = 0
@@ -850,7 +853,6 @@ func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, title
 			ui.Column().Style(style.Width(style.Fill)).Disabled(e.discovering).DimDisabled(false).Children(func() {
 				// Draft addresses survive discovery appends. Rebind only when
 				// the catalog changed fields outside the capability controls.
-				row := e.models[i]
 				version := ui.NewMemo(func() uint64 { e.discovered.Get(); return row.formVersion })
 				ui.Dynamic(func() {
 					version.Get()
@@ -860,7 +862,7 @@ func providerModel(c *ui.Context, m *Controller, e *providerEditor, i int, title
 				})
 			})
 		},
-	}.Render(c, [2]int{e.removed, i}, title)
+	}.Render(c, row, title)
 }
 
 // modelForm is the model ID, the context limit with its common sizes, and the
