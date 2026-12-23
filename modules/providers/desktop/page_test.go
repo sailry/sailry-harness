@@ -175,13 +175,15 @@ func TestMissingProviderMetadataKeepsEditorDraft(t *testing.T) {
 }
 
 func TestBundledProviderCatalogLabel(t *testing.T) {
-	m := testController()
+	s := settings.New()
+	m := For(s)
 	m.Catalog = viewmodel.Catalog{Bundled: true}
 	tester := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
-		catalog(c, m)
+		Page().HeadingActions(c, s)
 	}, 1000, 600, 1, "en", ui.TesterOptions{})
 	t.Cleanup(tester.Close)
+	defer checkProviderSignals(t, tester)
 	tester.Frame()
 	if !tester.HasText(testCatalog.In("en", "provider_catalog_bundled")) || tester.HasText(testCatalog.In("en", "provider_catalog_updated")) || !tester.HasText(testCatalog.In("en", "provider_catalog_never")) {
 		t.Fatalf("bundled data was represented as a network refresh: %q", tester.Texts())
@@ -235,12 +237,13 @@ func TestCatalogUpdateIsBusyUntilFinished(t *testing.T) {
 }
 
 func TestCatalogOmitsConversationLimits(t *testing.T) {
-	m := testController()
+	s := settings.New()
 	tester := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
-		catalog(c, m)
+		Page().HeadingActions(c, s)
 	}, 1000, 600, 1, "en", ui.TesterOptions{})
 	t.Cleanup(tester.Close)
+	defer checkProviderSignals(t, tester)
 	tester.Frame()
 	for _, key := range []string{"settings_compaction_threshold", "teams_concurrency"} {
 		if tester.HasText(testCatalog.In("en", key)) {

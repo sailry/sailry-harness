@@ -210,9 +210,10 @@ func TestProviderTargetRowsRequireSelectableHost(t *testing.T) {
 			tt := uitest.New(func(c *ui.Context) {
 				i18n.Bind(c, testCatalog)
 				theme.Apply(c, "", theme.Dark)
-				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { providerTargets(c, m, e) })
+				ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() { ui.Dynamic(func() { providerTargets(c, m, e) }) })
 			}, 640, 400, 1, "en", ui.TesterOptions{})
 			t.Cleanup(tt.Close)
+			defer checkProviderSignals(t, tt)
 			tt.Frame()
 			text := strings.Join(tt.Texts(), "\n")
 			for _, key := range []string{"provider_hosts"} {
@@ -285,9 +286,10 @@ func TestProviderMenuCanRemoveLegacyHostChannel(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(20)).Children(func() { channelRow(c, m, &channel) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(20)).Children(func() { ui.Dynamic(func() { channelRow(c, m, &channel) }) })
 	}, 800, 400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 	t.Cleanup(tt.Close)
+	defer checkProviderSignals(t, tt)
 	tt.Frame()
 	if strings.Contains(strings.Join(tt.Texts(), "\n"), testCatalog.In("en", "configuration_follow_from_source")) {
 		t.Fatal("the channel row included an obsolete source badge")
@@ -333,9 +335,10 @@ func TestManagedChannelIsReadOnlyAndHidesMenuAndMissingKeyStatus(t *testing.T) {
 	tt := uitest.New(func(c *ui.Context) {
 		i18n.Bind(c, testCatalog)
 		theme.Apply(c, "", theme.Dark)
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(20)).Children(func() { channelRow(c, m, &channel) })
+		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Style(style.Padding(20)).Children(func() { ui.Dynamic(func() { channelRow(c, m, &channel) }) })
 	}, 800, 400, 1, "en", ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 	t.Cleanup(tt.Close)
+	defer checkProviderSignals(t, tt)
 	tt.Frame()
 	if _, ok := tt.AccessByRole(ui.RoleMenuButton, testCatalog.In("en", "more")); ok {
 		t.Fatal("managed channel must not render edit/delete menu button")

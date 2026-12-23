@@ -21,9 +21,10 @@ func TestProviderEditor(t *testing.T) {
 		m.Brands = []preview.Brand{{ID: "cli", Name: "CLI", Methods: []preview.Method{{ID: "local", Auth: preview.AuthNone}}}}
 		tester := uitest.New(func(c *ui.Context) {
 			i18n.Bind(c, testCatalog)
-			brandPicker(c, m, "", m.ProviderBrands, nil, nil, nil)
+			m.Picker(c, func() {}, nil)
 		}, 900, 900, 1, "en", ui.TesterOptions{})
 		t.Cleanup(tester.Close)
+		defer checkProviderSignals(t, tester)
 		tester.Frame()
 		labels := tester.Texts()
 		if !slices.Contains(labels, testCatalog.In("en", "provider_access_no_key")) || slices.Contains(labels, testCatalog.In("en", "provider_access_key")) {

@@ -4,11 +4,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
+	"github.com/sailry/sailry-harness/internal/desktop/uitest"
 )
 
 func TestMemoryEditorUsesLoadedRevisionAndIgnoresRetiredCallbacks(t *testing.T) {
@@ -41,6 +41,7 @@ func TestMemoryEditorUsesLoadedRevisionAndIgnoresRetiredCallbacks(t *testing.T) 
 		settings.Page(c, s, nil, settings.Look{})
 	}, 960, 850, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: true, ReduceMotion: true}})
 	t.Cleanup(view.Close)
+	defer uitest.CheckSignals(t, view)
 	view.SetLocale("en")
 	view.Frame()
 	click := func(label string) {
@@ -118,13 +119,10 @@ func TestMemoryBotFilterAndOwnershipLabels(t *testing.T) {
 	view := ui.NewTesterWith(func() {
 		c := ui.Current()
 		i18n.Bind(c, catalog)
-		ui.Column().Style(style.Width(style.Fill), style.Height(style.Fill)).Children(func() {
-			st := memoryPageFor(s.Model)
-			renderToolbar(c, s, st, m)
-			renderCatalog(c, s, st, m)
-		})
+		render(c, s)
 	}, 1350, 800, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true}})
 	t.Cleanup(view.Close)
+	defer uitest.CheckSignals(t, view)
 	view.SetLocale("en")
 	view.Frame()
 	for _, label := range []string{"Global", "Atlas", "Reviewer", "Bot deleted"} {
