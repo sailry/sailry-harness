@@ -515,13 +515,6 @@ func (a *App) syncWindow(c *ui.Context) {
 		a.MountPanel()
 	}
 	a.handOverFocus(c)
-	a.panes.enlargedFrame = a.panes.enlarged
-	if target := a.panes.enlargedFocus; target != (panes.Target{}) {
-		a.panes.enlargedFocus = panes.Target{}
-		if a.Page == ConversationPage && a.panes.Active == target {
-			a.Composer(target.ID).Focus()
-		}
-	}
 	if (a.Page == ConversationPage && (a.sampled() || a.panels.mounted == boundConversation)) || a.hasModulePagePanel() {
 		a.syncPanel()
 	}
@@ -1030,10 +1023,6 @@ func (a *App) page(c *ui.Context) {
 		return
 	}
 	if cv := a.SelectedConversation(); cv != nil {
-		if t := session(cv.ID); a.panes.enlargedFrame == t {
-			a.enlargedSlot(c, t)
-			return
-		}
 		a.conversation(c, cv, a.mainPane)
 	}
 }

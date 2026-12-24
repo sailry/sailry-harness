@@ -301,7 +301,8 @@ func TestSplitEnlargeRetainsStreamingNeighbor(t *testing.T) {
 	feed.generation++
 	a.NotifySession(right.ID)
 	settle(tt)
-	neighbor := *a.panes.handle(right)
+	active, neighbor := *a.panes.handle(left), *a.panes.handle(right)
+	leftRect, rightRect := active.Bounds(), neighbor.Bounds()
 	if !neighbor.Valid() || !tt.HasText("Streaming beside the active pane") {
 		t.Fatal("missing streaming pane")
 	}
@@ -334,8 +335,111 @@ func TestSplitEnlargeRetainsStreamingNeighbor(t *testing.T) {
 			t.Fatalf("step %d replaced the streaming neighbor", i)
 		}
 		tt.Advance(120 * time.Millisecond)
-		if !tt.HasText(answer) || len(a.sessions) != 2 {
+		if !active.Valid() || active != *a.panes.handle(left) {
+			t.Fatalf("step %d replaced the enlarged conversation", i)
+		}
+		if i%2 == 0 {
+			got := active.Bounds()
+			if !layoutNear(got.X, leftRect.X) || !layoutNear(got.X+got.W, rightRect.X+rightRect.W) || tt.HasText(answer) {
+				t.Fatalf("enlarged pane did not take the entire split: %v, original panes %v and %v", got, leftRect, rightRect)
+			}
+		} else if active.Bounds() != leftRect || neighbor.Bounds() != rightRect || !tt.HasText(answer) {
+			t.Fatalf("step %d did not restore the original layout with the latest reply", i)
+		}
+		if len(a.sessions) != 2 {
 			t.Fatalf("stale or duplicated feed at step %d: %d sessions", i, len(a.sessions))
+		}
+	}
+}
+
+func TestSplitZoomPreservesReadingAndDraft(t *testing.T) {
+	a, tt, _ := splitInteractionFixture(t)
+	defer checkShellSignals(t, tt)
+	left, right := session(a.Sidebar.Selected), session("other")
+	var field, log ui.Rect
+	for _, item := range tt.AccessAll() {
+		if item.Bounds.X < a.panes.handle(right).Bounds().X {
+			continue
+		}
+		if item.Role == ui.RoleTextField && item.Name == i18n.In("en", "composer") {
+			field = item.Bounds
+		}
+		if item.Role == ui.RoleLog {
+			log = item.Bounds
+		}
+	}
+	if field.W <= 0 || log.W <= 0 {
+		t.Fatal("missing right pane controls")
+	}
+	tt.ClickAt(field.Center())
+	tt.Type("keep pending text")
+	settle(tt)
+	tt.Scroll(log.Center(), 0, -800)
+	settle(tt)
+	list := a.Messages.List(right.ID)
+	first, last := list.Visible()
+	if list.AtEnd() || a.Composer(right.ID).Draft != "keep pending text" {
+		t.Fatal("could not prepare inactive pane")
+	}
+	rows := paneRows(tt)
+	tt.ClickAt(rows[0][i18n.In("en", "shortcut_pane_enlarge")].Center())
+	settle(tt)
+	if a.panes.enlarged != left || a.panes.Active != left || !a.panes.handle(left).FocusWithin() {
+		t.Fatal("inactive pane did not take focus")
+	}
+	for _, item := range tt.AccessAll() {
+		if item.Role == ui.RoleSplitter && item.Name == "" {
+			t.Fatal("splitter still accessible")
+		}
+	}
+	tt.Type("active text")
+	settle(tt)
+	if a.Composer(left.ID).Draft != "active text" {
+		t.Fatal("typing did not go to the enlarged conversation")
+	}
+	restore, ok := tt.AccessByRole(ui.RoleButton, i18n.In("en", "pane_restore"))
+	if !ok {
+		t.Fatal("no restore button")
+	}
+	tt.ClickAt(restore.Bounds.Center())
+	settle(tt)
+	if a.Composer(right.ID).Draft != "keep pending text" || a.Composer(left.ID).Draft != "active text" {
+		t.Fatal("lost draft")
+	}
+	if lo, hi := list.Visible(); lo != first || hi != last || list != a.Messages.List(right.ID) {
+		t.Fatalf("reading position changed from %d..%d to %d..%d", first, last, lo, hi)
+	}
+}
+
+func TestSplitZoomNested(t *testing.T) {
+	a, tt, _ := splitInteractionFixture(t)
+	defer checkShellSignals(t, tt)
+	left, right, lower := session(a.Sidebar.Selected), session("other"), session("lower")
+	cv := *a.Data.Find(right.ID)
+	cv.ID = lower.ID
+	cv.Title = "Lower pane"
+	a.Data.Unassigned = append(a.Data.Unassigned, &cv)
+	if !a.panes.Drop(right, lower, panes.Bottom) {
+		t.Fatal("nested split failed")
+	}
+	a.focusPane(lower)
+	a.Notify()
+	settle(tt)
+	tree := a.panes.Displayed()
+	before := map[panes.Target]ui.Rect{}
+	for _, target := range []panes.Target{left, right, lower} {
+		before[target] = a.panes.handle(target).Bounds()
+	}
+	a.toggleEnlarged(a.context, lower)
+	settle(tt)
+	if got := a.panes.handle(lower).Bounds(); !layoutNear(got.X, before[left].X) || !layoutNear(got.W, a.mainPane.Bounds().W) || !layoutNear(got.H, before[left].H) || !layoutNear(got.Y, before[left].Y) {
+		t.Fatalf("nested zoom got %v in %v", got, a.mainPane.Bounds())
+	}
+	a.toggleEnlarged(a.context, lower)
+	settle(tt)
+	for target, old := range before {
+		if got := a.panes.handle(target).Bounds(); got != old || tree != a.panes.Displayed() {
+			t.Fatalf("restoring %v: got %v want %v", target, got, old)
 		}
 	}
 }

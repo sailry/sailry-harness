@@ -44,7 +44,7 @@ func TestDockSplitBoundDimensionsRetainPanes(t *testing.T) {
 			}
 			return []float32{240, 300}
 		}
-		DockSplitFunc(c, false, gap.Get, sizes, minimums, []any{"a", "b"}, func(i int) {
+		DockSplitFunc(c, false, gap.Get, sizes, minimums, []any{"a", "b"}, nil, func(i int) {
 			mounts++
 			ui.Text([]string{"A", "B"}[i]).Style(s.Width(s.Fill))
 			if i == 0 {

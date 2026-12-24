@@ -31,9 +31,6 @@ var splitKeys = []struct {
 	at  panes.Placement
 }{{ui.KeyRight, panes.Right}, {ui.KeyLeft, panes.Left}, {ui.KeyUp, panes.Top}, {ui.KeyDown, panes.Bottom}}
 
-// enlargedInset is the enlarged pane's margin inside the window's body.
-const enlargedInset = 12
-
 // newConversationFrom opens a fresh conversation where from is, in its
 // project or without one, and selects it with the focus in its composer. It
 // is never the location's unsent draft, which may be from itself: a new tab

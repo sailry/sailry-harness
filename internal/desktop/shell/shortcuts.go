@@ -157,8 +157,6 @@ func (a *App) closeFocused(c *ui.Context) {
 	case a.workspaceSlots().Close != nil && a.workspaceHeaderPane.FocusWithin(),
 		(a.workspaceSlots().Close != nil || a.documentPage()) && a.workspaceTabsPane.FocusWithin():
 		a.closePageTab(c)
-	case a.panes.enlarged.ID != "" && a.panes.handle(a.panes.enlarged).FocusWithin():
-		a.closePane(c, a.panes.enlarged)
 	case a.mainPane.FocusWithin():
 		switch {
 		case a.Page == ConversationPage && (a.panes.Displayed() != nil || a.HasWorkspacePane(a.panes.Active.Kind)):

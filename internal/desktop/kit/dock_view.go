@@ -10,13 +10,18 @@ import (
 // sizes in place and notifies the caller once when the drag ends. Resizing
 // the window only adjusts displayed shares. Neither remounts pane content.
 func DockSplit(c *ui.Context, vertical bool, gap float32, sizes, minimums []float32, keys []any, pane func(i int), resized ...func()) ui.Element {
-	return DockSplitFunc(c, vertical, func() float32 { return gap }, sizes, func() []float32 { return minimums }, keys, pane, resized...)
+	return DockSplitFunc(c, vertical, func() float32 { return gap }, sizes, func() []float32 { return minimums }, keys, nil, pane, resized...)
 }
 
 // DockSplitFunc binds the handle width and pane minimums without remounting
 // the panes. A drag writes the displayed shares back to sizes immediately;
 // resized callbacks run once on release or cancellation if anything changed.
-func DockSplitFunc(c *ui.Context, vertical bool, gap func() float32, sizes []float32, minimums func() []float32, keys []any, pane func(i int), resized ...func()) ui.Element {
+// only selects one visible child or returns -1 for the full split. Hiding
+// siblings and handles preserves their mounted contents and saved shares.
+func DockSplitFunc(c *ui.Context, vertical bool, gap func() float32, sizes []float32, minimums func() []float32, keys []any, only func() int, pane func(i int), resized ...func()) ui.Element {
+	if only == nil {
+		only = func() int { return -1 }
+	}
 	var stack ui.Element
 	if vertical {
 		stack = ui.Column()
@@ -44,7 +49,10 @@ func DockSplitFunc(c *ui.Context, vertical bool, gap func() float32, sizes []flo
 	return stack.Children(func() {
 		for i := range sizes {
 			if i > 0 {
-				dockHandle(c, vertical, gap, i, func(delta float32) bool {
+				dockHandle(c, vertical, gap, i, func() bool { return only() >= 0 }, func(delta float32) bool {
+					if ui.Untrack(only) >= 0 {
+						return false
+					}
 					current := shares.Peek()
 					if !resizeDock(vertical, current, limits.Peek(), i, room.Peek(), delta) {
 						return false
@@ -55,19 +63,28 @@ func DockSplitFunc(c *ui.Context, vertical bool, gap func() float32, sizes []flo
 				}, resized)
 			}
 			minimum := func() float32 {
-				if vertical {
+				if vertical || only() >= 0 {
 					return 0
 				}
 				return limits.Get()[i]
 			}
-			ui.Column().Key(keys[i]).Style(s.Basis(0), s.Grow(func() float32 { return shares.Get()[i] }),
+			grow := func() float32 {
+				if only() >= 0 {
+					return 1
+				}
+				return shares.Get()[i]
+			}
+			ui.Column().Key(keys[i]).Hidden(func() bool {
+				selected := only()
+				return selected >= 0 && selected != i
+			}).Style(s.Basis(0), s.Grow(grow),
 				s.Shrink(1), s.MinWidth(minimum), s.MinHeight(0), s.Align(s.Stretch)).Children(func() { pane(i) })
 		}
 	})
 }
 
-func dockHandle(c *ui.Context, vertical bool, gap func() float32, i int, resize func(float32) bool, resized []func()) {
-	h := ui.Box().Key(dockKey{i}).Role(ui.RoleSplitter).Style(s.Shrink(0), s.ZIndex(1), s.Justify(s.Center), s.Align(s.Center))
+func dockHandle(c *ui.Context, vertical bool, gap func() float32, i int, hidden func() bool, resize func(float32) bool, resized []func()) {
+	h := ui.Box().Key(dockKey{i}).Hidden(hidden).Role(ui.RoleSplitter).Style(s.Shrink(0), s.ZIndex(1), s.Justify(s.Center), s.Align(s.Center))
 	if vertical {
 		h.Style(s.Height(gap), s.Cursor(s.CursorResizeNS))
 	} else {

@@ -36,11 +36,27 @@ func (a *App) split(c *ui.Context) bool {
 	}
 	viewport := ui.Row().Key("split-overflow").Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch))
 	size := viewport.Size()
+	zoom := a.splitZoom
+	scroll := ui.NewScrollState()
+	viewport.TrackScroll(scroll)
+	var offset float32
+	ui.Watch(zoom.Get, func(next, previous panes.Target) {
+		if next == (panes.Target{}) {
+			if previous != (panes.Target{}) {
+				scroll.ScrollTo(offset, 0)
+			}
+		} else if previous == (panes.Target{}) {
+			offset = ui.Untrack(scroll.X)
+		}
+	})
 	gap := ui.NewMemo(func() float32 { return cardGap / c.Zoom() })
 	viewport.Children(func() {
 		// The scroll axis is unbounded, so flex-grow alone would leave
 		// the content at its minimum even in a wide window.
 		ui.Column().Key("split-content").Style(s.Shrink(0), s.Align(s.Stretch), s.Width(func() float32 {
+			if zoom.Get() != (panes.Target{}) {
+				return size.Get().Width
+			}
 			return max(size.Get().Width, paneMinWidth(g, gap.Get()))
 		})).Children(func() { a.paneNode(c, g, gap.Get) })
 	})
@@ -50,15 +66,26 @@ func (a *App) split(c *ui.Context) bool {
 func (a *App) paneNode(c *ui.Context, n *panes.Node, gap func() float32) {
 	if n.Leaf() {
 		t := n.Target
-		// Lifting one leaf into the floating layer only swaps that leaf
-		// with its placeholder. Sibling lists retain their mount and focus.
 		ui.DynamicOn(func() paneSource { return a.paneSource(t) }, func(paneSource) { a.paneView(c, t, true) })
 		return
 	}
 	keys := make([]any, len(n.Children))
+	// Follow the selected leaf through both horizontal and vertical splits.
+	branches := make(map[panes.Target]int)
 	for i, ch := range n.Children {
-		keys[i] = ch.Targets()[0]
+		targets := ch.Targets()
+		keys[i] = targets[0]
+		for _, t := range targets {
+			branches[t] = i
+		}
 	}
+	zoom := a.splitZoom
+	only := ui.NewMemo(func() int {
+		if i, ok := branches[zoom.Get()]; ok {
+			return i
+		}
+		return -1
+	})
 	minimums := func() []float32 {
 		g := gap()
 		widths := make([]float32, len(n.Children))
@@ -67,7 +94,7 @@ func (a *App) paneNode(c *ui.Context, n *panes.Node, gap func() float32) {
 		}
 		return widths
 	}
-	kit.DockSplitFunc(c, n.Axis == panes.Column, gap, n.Sizes, minimums, keys, func(i int) {
+	kit.DockSplitFunc(c, n.Axis == panes.Column, gap, n.Sizes, minimums, keys, only.Get, func(i int) {
 		a.paneNode(c, n.Children[i], gap)
 	}, a.Notify)
 }
@@ -75,15 +102,14 @@ func (a *App) paneNode(c *ui.Context, n *panes.Node, gap func() float32) {
 // A saved split target only names the session ID. Switching to its twin
 // on another host replaces that leaf, leaving the other panes mounted.
 type paneSource struct {
-	target      panes.Target
-	node        string
-	available   bool
-	placeholder bool
+	target    panes.Target
+	node      string
+	available bool
 }
 
 func (a *App) paneSource(t panes.Target) paneSource {
 	a.Observe()
-	source := paneSource{target: t, placeholder: a.panes.enlargedFrame == t}
+	source := paneSource{target: t}
 	if cv := a.paneSession(t); cv != nil {
 		source.node, source.available = cv.Node, true
 	}
@@ -95,10 +121,6 @@ func (a *App) paneView(c *ui.Context, t panes.Target, header bool) {
 	col := ui.Column().Key(t).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch))
 	if header {
 		col = a.contentCard(c, col)
-	}
-	if w.enlargedFrame == t {
-		col.Children(func() { a.enlargedSlot(c, t) })
-		return
 	}
 	a.pane(c, col, w.handle(t), nil, func() { a.closePane(c, t) })
 	if w.pendingFocus == t && w.Active == t {
@@ -170,8 +192,11 @@ func (a *App) paneHeader(c *ui.Context, t panes.Target) {
 		} else if pane != nil && pane.HeaderActions != nil {
 			pane.HeaderActions(a, c, t.ID, 28)
 		}
+		zoom := a.splitZoom
+		ui.DynamicOn(func() bool { return zoom != nil && zoom.Get() == t }, func(enlarged bool) {
+			a.paneSizeButton(c, t, enlarged)
+		})
 		ui.Dynamic(func() {
-			a.paneSizeButton(c, t, false)
 			label := i18n.T(c, "pane_drag")
 			drag := kit.GhostLook(c, ui.ButtonBase().Key("pane-drag").Label(label), false).Style(s.Size(28), s.Cursor(s.CursorGrab))
 			kit.Tooltip(c, drag, label)

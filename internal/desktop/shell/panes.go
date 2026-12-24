@@ -27,13 +27,8 @@ type workspace struct {
 	groupFocus map[panes.Target]panes.Target
 	// splits counts the panes split off (Usage).
 	splits int
-	// enlarged is the conversation floating over the window's body
-	// (pane_keys.go), none when zero; its layout stays as it was.
+	// enlarged selects the only visible leaf without editing the saved tree.
 	enlarged panes.Target
-	// Keep one placement for the entire build: shortcuts can move a pane
-	// after its original control has already bound the focus handle.
-	enlargedFrame panes.Target
-	enlargedFocus panes.Target
 	// created counts the preview's conversations opened by the pane keys
 	// (sampleConversation).
 	created int

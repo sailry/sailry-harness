@@ -249,7 +249,7 @@ func testPaneKeysOutsideConversation(t *testing.T) {
 	}
 }
 
-// Cmd+M floats the focused pane over the layout, which keeps its tree and
+// Cmd+M hides the other panes while keeping the split tree and
 // shares; Cmd+M again, the menu's Minimize or choosing another conversation
 // puts it back.
 func testPaneEnlarge(t *testing.T) {
@@ -268,15 +268,15 @@ func testPaneEnlarge(t *testing.T) {
 	if a.panes.Displayed() != group || !slices.Equal(group.Sizes, sizes) {
 		t.Fatal("enlarging changed the layout under it")
 	}
-	if n := len(paneRows(tt)); n != 1 {
-		t.Fatalf("%d pane headers under the enlarged pane, want the other one", n)
+	if rows := paneRows(tt); len(rows) != 1 || rows[0][restore].W <= 0 {
+		t.Fatalf("expected only the enlarged header, got %v", rows)
 	}
-	// Only a fresh press may restore the floating pane.
+	// Only a fresh press may restore the enlarged pane.
 	tt.KeyRepeat(ui.Cmd, ui.KeyM)
 	if a.panes.enlarged != session(preview.Big) {
-		t.Fatal("repeated Cmd+M restored the floating pane")
+		t.Fatal("repeated Cmd+M restored the enlarged pane")
 	}
-	// The composer kept the focus in the floating pane: Cmd+M puts it back.
+	// The composer kept the focus in the enlarged pane: Cmd+M puts it back.
 	tt.Key(ui.Cmd, ui.KeyM)
 	tt.Frame()
 	if a.panes.enlarged != (panes.Target{}) {

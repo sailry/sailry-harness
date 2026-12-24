@@ -23,6 +23,7 @@ type windowUI struct {
 	prompt            *ui.Signal[*closing]
 	geometry          *ui.Memo[frame]
 	columnRevision    *ui.Signal[uint64]
+	splitZoom         *ui.Signal[panes.Target]
 	shortcutHints     *ui.Signal[uint64]
 	panelOverview     *overviewMount
 	surface           func(ui.Element) ui.Element
@@ -157,6 +158,7 @@ func (a *App) View(c *ui.Context) {
 	settle.Stop()
 	ui.Watch(share.Get, func(v, _ float32) { a.ListShare = v })
 	ui.Watch(diff.Get, func(v, _ bool) { a.DiffSplit = v })
+	a.splitZoom = ui.NewSignal(a.panes.enlarged)
 	ui.Watch(requests.Get, func(n, _ uint64) {
 		if n != 0 {
 			diff.Set(a.DiffSplit)
@@ -164,6 +166,7 @@ func (a *App) View(c *ui.Context) {
 		}
 		// Initial controller delivery publishes signals just like later ones.
 		a.syncWindow(c)
+		a.splitZoom.Set(a.panes.enlarged)
 		if n == 0 {
 			return
 		}
@@ -224,7 +227,6 @@ func (a *App) View(c *ui.Context) {
 				a.nav(c)
 				ui.DynamicOn(a.route, func(route pageRoute) { a.mountPage(c, route) })
 				a.details(c)
-				ui.DynamicOn(func() paneSource { return a.paneSource(a.panes.enlargedFrame) }, func(paneSource) { a.enlargedPane(c) })
 			})
 		})
 	})
@@ -275,7 +277,7 @@ type pageRoute struct {
 	overview           *ProjectOverview
 	messages           *conversation.State
 	tree               *panes.Node
-	active, enlarged   panes.Target
+	active             panes.Target
 	available          bool
 }
 
@@ -286,7 +288,6 @@ func (a *App) route() pageRoute {
 	case ConversationPage:
 		k.messages, k.tree = a.Messages, a.panes.Displayed()
 		if k.tree == nil {
-			k.enlarged = a.panes.enlargedFrame
 			k.active = a.panes.Active
 			if k.active.Kind == panes.Session || k.active.Kind == "" {
 				k.active = session(a.Sidebar.Selected)
