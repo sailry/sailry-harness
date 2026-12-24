@@ -40,6 +40,13 @@ func toolIdentity(call canonical.ToolRequest) canonical.ToolIdentity {
 	return canonical.ToolIdentity{ID: &call.ID, Name: call.Name, Arguments: call.Arguments}
 }
 
+func approvalIdentity(call canonical.ToolRequest, tool *Tool) canonical.ToolIdentity {
+	if tool != nil && tool.PrivateArguments {
+		return canonical.ToolIdentity{ID: &call.ID, Name: call.Name, Arguments: json.RawMessage(privateArgumentsMarker)}
+	}
+	return toolIdentity(call)
+}
+
 func (r *Runtime) callApprovalPending(ctx context.Context, inv *store.AgentInvocation, approval protocol.ConversationApproval, toolName string, args json.RawMessage) {
 	if r.onApprovalPending == nil {
 		return
@@ -63,7 +70,7 @@ func (r *Runtime) approval(x *execution, step context.Context, call canonical.To
 	err := r.db.Write(x.ctx, func(db *sql.Conn) error {
 		var changes []protocol.Event
 		var err error
-		value, changes, err = store.BeginApproval(x.ctx, db, x.inv.Run.Turn, toolIdentity(call), tool.Binding, r.clock.Now())
+		value, changes, err = store.BeginApproval(x.ctx, db, x.inv.Run.Turn, approvalIdentity(call, tool), tool.Binding, r.clock.Now())
 		if err != nil {
 			return err
 		}
