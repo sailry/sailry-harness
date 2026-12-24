@@ -2034,6 +2034,7 @@ chat_assets_unfold: 펼치기
 chat_assets_fold_all: 모든 그룹 접기
 chat_assets_unfold_all: 모든 그룹 펼치기
 chat_assets_show_more: 더 보기
+chat_assets_view_more: 더 보기
 chat_assets_back: 컨텍스트로 돌아가기
 chat_assets_progress: 작업 진행 상황
 chat_assets_output: 세션 결과물

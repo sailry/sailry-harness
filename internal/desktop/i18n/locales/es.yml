@@ -2034,6 +2034,7 @@ chat_assets_unfold: Expandir
 chat_assets_fold_all: Contraer todos los grupos
 chat_assets_unfold_all: Expandir todos los grupos
 chat_assets_show_more: Mostrar más
+chat_assets_view_more: Mostrar más
 chat_assets_back: Volver al contexto
 chat_assets_progress: Progreso de tareas
 chat_assets_output: Resultados de la sesión

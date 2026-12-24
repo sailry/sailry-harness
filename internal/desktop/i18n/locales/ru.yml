@@ -2034,6 +2034,7 @@ chat_assets_unfold: Развернуть
 chat_assets_fold_all: Свернуть все группы
 chat_assets_unfold_all: Развернуть все группы
 chat_assets_show_more: Показать ещё
+chat_assets_view_more: Показать ещё
 chat_assets_back: Вернуться к контексту
 chat_assets_progress: Ход выполнения задач
 chat_assets_output: Результаты сеанса

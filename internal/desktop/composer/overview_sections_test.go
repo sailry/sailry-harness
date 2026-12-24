@@ -55,7 +55,7 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 			sections := slices.Clone(sections)
 			all := en("chat_assets_all") + " 5"
 			if tc.docked {
-				all = en("chat_assets_show_more") + " 5"
+				all = en("chat_assets_view_more")
 				sections[1].row = child
 				for i, n := range []int{0, 1, 1, 5, 1} {
 					if n > 0 {
@@ -144,11 +144,11 @@ func TestOverviewSectionDisclosure(t *testing.T) {
 				_, ok := tt.AccessNamed(name)
 				return ok
 			}
-			if hasRow(last) || tt.HasText(child) != tc.docked {
+			if hasRow(last) != tc.docked || tt.HasText(child) != tc.docked {
 				t.Fatalf("the cap or subagent summary was bypassed: %q", tt.Texts())
 			}
-			click(all)
 			if popover {
+				click(all)
 				click(summary)
 			}
 			for _, item := range []struct{ heading, row, other string }{
@@ -257,8 +257,8 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 		t.Fatalf("a subagent row did not open its session: %q", child)
 	}
 
-	// Changes shown whole end in a fold row; Output stays capped.
-	fold, all, outputAll := en("chat_assets_fold"), en("chat_assets_show_more")+fmt.Sprintf(" %d", files), en("chat_assets_show_more")+" 5"
+	// Expanding changes leaves the five recent outputs visible.
+	fold, all, outputAll := en("chat_assets_fold"), en("chat_assets_show_more")+fmt.Sprintf(" %d", files), en("chat_assets_view_more")
 	if _, ok := tt.AccessByRole(ui.RoleButton, fold); ok {
 		t.Fatal("a capped list shows a fold row")
 	}
@@ -268,7 +268,7 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 		_, ok := tt.AccessByRole(ui.RoleButton, label)
 		return ok
 	}
-	if hasButton(all) || !hasButton(outputAll) || hasButton("Last artifact") {
+	if hasButton(all) || hasButton(outputAll) || !hasButton("Last artifact") {
 		t.Fatalf("showing the changes whole changed another section: %q", tt.Texts())
 	}
 	tt.Scroll(ui.Point{X: 200, Y: 400}, 0, 1000000)
@@ -279,7 +279,7 @@ func TestOverviewChildRowsAndChangesFold(t *testing.T) {
 		t.Fatalf("no fold row after the last change at the scrolled end: last %+v, fold %+v (found %v)", end, b, folds)
 	}
 	press(b.Bounds)
-	if tt.HasText("file39.go") || !tt.HasText("file00.go") || !hasButton(outputAll) {
+	if tt.HasText("file39.go") || !tt.HasText("file00.go") || hasButton(outputAll) || !hasButton("Last artifact") {
 		t.Fatalf("folding did not return the changes to their first rows: %q", tt.Texts())
 	}
 	if _, ok := tt.AccessByRole(ui.RoleButton, fold); ok {
@@ -377,7 +377,7 @@ func TestOverviewMoreRowMatchesExpandRow(t *testing.T) {
 	if !ok {
 		t.Fatalf("no expand row: %q", tt.Texts())
 	}
-	moreLabel := en("chat_assets_more")
+	moreLabel := en("chat_assets_view_more")
 	moreRow, ok := tt.AccessByRole(ui.RoleButton, moreLabel)
 	if !ok {
 		t.Fatalf("no Show earlier row: %q", tt.Texts())
@@ -386,6 +386,13 @@ func TestOverviewMoreRowMatchesExpandRow(t *testing.T) {
 		t.Fatalf("Show earlier bounds %+v do not match All row bounds %+v", moreRow.Bounds, allRow.Bounds)
 	}
 	if err := tt.Click(moreLabel); err != nil {
+		t.Fatal(err)
+	}
+	tt.Frame()
+	if len(loaded) != 0 || !tt.HasText(en("chat_assets_back")) {
+		t.Fatal("opening the history must not issue a cursorless read")
+	}
+	if err := tt.Click(en("chat_assets_more")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()

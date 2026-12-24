@@ -2034,6 +2034,7 @@ chat_assets_unfold: 展開
 chat_assets_fold_all: 收合所有群組
 chat_assets_unfold_all: 展開所有群組
 chat_assets_show_more: 顯示更多
+chat_assets_view_more: 查看更多
 chat_assets_back: 返回上下文
 chat_assets_progress: 任務進度
 chat_assets_output: 工作階段成果

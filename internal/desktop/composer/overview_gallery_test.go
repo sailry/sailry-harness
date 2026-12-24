@@ -79,7 +79,7 @@ func TestOverviewGalleryGridAndList(t *testing.T) {
 		theme.Apply(c, "", theme.Dark)
 		ui.Column().Style(style.Size(style.Fill)).Children(func() {
 			ui.Dynamic(func() { ui.Row().Style(style.Width(style.Fill)).Children(func() { s.galleryActions(c) }) })
-			ui.Dynamic(func() { s.galleryRevision().Get(); s.gallery(c, o, len(o.Output)) })
+			ui.Dynamic(func() { s.gallery(c, o, false) })
 		})
 	}, 318, 400, 1, "en", uitest.Quiet)
 	tt.Frame()
@@ -97,8 +97,8 @@ func TestOverviewGalleryGridAndList(t *testing.T) {
 	}
 	checkLabels := func() {
 		t.Helper()
-		if tt.HasText("22:18") || !slices.Contains(tt.Texts(), "one.png") || !tt.HasText("Notes") || tt.HasText("four.png") {
-			t.Fatalf("expected three short captions without timestamps: %q", tt.Texts())
+		if tt.HasText("22:18") || !slices.Contains(tt.Texts(), "one.png") || !tt.HasText("Notes") || !tt.HasText("four.png") {
+			t.Fatalf("expected four short captions without timestamps: %q", tt.Texts())
 		}
 	}
 	checkLabels()
@@ -142,7 +142,7 @@ func TestOverviewGalleryGridAndList(t *testing.T) {
 
 func TestOverviewGalleryResolvesOnlyVisibleTiles(t *testing.T) {
 	uitest.Parallel(t)
-	s := OverviewState{all: map[string]bool{"output": true}}
+	var s OverviewState
 	scroll := ui.NewScrollState()
 	var reads []string
 	o := &Overview{Session: true, Output: []OverviewAsset{
@@ -159,7 +159,7 @@ func TestOverviewGalleryResolvesOnlyVisibleTiles(t *testing.T) {
 		theme.Apply(c, "", theme.Light)
 		reads = reads[:0]
 		ui.ScrollView().Style(style.Size(style.Fill)).TrackScroll(scroll).Children(func() {
-			ui.Dynamic(func() { s.galleryRevision().Get(); s.gallery(c, o, len(o.Output)) })
+			ui.Dynamic(func() { s.gallery(c, o, false) })
 		})
 	}, 318, 96, "en")
 	tt.Frame()
@@ -174,8 +174,8 @@ func TestOverviewGalleryResolvesOnlyVisibleTiles(t *testing.T) {
 		t.Fatalf("visible tile requests %v, want last row", reads)
 	}
 	reads = reads[:0]
-	s.all["output"] = false
-	s.galleryRevision().Notify()
+	o.Output = o.Output[:3]
+	s.Publish()
 	tt.Frame()
 	tt.Frame()
 	if !slices.Equal(reads, []string{"one", "two", "three"}) {
@@ -186,7 +186,7 @@ func TestOverviewGalleryResolvesOnlyVisibleTiles(t *testing.T) {
 func TestOverviewGalleryRespondsToPaneWidth(t *testing.T) {
 	uitest.Parallel(t)
 	var s OverviewState
-	var shown int
+
 	o := &Overview{}
 	for i := range 51 {
 		name := fmt.Sprintf("file-%02d.md", i)
@@ -194,17 +194,14 @@ func TestOverviewGalleryRespondsToPaneWidth(t *testing.T) {
 	}
 	tt := uitest.Fast(func(c *ui.Context) {
 		theme.Apply(c, "", theme.Dark)
-		ui.Column().Style(style.Size(style.Fill)).Children(func() { ui.Dynamic(func() { s.galleryRevision().Get(); shown = s.gallery(c, o, len(o.Output)) }) })
+		ui.Column().Style(style.Size(style.Fill)).Children(func() { ui.Dynamic(func() { s.gallery(c, o, false) }) })
 	}, 320, 650, "en")
 	for _, tc := range []struct{ width, columns int }{{318, 3}, {724, 6}, {470, 4}, {970, 8}, {200, 1}, {226, 2}, {318, 3}} {
 		tt.Resize(float32(tc.width), 650)
 		tt.Frame()
 		tt.Frame()
-		if shown != tc.columns {
-			t.Fatalf("width=%d, gallery returned %d visible items, want %d", tc.width, shown, tc.columns)
-		}
 		wantW := float32(tc.width+9)/float32(tc.columns) - 9
-		for i, a := range o.Output {
+		for i, a := range o.Output[:tc.columns] {
 			button, ok := tt.AccessByRole(ui.RoleButton, a.Name)
 			if ok != (i < tc.columns) {
 				t.Fatalf("width=%d, item=%d, visible=%v", tc.width, i, ok)
@@ -218,18 +215,87 @@ func TestOverviewGalleryRespondsToPaneWidth(t *testing.T) {
 			}
 		}
 	}
-	s.all = map[string]bool{"output": true}
-	s.galleryRevision().Notify()
-	tt.Frame()
 	fourth, ok := tt.AccessByRole(ui.RoleButton, o.Output[3].Name)
-	if shown != len(o.Output) || !ok || fourth.Bounds.Y != 5+93+11 || fourth.Bounds.X != 0 {
-		t.Fatalf("expanded gallery returned %d, fourth tile %v", shown, fourth.Bounds)
+	if !ok || fourth.Bounds.Y != 5+93+11 || fourth.Bounds.X != 0 {
+		t.Fatalf("fourth tile %v", fourth.Bounds)
 	}
 	o.Output = o.Output[:1]
-	s.galleryRevision().Notify()
+	s.Publish()
 	tt.Frame()
 	b, _ := tt.AccessByRole(ui.RoleButton, o.Output[0].Name)
-	if shown != 1 || b.Bounds.W != 100 || b.Bounds.X != 0 {
+	if b.Bounds.W != 100 || b.Bounds.X != 0 {
 		t.Fatalf("single result stretched: %v", b.Bounds)
+	}
+}
+
+func TestOverviewRecentOutputsAndPagedHistory(t *testing.T) {
+	for _, list := range []bool{false, true} {
+		t.Run(fmt.Sprintf("list=%v", list), func(t *testing.T) {
+			s := OverviewState{Docked: true}
+			s.galleryList().Set(list)
+			o := &Overview{Session: true, ResolveThumbnail: func(id string, detail bool) *conversation.Image {
+				return &conversation.Image{ID: id}
+			}}
+			add := func(n int) {
+				for range n {
+					id := fmt.Sprintf("picture-%02d.png", len(o.Output)+1)
+					o.Output = append(o.Output, OverviewAsset{ID: id, Name: id, Picture: true})
+				}
+			}
+			var calls int
+			o.Load = func(more bool) {
+				if !more || s.historyScroll == nil {
+					t.Fatal("page requested outside history")
+				}
+				calls++
+			}
+			add(20)
+			tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Dark); OverviewPanel(c, &s, o) }, 358, 500, "zh-CN")
+			defer tt.Close()
+			defer uitest.CheckSignals(t, tt)
+			settle := func() {
+				for range 4 {
+					s.Publish()
+					tt.Frame()
+				}
+			}
+			settle()
+			if tt.HasText("查看更多") {
+				t.Fatal("exactly 20 items with no older page should have no history link")
+			}
+			o.More, o.Before = true, 101
+			settle()
+			s.scroll.ScrollTo(0, s.scroll.MaxY())
+			settle()
+			y := s.scroll.Y()
+			if calls != 0 || !tt.HasText("查看更多") || !tt.HasText("picture-20.png") || y <= 0 {
+				t.Fatalf("recent page: %d calls at %v: %q", calls, y, tt.Texts())
+			}
+			if err := tt.Click("查看更多"); err != nil {
+				t.Fatal(err)
+			}
+			settle()
+			if s.historyScroll == nil || s.historyScroll.Y() != 0 || calls != 0 {
+				t.Fatal("history did not open at the top")
+			}
+			s.historyScroll.ScrollTo(0, s.historyScroll.MaxY())
+			settle()
+			if calls != 1 {
+				t.Fatalf("history requested %d pages at the edge", calls)
+			}
+			add(26)
+			o.Before = 50
+			settle()
+			if calls != 1 {
+				t.Fatal("appending rows triggered another page")
+			}
+			if err := tt.Click("返回上下文"); err != nil {
+				t.Fatal(err)
+			}
+			settle()
+			if s.historyScroll != nil || s.scroll.Y() != y || !tt.Focused("查看更多") || !tt.HasText("picture-20.png") || tt.HasText("picture-21.png") || calls != 1 {
+				t.Fatalf("return: %d calls, scroll=%v want %v, texts=%q", calls, s.scroll.Y(), y, tt.Texts())
+			}
+		})
 	}
 }

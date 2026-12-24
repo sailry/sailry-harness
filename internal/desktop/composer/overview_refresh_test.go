@@ -88,6 +88,17 @@ func TestOverviewKeepsPressedInventoryDuringProgress(t *testing.T) {
 				s.scroll.ScrollTo(0, s.scroll.MaxY())
 				tt.Frame()
 				tt.Frame()
+				if tt.HasText("file-40.txt") || !tt.HasText("file-19.txt") {
+					t.Fatal("context did not stay capped at the 20 newest files")
+				}
+				if err := tt.Click(i18n.In("en", "chat_assets_view_more")); err != nil {
+					t.Fatal(err)
+				}
+				tt.Frame()
+				tt.Frame()
+				s.historyScroll.ScrollTo(0, s.historyScroll.MaxY())
+				tt.Frame()
+				tt.Frame()
 				if !tt.HasText("file-40.txt") {
 					t.Fatal("missing appended file at end of inventory")
 				}

@@ -13,7 +13,8 @@ import (
 func TestOverviewLargeInventory(t *testing.T) {
 	for _, mode := range []string{"grid", "list", "detail"} {
 		t.Run(mode, func(t *testing.T) {
-			s := OverviewState{Docked: true, all: map[string]bool{"output": true}}
+			s := OverviewState{Docked: true}
+			s.historyScroll = ui.NewScrollState()
 			o := &Overview{Session: true, ResolveThumbnail: func(id string, detail bool) *conversation.Image { return &conversation.Image{ID: id} }}
 			for i := range 1201 {
 				id := fmt.Sprintf("asset-%04d.png", i)
@@ -31,7 +32,7 @@ func TestOverviewLargeInventory(t *testing.T) {
 			for range 4 {
 				tt.Frame()
 			}
-			scroll := s.scroll
+			scroll := s.historyScroll
 			if mode == "detail" {
 				scroll = s.detailScroll
 			}

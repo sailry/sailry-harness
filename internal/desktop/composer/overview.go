@@ -129,7 +129,6 @@ type OverviewState struct {
 	registering        []overviewGroup
 	groupStatus        *ui.Signal[int]
 	revision           *ui.Signal[struct{}]
-	galleryVersion     *ui.Signal[uint64]
 	hasGroups, anyOpen bool
 	foldCommand        *bool
 
@@ -168,13 +167,6 @@ func (s *OverviewState) observeOverview() {
 		s.revision = ui.NewSignal(struct{}{}).OwnedWrite()
 	}
 	s.revision.Get()
-}
-
-func (s *OverviewState) galleryRevision() *ui.Signal[uint64] {
-	if s.galleryVersion == nil {
-		s.galleryVersion = ui.NewSignal(uint64(0))
-	}
-	return s.galleryVersion
 }
 
 // Open reports whether the popover shows.
@@ -397,6 +389,7 @@ func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
 			})
 		}, func() {
 			body := s.customBody(o)
+			history := overviewValue(s, func() *ui.ScrollState { return s.historyScroll })
 			ui.Dynamic(func() {
 				s.buildGroups(c, func() {
 					if body() {
@@ -404,6 +397,10 @@ func OverviewPanel(c *ui.Context, s *OverviewState, o *Overview) {
 						return
 					}
 					s.detailID, s.originID = "", ""
+					if scroll := history(); scroll != nil {
+						s.showHistory(c, o, scroll)
+						return
+					}
 					ui.ScrollView().Key("overview-body").TrackScroll(s.scroll).Style(style.Grow(1), style.Basis(0), style.Width(style.Fill), style.MinHeight(0), style.PaddingX(OverviewInset)).Scrollbars(false).Children(func() { s.body(c, o, false) })
 				})
 			})
@@ -460,12 +457,12 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		}
 		sections := map[string]*ui.Signal[uint64]{}
 		section := func(key, label string, count func() int, progress func() string, trailing func(), rows func()) {
-			revision := ui.NewSignal(uint64(0))
-			if !popover && key == "output" {
-				revision = s.galleryRevision()
-			}
-			sections[key] = revision
+			sections[key] = ui.NewSignal(uint64(0))
 			visible := func() bool { return count() > 0 }
+			if !popover && key == "output" {
+				// A sparse first page may contain only source files.
+				visible = overviewValue(s, func() bool { return len(o.Output) > 0 || o.More })
+			}
 			if !popover {
 				if s.disclosures == nil {
 					s.disclosures = make(map[string]*ui.Signal[bool])
@@ -584,20 +581,10 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		// A foldable section shown whole ends in a row folding it back, so a
 		// long list scrolled to its end need not be scrolled back up; the row
 		// showing it whole then takes the focus and comes into view.
-		outputLimit := func() int {
-			if popover || s.galleryList().Get() {
-				return overviewRows
-			}
-			s.galleryRevision().Get()
-			return galleryColumns(s.galleryWidth)
-		}
 		limit := func(key string, n int) int {
 			sections[key].Get()
 			if s.all[key] {
 				return n
-			}
-			if key == "output" {
-				return min(n, outputLimit())
 			}
 			return min(n, overviewRows)
 		}
@@ -748,14 +735,22 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 		outputCount := overviewValue(s, func() int { return len(o.Output) })
 		if !popover {
 			section("output", "chat_assets_output", outputCount, nil, func() { s.galleryActions(c) }, func() {
-				ui.Dynamic(func() { s.gallery(c, o, len(o.Output)) })
-				s.historyEdge(c, o, func() int {
-					if n := outputCount(); limit("output", n) == n {
-						return n
+				ui.Dynamic(func() { s.gallery(c, o, false) })
+				ui.Show(overviewValue(s, func() bool { return len(o.Output) > recentOutputs || o.More }), func() {
+					label := i18n.T(c, "chat_assets_view_more")
+					b := ghost("all-output", label, func() {
+						name(label)
+						ui.Icon(icons.ChevronRight).Style(style.FontSize(kit.IconFont), style.Shrink(0))
+					}).OnClick(func() {
+						s.historyScroll = ui.NewScrollState()
+						s.focusBack = true
+						s.Refresh()
+					})
+					if s.refolded == "output" {
+						s.refolded = ""
+						b.AutoFocus(ui.FocusOptions{PreventScroll: true})
 					}
-					return -1
 				})
-				capped("output", outputCount, true)
 			})
 		}
 		fileIcon := func(icon *ui.SVG, ink style.Color) {
@@ -905,24 +900,15 @@ func (s *OverviewState) body(c *ui.Context, o *Overview, popover bool) {
 				capped("output", outputCount, false)
 			})
 		}
-		if !popover {
-			s.historyEdge(c, o, func() int {
-				sections["sources"].Get()
-				if n := outputCount(); n == 0 || limit("output", n) < n && s.all["sources"] {
-					return sourceCount()
-				}
-				return -1
-			})
-		}
 		// Only the Host's inventory waits for its read; what the transcript
 		// holds shows at once. Further pages follow a list shown whole.
 		type readState struct{ loading, failed, more bool }
 		inventory := overviewValue(s, func() readState {
 			v := readState{loading: o.Loading, failed: o.Failed}
-			if o.More && !o.Loading && !o.Failed && (popover || o.Before == 0) && (!popover || !o.empty()) {
+			if popover && o.More && !o.Loading && !o.Failed && !o.empty() {
 				sections["output"].Get()
 				sections["sources"].Get()
-				v.more = s.all["output"] || s.all["sources"] || len(o.Output) <= outputLimit() && len(o.Sources)+len(o.Citations) <= overviewRows
+				v.more = s.all["output"] || s.all["sources"] || len(o.Output) <= overviewRows && len(o.Sources)+len(o.Citations) <= overviewRows
 			}
 			return v
 		})
@@ -1020,17 +1006,17 @@ func (s *OverviewState) historyEdge(c *ui.Context, o *Overview, rows func() int)
 		count  int
 	}
 	current := overviewValue(s, func() page {
-		if o.More && !o.Loading && !o.Failed && o.Load != nil && o.Before != 0 {
+		if o.More && !o.Loading && !o.Failed && o.Load != nil {
 			if n := rows(); n >= 0 {
 				return page{o.Before, n}
 			}
 		}
-		return page{}
+		return page{count: -1}
 	})
 	lastCount := -1
 	ui.Dynamic(func() {
 		next := current()
-		if next.before == 0 {
+		if next.count < 0 {
 			return
 		}
 		sent := false
@@ -1043,7 +1029,7 @@ func (s *OverviewState) historyEdge(c *ui.Context, o *Overview, rows func() int)
 		// A page may contain only duplicates or files of a different kind.
 		// Keep earlier pages reachable without scanning an entire sparse
 		// history just because the viewport has not filled.
-		if next.count <= lastCount {
+		if next.before == 0 || next.count <= lastCount {
 			kit.Secondary(c, i18n.T(c, "chat_assets_more")).OnClick(load)
 			return
 		}

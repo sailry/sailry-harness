@@ -2034,6 +2034,7 @@ chat_assets_unfold: 展开
 chat_assets_fold_all: 折叠全部分组
 chat_assets_unfold_all: 展开全部分组
 chat_assets_show_more: 展开更多
+chat_assets_view_more: 查看更多
 chat_assets_back: 返回上下文
 chat_assets_progress: 任务进度
 chat_assets_output: 会话产物

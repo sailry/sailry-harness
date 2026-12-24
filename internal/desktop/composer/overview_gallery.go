@@ -34,6 +34,7 @@ func (s *OverviewState) galleryList() *ui.Signal[bool] {
 }
 
 const (
+	recentOutputs      = 20
 	galleryGap         = 9
 	galleryMinWidth    = 100
 	galleryAspect      = 100.0 / 65
@@ -56,47 +57,57 @@ func galleryColumns(width float32) int {
 	return max(1, int((width+galleryGap)/(galleryMinWidth+galleryGap)))
 }
 
-func (s *OverviewState) gallery(c *ui.Context, o *Overview, count int) int {
+func (s *OverviewState) gallery(c *ui.Context, o *Overview, full bool) {
 	grid := ui.Column().Key("gallery").Style(style.Width(style.Fill), style.MinWidth(0))
-	limit := overviewRows
 	list := s.galleryList().Get()
 	if !list {
-		// Returning from detail remounts the grid. Its first layout must
-		// use the previous track count so a short grid cannot clamp scroll.
+		// Returning from detail remounts the grid. Preserve its track count
+		// until layout supplies the new width so scroll is not clamped.
 		size := grid.Size()
 		ui.Watch(func() float32 { return size.Get().Width }, func(width, _ float32) {
-			if width <= 0 {
-				return
-			}
-			prev := galleryColumns(s.galleryWidth)
-			s.galleryWidth = width
-			if galleryColumns(width) != prev {
-				s.galleryRevision().Notify()
+			if width > 0 {
+				s.galleryWidth = width
 			}
 		})
 		grid.Style(style.PaddingTop(5))
-		limit = galleryColumns(s.galleryWidth)
-	}
-	shown := count
-	if !s.all["output"] {
-		shown = min(count, limit)
 	}
 	grid.Children(func() {
 		output := overviewList(s, func() []OverviewAsset {
-			s.galleryRevision().Get()
-			if s.all["output"] {
+			if full {
 				return o.Output
 			}
-			if list {
-				return o.Output[:min(len(o.Output), overviewRows)]
-			}
-			return o.Output[:min(len(o.Output), galleryColumns(s.galleryWidth))]
+			return o.Output[:min(len(o.Output), recentOutputs)]
 		})
 		s.galleryRows(grid, output, list, true, func(a OverviewAsset) {
 			ui.Dynamic(func() { s.galleryAsset(c, o, a, list) })
 		})
 	})
-	return shown
+}
+
+// History owns a separate scroll position. Only its trailing marker may
+// request older output pages, even after many pages have been cached.
+func (s *OverviewState) showHistory(c *ui.Context, o *Overview, scroll *ui.ScrollState) {
+	back := func() {
+		s.historyScroll = nil
+		s.refolded = "output"
+		s.Refresh()
+	}
+	ui.Column().Key("output-history").Style(style.Grow(1), style.Basis(0), style.Width(style.Fill), style.MinHeight(0)).OnShortcut(0, ui.KeyEscape, back).Children(func() {
+		ui.Row().Style(style.Width(style.Fill), style.Padding(12, OverviewInset), style.Align(style.Center), style.Gap(8)).Children(func() {
+			s.backButton(c, i18n.T(c, "chat_assets_back"), back)
+			ui.Box().Style(style.Grow(1))
+			s.galleryActions(c)
+		})
+		ui.ScrollView().Key("history").TrackScroll(scroll).Style(style.Grow(1), style.Basis(0), style.Width(style.Fill), style.MinHeight(0), style.PaddingX(OverviewInset)).Scrollbars(false).Children(func() {
+			ui.Dynamic(func() { s.gallery(c, o, true) })
+			s.historyEdge(c, o, func() int { return len(o.Output) })
+			ui.Show(overviewValue(s, func() bool { return o.Loading }), func() { kit.Loader(c, 14) })
+			ui.Show(overviewValue(s, func() bool { return len(o.Output) == 0 && !o.More && !o.Loading && !o.Failed }), func() {
+				ui.Text(i18n.T(c, "chat_assets_no_output")).Style(style.FontSize(kit.RowFont), style.TextColor(theme.Of(c).MutedForeground))
+			})
+			s.galleryRetry(c, o)
+		})
+	})
 }
 
 // Keep the panel's single scroll view. Each small group of complete rows

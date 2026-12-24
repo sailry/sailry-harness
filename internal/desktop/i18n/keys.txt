@@ -2054,6 +2054,7 @@ chat_assets_unfold
 chat_assets_fold_all
 chat_assets_unfold_all
 chat_assets_show_more
+chat_assets_view_more
 chat_assets_back
 chat_assets_progress
 chat_assets_output

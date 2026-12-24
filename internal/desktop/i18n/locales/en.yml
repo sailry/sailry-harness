@@ -2034,6 +2034,7 @@ chat_assets_unfold: Expand
 chat_assets_fold_all: Collapse all groups
 chat_assets_unfold_all: Expand all groups
 chat_assets_show_more: Show more
+chat_assets_view_more: View more
 chat_assets_back: Back to context
 chat_assets_progress: Task progress
 chat_assets_output: Session outputs

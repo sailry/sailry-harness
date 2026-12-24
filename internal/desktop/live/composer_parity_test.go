@@ -289,9 +289,9 @@ func composerParityCommands(t *testing.T) {
 	}
 	showOverview(true)
 	reads := sent("list_conversation_assets")
-	// The deduplicated first page leaves the bottom edge in view.
-	if len(reads) != 2 {
-		t.Fatalf("opening and filling the overview sent %d list_conversation_assets", len(reads))
+	// A short deduplicated page must not automatically drain history.
+	if len(reads) != 1 || tester.HasText("out/earlier.pdf") {
+		t.Fatalf("opening the overview sent %d list_conversation_assets", len(reads))
 	}
 	if payload := reads[0].Command.Data.(protocol.CommandListConversationAssetsPayload); payload.Session != session || payload.Query.Limit != overviewLimit || payload.Query.Before != nil {
 		t.Fatalf("list_conversation_assets payload %+v", payload)
@@ -303,6 +303,11 @@ func composerParityCommands(t *testing.T) {
 	if tester.HasText("out/pending.md") {
 		t.Fatal("overview exposed a running turn's output")
 	}
+	press(text("chat_assets_view_more"), 0)
+	if len(sent("list_conversation_assets")) != 2 || !tester.HasText("out/earlier.pdf") {
+		t.Fatalf("history did not fill its viewport: %q", tester.Texts())
+	}
+	press(text("chat_assets_back"), 0)
 	sources, ok := tester.AccessByRole(ui.RoleDisclosure, text("chat_assets_sources")+" 2")
 	if !ok || sources.Expanded {
 		t.Fatalf("expected a collapsed source: %q", tester.Texts())
@@ -364,7 +369,7 @@ func composerParityCommands(t *testing.T) {
 	shot("parity-live-overview-failed")
 	tester.ClickAt(retry.Bounds.Center())
 	settle()
-	if len(sent("list_conversation_assets")) != before+2 || state.failed || !state.loaded || !tester.HasText("out/report.md") {
+	if len(sent("list_conversation_assets")) != before+1 || state.failed || !state.loaded || !tester.HasText("out/report.md") {
 		t.Fatalf("Retry: %d reads, texts %q", len(sent("list_conversation_assets"))-before, tester.Texts())
 	}
 	showOverview(false)

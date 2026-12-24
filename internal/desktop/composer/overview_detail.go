@@ -16,10 +16,10 @@ import (
 // Only identities and layout state survive a frame. The session owns
 // thumbnail pixels and opens the original in its existing viewer on demand.
 type overviewDetail struct {
-	galleryWidth                  float32
-	scroll, detailScroll          *ui.ScrollState
-	detailID, originID, restoreID string
-	detailSource, focusBack       bool
+	galleryWidth                        float32
+	scroll, detailScroll, historyScroll *ui.ScrollState
+	detailID, originID, restoreID       string
+	detailSource, focusBack             bool
 }
 
 func (o *Overview) previewable(a OverviewAsset) bool {
@@ -77,6 +77,8 @@ func (s *OverviewState) detailSelection(o *Overview) *ui.Memo[overviewSelection]
 		assets := o.Output
 		if s.detailSource {
 			assets = o.Sources
+		} else if s.historyScroll == nil {
+			assets = assets[:min(len(assets), recentOutputs)]
 		}
 		// Status and progress updates republish the mutable overview. Keep
 		// the last filtered snapshot immutable and copy only on a change.
@@ -143,16 +145,10 @@ func (s *OverviewState) showDetail(c *ui.Context, o *Overview, detail *ui.Memo[o
 	panel.Children(func() {
 		ui.Row().Key("head").Style(style.Width(style.Fill), style.Align(style.Center), style.Gap(8)).Children(func() {
 			label := i18n.T(c, "chat_assets_back")
-			back = ui.ButtonBase().Key("return").Label(label).OnClick(s.leaveDetail).Style(style.Height(30), style.Gap(7), style.MinWidth(0), style.Shrink(1), style.Cursor(style.CursorPointer), style.TextColor(p.MutedForeground))
-			if s.focusBack {
-				back.AutoFocus(ui.FocusOptions{PreventScroll: true})
-				s.focusBack = false
+			if s.historyScroll != nil {
+				label = i18n.T(c, "composer_back")
 			}
-			back.Style(style.Hover(style.TextColor(p.Foreground)), style.FocusVisible(style.TextColor(p.Foreground)))
-			back.Children(func() {
-				ui.Icon(icons.ChevronLeft).Style(style.FontSize(14), style.Shrink(0))
-				ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
-			})
+			back = s.backButton(c, label, s.leaveDetail)
 			ui.Box().Style(style.Grow(1))
 			ui.Text(func() string {
 				d := detail.Get()
@@ -198,13 +194,34 @@ func (s *OverviewState) showDetail(c *ui.Context, o *Overview, detail *ui.Memo[o
 				})
 			})
 		})
-		s.historyEdge(c, o, func() int { return len(detail.Get().pictures) })
-		ui.Show(overviewValue(s, func() bool { return o.Failed }), func() {
-			kit.Secondary(c, i18n.T(c, "chat_retry")).OnClick(func() {
-				if o.Load != nil {
-					o.Load(s.more)
-				}
-			})
+		if s.historyScroll != nil || s.detailSource {
+			s.historyEdge(c, o, func() int { return len(detail.Get().pictures) })
+			s.galleryRetry(c, o)
+		}
+	})
+}
+
+func (s *OverviewState) backButton(c *ui.Context, label string, click func()) ui.Element {
+	p := theme.Of(c)
+	back := ui.ButtonBase().Key("return").Label(label).OnClick(click).Style(style.Height(30), style.Gap(7), style.MinWidth(0), style.Shrink(1), style.Cursor(style.CursorPointer), style.TextColor(p.MutedForeground))
+	if s.focusBack {
+		back.AutoFocus(ui.FocusOptions{PreventScroll: true})
+		s.focusBack = false
+	}
+	back.Style(style.Hover(style.TextColor(p.Foreground)), style.FocusVisible(style.TextColor(p.Foreground)))
+	back.Children(func() {
+		ui.Icon(icons.ChevronLeft).Style(style.FontSize(14), style.Shrink(0))
+		ui.Text(label).Style(style.FontSize(kit.RowFont), style.SingleLine(true), style.Ellipsis("…"), style.Shrink(1), style.MinWidth(0))
+	})
+	return back
+}
+
+func (s *OverviewState) galleryRetry(c *ui.Context, o *Overview) {
+	ui.Show(overviewValue(s, func() bool { return o.Failed }), func() {
+		kit.Secondary(c, i18n.T(c, "chat_retry")).OnClick(func() {
+			if o.Load != nil {
+				o.Load(s.more)
+			}
 		})
 	})
 }

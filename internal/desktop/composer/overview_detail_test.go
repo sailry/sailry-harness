@@ -92,7 +92,8 @@ func TestOverviewDetailVisibilityAndScroll(t *testing.T) {
 	if galleryColumns(316) != 3 || galleryColumns(970) != 8 {
 		t.Fatal("pane border changed the number of columns")
 	}
-	s := OverviewState{Docked: true, all: map[string]bool{"output": true}}
+	s := OverviewState{Docked: true}
+	s.historyScroll = ui.NewScrollState()
 	reads := map[string]int{}
 	o := &Overview{Session: true, ResolveThumbnail: func(id string, detail bool) *conversation.Image {
 		reads[id]++
@@ -104,10 +105,10 @@ func TestOverviewDetailVisibilityAndScroll(t *testing.T) {
 	}
 	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")
 	clear(reads)
-	s.scroll.ScrollTo(0, 530)
+	s.historyScroll.ScrollTo(0, 530)
 	tt.Frame()
 	tt.Frame()
-	original := s.scroll.Y()
+	original := s.historyScroll.Y()
 	a := o.Output[18]
 	clear(reads)
 	if err := tt.Click(a.Name); err != nil {
@@ -142,21 +143,22 @@ func TestOverviewDetailVisibilityAndScroll(t *testing.T) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 	tt.Frame()
-	if s.scroll.Y() != original || !tt.Focused(a.Name) {
-		t.Fatalf("restored scroll=%v, want %v, focused=%v", s.scroll.Y(), original, tt.Focused(a.Name))
+	if s.historyScroll.Y() != original || !tt.Focused(a.Name) {
+		t.Fatalf("restored scroll=%v, want %v, focused=%v", s.historyScroll.Y(), original, tt.Focused(a.Name))
 	}
 	s.openDetail(o, a, false)
 	tt.Frame()
 	o.Output = o.Output[:4]
 	s.Refresh()
 	tt.Frame()
-	if s.detailID != "" || tt.HasText(i18n.In("en", "chat_assets_back")) {
+	if s.detailID != "" || !tt.HasText(i18n.In("en", "chat_assets_back")) || tt.HasText("Image preview") {
 		t.Fatal("removed image kept its detail open")
 	}
 }
 
 func TestOverviewDetailRestoresNarrowGalleryEnd(t *testing.T) {
-	s := OverviewState{Docked: true, all: map[string]bool{"output": true}}
+	s := OverviewState{Docked: true}
+	s.historyScroll = ui.NewScrollState()
 	o := &Overview{Session: true, ResolveThumbnail: func(id string, detail bool) *conversation.Image { return &conversation.Image{ID: id} }}
 	for i := range 40 {
 		id := fmt.Sprintf("%d.png", i)
@@ -164,21 +166,21 @@ func TestOverviewDetailRestoresNarrowGalleryEnd(t *testing.T) {
 	}
 	tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 310, 530, "en")
 	tt.Frame()
-	s.scroll.ScrollTo(0, s.scroll.MaxY())
+	s.historyScroll.ScrollTo(0, s.historyScroll.MaxY())
 	tt.Frame()
 	tt.Frame()
-	original := s.scroll.Y()
+	original := s.historyScroll.Y()
 	if err := tt.Click("39.png"); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
-	if err := tt.Click(i18n.In("en", "chat_assets_back")); err != nil {
+	if err := tt.Click(i18n.In("en", "composer_back")); err != nil {
 		t.Fatal(err)
 	}
 	tt.Frame()
 	tt.Frame()
-	if original <= 0 || s.scroll.Y() != original || !tt.Focused("39.png") {
-		t.Fatalf("restored narrow gallery scroll=%v, want %v, focused=%v", s.scroll.Y(), original, tt.Focused("39.png"))
+	if original <= 0 || s.historyScroll.Y() != original || !tt.Focused("39.png") {
+		t.Fatalf("restored narrow gallery scroll=%v, want %v, focused=%v", s.historyScroll.Y(), original, tt.Focused("39.png"))
 	}
 }
 
@@ -225,7 +227,7 @@ func TestOverviewDetailKeepsNavigationWhileInventoryChanges(t *testing.T) {
 	tt.Frame()
 	tt.Release(at)
 	tt.Frame()
-	if s.detailID != "2.png" || !tt.HasText("4 / 41") || !tt.Focused(i18n.In("en", "chat_assets_back")) {
+	if s.detailID != "2.png" || !tt.HasText("4 / 20") || !tt.Focused(i18n.In("en", "chat_assets_back")) {
 		t.Errorf("lost navigation after inserting a picture: %q, %q", s.detailID, tt.Texts())
 	}
 	for _, rec := range tt.Remakes()[before:] {
@@ -274,7 +276,8 @@ func TestOverviewMeterSurvivesPreviewChanges(t *testing.T) {
 func TestOverviewScrollReadsOlderPictures(t *testing.T) {
 	for _, detail := range []bool{false, true} {
 		t.Run(fmt.Sprintf("detail=%t", detail), func(t *testing.T) {
-			s := OverviewState{Docked: true, all: map[string]bool{"output": true}}
+			s := OverviewState{Docked: true}
+			s.historyScroll = ui.NewScrollState()
 			o := &Overview{Session: true, More: true, Before: 100, ResolveThumbnail: func(id string, detail bool) *conversation.Image { return &conversation.Image{ID: id} }}
 			var requests []uint64
 			o.Load = func(more bool) {
@@ -293,7 +296,7 @@ func TestOverviewScrollReadsOlderPictures(t *testing.T) {
 			tt := uitest.Fast(func(c *ui.Context) { theme.Apply(c, "", theme.Light); OverviewPanel(c, &s, o) }, 358, 550, "en")
 			defer tt.Close()
 			defer uitest.CheckSignals(t, tt)
-			scroll := s.scroll
+			scroll := s.historyScroll
 			if detail {
 				if err := tt.Click("0.png"); err != nil {
 					t.Fatal(err)
@@ -356,8 +359,15 @@ func TestOverviewSparseHistoryDoesNotDrain(t *testing.T) {
 		}
 	}
 	settle()
+	if calls != 0 {
+		t.Fatal("context fetched an older page automatically")
+	}
+	if err := tt.Click(i18n.In("en", "chat_assets_view_more")); err != nil {
+		t.Fatal(err)
+	}
+	settle()
 	if calls != 1 {
-		t.Fatalf("empty viewport made %d requests", calls)
+		t.Fatalf("empty history viewport made %d requests", calls)
 	}
 	o.Before = 40
 	settle()
