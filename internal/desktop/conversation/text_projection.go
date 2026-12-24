@@ -695,14 +695,17 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 			}
 		}
 	}
-	if history && next.input.capture(t.Images, t.Files) && captureBlocks(&next.blocks, r.Blocks, key.resources) {
+	// Terminal calls and errors in the work prefix can move between
+	// sections on fold. Empty call groups have no work to bind.
+	bindings := blockBindings{work: history && published && !slices.ContainsFunc(r.Blocks, func(b Block) bool {
+		return b.Kind == ToolsBlock && len(b.Calls) == 0
+	}) && !slices.ContainsFunc(r.Blocks[:AnswerFrom(r.Blocks)], func(b Block) bool {
+		return b.Kind == ErrorBlock || b.Kind == ToolsBlock && slices.ContainsFunc(b.Calls, func(c Call) bool { return c.Terminal })
+	})}
+	if history && next.input.capture(t.Images, t.Files) && bindings.capture(&next.blocks, r.Blocks, key.resources) {
 		next.guidance.captureSegments(m, t)
 		next.history = true
-		// Only errors and terminal calls in the work prefix can move
-		// between sections on fold. A trailing failure stays visible.
-		next.boundWork = published && !slices.ContainsFunc(r.Blocks[:AnswerFrom(r.Blocks)], func(b Block) bool {
-			return b.Kind == ErrorBlock || b.Kind == ToolsBlock && slices.ContainsFunc(b.Calls, func(c Call) bool { return c.Terminal })
-		})
+		next.boundWork = bindings.work
 		next.extras = m.inputExtras(t.ID, t.ExternalSender, t.Origin, t.Marker)
 		next.citations = slices.Clone(r.Citations)
 	} else if direct {

@@ -24,6 +24,10 @@ func (v *mountedStream) capturePrefix(blocks []Block) bool {
 const maxProjectedDetails = maxProjectedItems * (maxProjectedItems + 2)
 
 func captureBlocks(dst *[]Block, blocks []Block, resource uint64) bool {
+	return blockBindings{}.capture(dst, blocks, resource)
+}
+
+func (bound blockBindings) capture(dst *[]Block, blocks []Block, resource uint64) bool {
 	remaining := maxProjectedDetails
 	prefix := slices.Clone(blocks)
 	for i := range prefix {
@@ -48,6 +52,12 @@ func captureBlocks(dst *[]Block, blocks []Block, resource uint64) bool {
 			return false
 		}
 		b.Images, b.Files = group.images, group.files
+		// The work disclosure owns these calls, including any large output
+		// or live callbacks. The row only needs to know they stay in work.
+		if bound.work && b.Kind == ToolsBlock && work(*b) {
+			b.Calls = nil
+			continue
+		}
 		b.Calls = slices.Clone(b.Calls)
 		for j := range b.Calls {
 			call := &b.Calls[j]
@@ -138,7 +148,7 @@ func compareBlocks(prefix, blocks []Block, bound blockBindings) bool {
 		p := prefix[i]
 		if projectBlock(&b) != projectBlock(&p) || b.RecoveryHint != p.RecoveryHint || !reflect.DeepEqual(p.Question, b.Question) || !reflect.DeepEqual(p.Retry, b.Retry) || !reflect.DeepEqual(p.Visual, b.Visual) ||
 			!slices.Equal(p.Fields, b.Fields) || !slices.Equal(p.Sources, b.Sources) || !slices.Equal(p.Suggestions, b.Suggestions) ||
-			!slices.Equal(p.Steps, b.Steps) || len(p.Calls) != len(b.Calls) {
+			!slices.Equal(p.Steps, b.Steps) {
 			return false
 		}
 		if bound.children {
@@ -152,12 +162,16 @@ func compareBlocks(prefix, blocks []Block, bound blockBindings) bool {
 		if !group.matches(b.Images, b.Files) {
 			return false
 		}
-		for j, call := range b.Calls {
-			// A history disclosure reads the current calls itself. A
-			// terminal call may also appear outside that disclosure.
-			if bound.work && b.Kind == ToolsBlock && !p.Calls[j].Terminal && !call.Terminal {
-				continue
+		if bound.work && b.Kind == ToolsBlock && len(p.Calls) == 0 {
+			if len(b.Calls) == 0 || slices.ContainsFunc(b.Calls, func(c Call) bool { return c.Terminal }) {
+				return false
 			}
+			continue
+		}
+		if len(p.Calls) != len(b.Calls) {
+			return false
+		}
+		for j, call := range b.Calls {
 			if !sameCall(p.Calls[j], call) {
 				return false
 			}

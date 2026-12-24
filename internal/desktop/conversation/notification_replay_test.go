@@ -38,6 +38,10 @@ func TestTranscriptNotificationReplay(t *testing.T) {
 					{Text: "~~~card\n{}\n~~~\n\n| A | B |\n|---|---|\n| 1 | 2 |\n\n~~~mermaid\ngraph TD\n A --> B\n~~~"},
 					{Kind: FilesBlock, Files: []File{{ID: "file", Path: "report.txt"}}},
 				}}},
+				{ID: "large-tool", Marker: &Marker{Label: "Report"}, Reply: Reply{Blocks: []Block{
+					{Kind: ToolsBlock, Calls: []Call{{ID: "query", Output: &Output{Table: &Table{Rows: make([][]string, maxProjectedDetails+1)}}}}},
+					{Text: "| Item | Value |\n|---|---|\n" + strings.Repeat("| Retained | Result |\n", 20)},
+				}}},
 				{ID: "plugin", Reply: Reply{Blocks: []Block{{Text: "Before\n\n~~~plugin\n{ }\n~~~\n\nAfter"}}}},
 			} {
 				t.Run(row.ID, func(t *testing.T) {
@@ -61,7 +65,7 @@ func TestTranscriptNotificationReplay(t *testing.T) {
 						} else {
 							View(c, s, "chat", turns, &session, chat)
 						}
-					}, 1000, 960, "en")
+					}, 1000, 1600, "en")
 					defer tt.Close()
 					defer uitest.CheckSignals(t, tt)
 					tt.Frame()
@@ -105,6 +109,15 @@ func TestTranscriptNotificationReplay(t *testing.T) {
 					}
 					moved := &turns[len(turns)-2]
 					switch row.ID {
+					case "large-tool":
+						calls := &moved.Reply.Blocks[0].Calls
+						*calls = append(*calls, Call{ID: "finish", Label: "Finish report"})
+						checkRowRefresh(t, tt, false, update)
+						(*calls)[1].Terminal = true
+						checkRowRefresh(t, tt, true, update)
+						if !tt.HasText("Finish report") {
+							t.Fatal("terminal action stayed hidden in folded work")
+						}
 					case "plugin":
 						if !tt.HasText("Plugin result") {
 							t.Fatal("plugin was not mounted")
