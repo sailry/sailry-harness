@@ -34,7 +34,7 @@ func BenchmarkDelegationRedraw(b *testing.B) {
 		r, cv := delegationRedrawRuntime(b, &conversationTestTransport{snapshot: node, conversation: history})
 		block := conversation.Block{}
 		for _, child := range history.Page.Children {
-			block.Children = append(block.Children, transcriptChild(&history.Page, child, "en"))
+			block.Children = append(block.Children, transcriptChild(&history.Page, child, "en", nil))
 		}
 		cv.Turns = []conversation.Turn{{Reply: conversation.Reply{Blocks: []conversation.Block{block}}}}
 		var activity composer.Context

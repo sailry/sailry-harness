@@ -34,3 +34,31 @@ func TestSkippedToolPairing(t *testing.T) {
 		t.Fatal("ambiguous match removed")
 	}
 }
+
+func TestSkippedToolMaskCopiesOnlyAffectedEntries(t *testing.T) {
+	call := func(id string) protocol.ConversationPart {
+		return protocol.ConversationPart{Kind: "tool_call", Data: &protocol.ConversationPartToolCallPayload{ID: &id, Name: "read_file"}}
+	}
+	entries := []protocol.ConversationEntry{
+		{Author: "assistant", Parts: []protocol.ConversationPart{call("other")}},
+		{Author: "assistant", Parts: []protocol.ConversationPart{call("a"), call("b"), call("c")}},
+		{Author: "tool", Parts: []protocol.ConversationPart{
+			{Kind: "resource", Data: json.RawMessage(`{"type":"tool_skipped","name":"read_file","id":"a"}`)},
+			{Kind: "resource", Data: json.RawMessage(`{"type":"tool_skipped","name":"read_file","id":"c"}`)},
+		}},
+	}
+	if mask := SkippedToolMask(entries[2:]); mask != nil {
+		t.Fatal("unmatched receipts allocated overrides")
+	}
+	mask := SkippedToolMask(entries)
+	if len(mask) != 1 || mask.Entry(entries, 0) != &entries[0] || mask.Entry(entries, 2) != &entries[2] {
+		t.Fatal("copied unrelated entries")
+	}
+	parts := mask.Entry(entries, 1).Parts
+	if len(parts) != 3 || parts[0].Kind != "resource" || parts[1].Kind != "tool_call" || parts[2].Kind != "resource" {
+		t.Fatal("withdrawals changed part positions")
+	}
+	if entries[1].Parts[0].Kind != "tool_call" || entries[1].Parts[2].Kind != "tool_call" {
+		t.Fatal("changed the original history")
+	}
+}

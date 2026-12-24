@@ -1,6 +1,7 @@
 package live
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -92,5 +93,24 @@ func BenchmarkTranscriptToolHistory(b *testing.B) {
 				b.Fatal("unexpected projection")
 			}
 		})
+	}
+}
+
+// A single withdrawal in an otherwise long history should not require a
+// full page copy on every draft update.
+func BenchmarkTranscriptSkippedTool(b *testing.B) {
+	s := fragmentedSnapshot(protocol.NodeID{1}, protocol.SessionID{2}, 1024, 32)
+	turn := s.Page.Runs[0].Turn
+	s.Page.Entries = append(s.Page.Entries,
+		protocol.ConversationEntry{Turn: turn, ID: "batch", Sequence: 1026, Author: "assistant", Parts: []protocol.ConversationPart{transcriptTool("withdrawn", "read_file")}},
+		protocol.ConversationEntry{Turn: turn, ID: "skip", Sequence: 1027, Author: "tool", Parts: []protocol.ConversationPart{{Kind: "resource", Data: json.RawMessage(`{"type":"tool_skipped","id":"withdrawn","name":"read_file"}`)}}},
+	)
+	state := client.ConversationState{Connected: true, Snapshot: s}
+	b.ReportAllocs()
+	for b.Loop() {
+		turns, _, _, _, _ := projectTranscript(state, "en")
+		if len(turns) != 1 || len(turns[0].Reply.Blocks) != 1 || turns[0].Reply.Blocks[0].Kind != conversation.TextBlock {
+			b.Fatal("withdrawn call must not appear")
+		}
 	}
 }

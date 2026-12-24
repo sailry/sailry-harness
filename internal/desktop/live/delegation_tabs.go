@@ -156,9 +156,10 @@ func (r *Runtime) checkedChildOrigin(scope childTabScope) (protocol.Conversation
 	return protocol.ConversationChild{}, false
 }
 
-func childTaskTitle(page *protocol.ConversationPage, child protocol.ConversationChild) string {
+func childTaskTitle(page *protocol.ConversationPage, child protocol.ConversationChild, mask client.ToolEntryMask) string {
 	if page != nil {
-		for _, entry := range page.Entries {
+		for i := range page.Entries {
+			entry := mask.Entry(page.Entries, i)
 			if entry.ID != child.Origin.Entry || entry.Turn != child.Origin.Turn || child.Origin.Index >= uint64(len(entry.Parts)) {
 				continue
 			}
@@ -179,7 +180,7 @@ func childTitle(page *protocol.ConversationPage, child protocol.ConversationChil
 	if child.Name != nil && strings.TrimSpace(*child.Name) != "" {
 		name = *child.Name
 	}
-	if title := childTaskTitle(page, child); title != "" {
+	if title := childTaskTitle(page, child, nil); title != "" {
 		if name != "" && child.Origin.Role != nil {
 			return name + " " + title
 		}

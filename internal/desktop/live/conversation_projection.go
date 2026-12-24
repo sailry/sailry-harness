@@ -98,8 +98,8 @@ func conversationUsage(statistics *protocol.ConversationStatistics) *conversatio
 
 func projectTranscript(state client.ConversationState, language string) ([]conversation.Turn, conversation.Session, composer.Interactions, []composer.Queued, transcriptClocks) {
 	snapshot := state.Snapshot
-	snapshot.Page.Entries = client.VisibleToolEntries(snapshot.Page.Entries)
 	page := snapshot.Page
+	mask := client.SkippedToolMask(page.Entries)
 	session := conversation.Session{Loading: state.Loading, LoadingOlder: state.LoadingOlder, OlderFailed: state.OlderErr != nil, Usage: conversationUsage(snapshot.Statistics)}
 	if page.NextBefore != nil || len(snapshot.Missing) > 0 {
 		session.Older = 20
@@ -269,7 +269,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		}
 	}
 	texts := make([]transcriptText, len(turns))
-	reserveToolReplies(turns, page.Entries, owners, positions)
+	reserveToolReplies(turns, page.Entries, mask, owners, positions)
 	associations := toolAssociations{}
 	// Unlike composer activity, the transcript keeps every execution of a
 	// reused session at its own delegation call.
@@ -279,7 +279,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 		if child.Run.Joined != nil {
 			continue
 		}
-		view := transcriptChild(&page, child, language)
+		view := transcriptChild(&page, child, language, mask)
 		view.Unsynced = !state.Connected
 		key := toolCallKey(child.Origin.Entry, child.Origin.Index)
 		launches[key] = append(launches[key], view)
@@ -402,7 +402,8 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 	}
 	summarized := map[int]bool{}
 	awaitingModel := map[int][]*conversation.Call{}
-	for _, entry := range page.Entries {
+	for i := range page.Entries {
+		entry := mask.Entry(page.Entries, i)
 		owner := owners[entry.Turn]
 		position, ok := positions[owner]
 		if !ok {
@@ -660,7 +661,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 	if len(entryIndex) > 0 {
 		for i := range page.Entries {
 			if _, needed := entryIndex[page.Entries[i].ID]; needed {
-				entryIndex[page.Entries[i].ID] = &page.Entries[i]
+				entryIndex[page.Entries[i].ID] = mask.Entry(page.Entries, i)
 			}
 		}
 	}
@@ -742,7 +743,7 @@ func projectTranscript(state client.ConversationState, language string) ([]conve
 			if reply.Phase != conversation.AwaitingResponse {
 				continue
 			}
-			reply.Waiting = waitingConversationChildrenIndexed(snapshot, owner, entryIndex)
+			reply.Waiting = waitingConversationChildrenIndexed(snapshot, owner, entryIndex, mask)
 			if reply.Waiting > 0 {
 				reply.Phase = conversation.WaitingChildren
 			}
@@ -836,10 +837,10 @@ func waitingConversationChildren(snapshot protocol.ConversationSnapshot, turn pr
 	for i := range snapshot.Page.Entries {
 		entryIndex[snapshot.Page.Entries[i].ID] = &snapshot.Page.Entries[i]
 	}
-	return waitingConversationChildrenIndexed(snapshot, turn, entryIndex)
+	return waitingConversationChildrenIndexed(snapshot, turn, entryIndex, nil)
 }
 
-func waitingConversationChildrenIndexed(snapshot protocol.ConversationSnapshot, turn protocol.TurnID, entryIndex map[string]*protocol.ConversationEntry) int {
+func waitingConversationChildrenIndexed(snapshot protocol.ConversationSnapshot, turn protocol.TurnID, entryIndex map[string]*protocol.ConversationEntry, mask client.ToolEntryMask) int {
 	page := snapshot.Page
 	runIndex := slices.IndexFunc(page.Runs, func(run protocol.ConversationRun) bool { return run.Turn == turn })
 	if runIndex < 0 || page.Runs[runIndex].Status != "running" || page.Runs[runIndex].Kind != "task" {
@@ -883,7 +884,8 @@ func waitingConversationChildrenIndexed(snapshot protocol.ConversationSnapshot, 
 	}
 	pending := toolAssociations{}
 	settled := map[string]bool{}
-	for _, entry := range page.Entries {
+	for i := range page.Entries {
+		entry := mask.Entry(page.Entries, i)
 		if entry.Turn != turn || entry.Author == "user" {
 			continue
 		}
@@ -909,7 +911,7 @@ func waitingConversationChildrenIndexed(snapshot protocol.ConversationSnapshot, 
 	modelOutput, final := false, false
 scan:
 	for entryIndex := len(page.Entries) - 1; entryIndex >= 0; entryIndex-- {
-		entry := page.Entries[entryIndex]
+		entry := mask.Entry(page.Entries, entryIndex)
 		if entry.Turn != turn || entry.Author == "user" {
 			continue
 		}
@@ -1037,7 +1039,7 @@ func callAt(page protocol.ConversationPage, entry string, index uint64) *protoco
 // Large tool histories are reprojected as the last draft streams. Reserve
 // space for visible calls and intervening text runs, not individual text
 // fragments, tool results or hidden calls. Other blocks can grow as usual.
-func reserveToolReplies(turns []conversation.Turn, entries []protocol.ConversationEntry, owners map[protocol.TurnID]protocol.TurnID, positions map[protocol.TurnID]int) {
+func reserveToolReplies(turns []conversation.Turn, entries []protocol.ConversationEntry, mask client.ToolEntryMask, owners map[protocol.TurnID]protocol.TurnID, positions map[protocol.TurnID]int) {
 	if len(entries) < 8 || len(entries) <= 2*len(turns) {
 		return
 	}
@@ -1056,7 +1058,7 @@ func reserveToolReplies(turns []conversation.Turn, entries []protocol.Conversati
 	}
 	sizes := make([]estimate, len(turns))
 	for i := range entries {
-		e := &entries[i]
+		e := mask.Entry(entries, i)
 		if e.Author == "user" || e.Author == "tool" {
 			continue
 		}

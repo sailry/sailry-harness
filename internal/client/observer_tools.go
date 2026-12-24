@@ -38,7 +38,9 @@ type callIdentity struct {
 func ToolCalls(page protocol.ConversationPage) []ToolCall {
 	calls := []ToolCall{}
 	pending := map[callIdentity][]int{}
-	for _, entry := range VisibleToolEntries(page.Entries) {
+	mask := SkippedToolMask(page.Entries)
+	for i := range page.Entries {
+		entry := mask.Entry(page.Entries, i)
 		for index, part := range entry.Parts {
 			source := toolReference{Entry: entry.ID, Index: uint64(index)}
 			switch part.Kind {

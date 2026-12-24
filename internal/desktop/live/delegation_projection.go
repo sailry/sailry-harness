@@ -195,12 +195,12 @@ func childElapsed(run protocol.ConversationRun, now time.Time) string {
 }
 
 func childView(page *protocol.ConversationPage, child protocol.ConversationChild, session protocol.Session, locale string) conversation.Child {
-	view := transcriptChild(page, child, locale)
+	view := transcriptChild(page, child, locale, nil)
 	view.Model, view.Effort = session.Config.Model, effortName(session.Config.Effort)
 	return view
 }
 
-func transcriptChild(page *protocol.ConversationPage, child protocol.ConversationChild, locale string) conversation.Child {
+func transcriptChild(page *protocol.ConversationPage, child protocol.ConversationChild, locale string, mask client.ToolEntryMask) conversation.Child {
 	status := conversation.ChildCompleted
 	switch child.Run.Status {
 	case "queued":
@@ -218,7 +218,7 @@ func transcriptChild(page *protocol.ConversationPage, child protocol.Conversatio
 	case "cancelled":
 		status = conversation.ChildCancelled
 	}
-	view := conversation.Child{ID: child.Run.Session.String(), Turn: child.Run.Turn.String(), Title: childTaskTitle(page, child), Status: status}
+	view := conversation.Child{ID: child.Run.Session.String(), Turn: child.Run.Turn.String(), Title: childTaskTitle(page, child, mask), Status: status}
 	// Keep the task and the captured Bot separate in transcript rows only.
 	if child.Name != nil {
 		name := strings.TrimSpace(*child.Name)
