@@ -27,8 +27,10 @@ func initializeUsers(ctx context.Context, db *sql.Conn) error {
 	return err
 }
 
+const userColumns = "u.id,u.name,u.administrator,u.local,u.state,u.merged_into,u.controller"
+
 func LocalUser(ctx context.Context, db *sql.Conn) (protocol.User, error) {
-	return readUser(ctx, db, "SELECT id,name,administrator,local,state,merged_into FROM users WHERE local=1")
+	return scanUser(db.QueryRowContext(ctx, "SELECT "+userColumns+" FROM users u WHERE u.local=1"))
 }
 
 // CallerUser resolves only authenticated inbound device membership. A known
@@ -37,18 +39,19 @@ func CallerUser(ctx context.Context, db *sql.Conn, node, caller protocol.NodeID)
 	if caller == node {
 		return LocalUser(ctx, db)
 	}
-	value, err := readUser(ctx, db, "SELECT u.id,u.name,u.administrator,u.local,u.state,u.merged_into FROM users u JOIN link_peers p ON p.user=u.id WHERE p.identity=?1 AND p.direction IN ('controller','both') AND u.state='active'", caller[:])
+	value, err := scanUser(db.QueryRowContext(ctx, "SELECT "+userColumns+" FROM users u JOIN link_peers p ON p.user=u.id WHERE p.identity=?1 AND p.direction IN ('controller','both') AND u.state='active'", caller[:]))
 	if errors.Is(err, sql.ErrNoRows) {
 		return protocol.User{}, fault(protocol.ErrorCodePermissionDenied, "controller access is unavailable")
 	}
 	return value, err
 }
 
-func readUser(ctx context.Context, db *sql.Conn, query string, args ...any) (protocol.User, error) {
+func scanUser(row interface{ Scan(...any) error }) (protocol.User, error) {
 	var value protocol.User
 	var id string
 	var merged sql.NullString
-	err := db.QueryRowContext(ctx, query, args...).Scan(&id, &value.Name, &value.Administrator, &value.Local, &value.State, &merged)
+	var controller []byte
+	err := row.Scan(&id, &value.Name, &value.Administrator, &value.Local, &value.State, &merged, &controller)
 	if err != nil {
 		return value, err
 	}
@@ -62,10 +65,6 @@ func readUser(ctx context.Context, db *sql.Conn, query string, args ...any) (pro
 			return value, err
 		}
 		value.MergedInto = &target
-	}
-	var controller []byte
-	if err := db.QueryRowContext(ctx, "SELECT controller FROM users WHERE id=?1", value.ID.String()).Scan(&controller); err != nil {
-		return value, err
 	}
 	if len(controller) != 0 {
 		if len(controller) != len(protocol.NodeID{}) {
@@ -91,29 +90,21 @@ func CurrentController(ctx context.Context, db *sql.Conn, node protocol.NodeID) 
 }
 
 func ListUsers(ctx context.Context, db *sql.Conn) ([]protocol.User, error) {
-	rows, err := db.QueryContext(ctx, "SELECT id FROM users ORDER BY local DESC,rowid")
+	rows, err := db.QueryContext(ctx, "SELECT "+userColumns+" FROM users u ORDER BY u.local DESC,u.rowid")
 	if err != nil {
 		return nil, err
 	}
-	var ids []string
+	values := []protocol.User{}
 	for rows.Next() {
-		var id string
-		if err := rows.Scan(&id); err != nil {
+		value, err := scanUser(rows)
+		if err != nil {
 			rows.Close()
 			return nil, err
 		}
-		ids = append(ids, id)
+		values = append(values, value)
 	}
 	if err := errors.Join(rows.Err(), rows.Close()); err != nil {
 		return nil, err
-	}
-	values := make([]protocol.User, 0, len(ids))
-	for _, id := range ids {
-		value, err := readUser(ctx, db, "SELECT id,name,administrator,local,state,merged_into FROM users WHERE id=?1", id)
-		if err != nil {
-			return nil, err
-		}
-		values = append(values, value)
 	}
 	return values, nil
 }

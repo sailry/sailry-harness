@@ -198,3 +198,82 @@ func TestHeadlessLegacyDirectionMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestListUserControllers(t *testing.T) {
+	_, _, storage := schemaFixture(t)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		local, err := LocalUser(ctx, db)
+		if err != nil {
+			return err
+		}
+		paired, err := CreateUser(ctx, db, "Paired")
+		if err != nil {
+			return err
+		}
+		controller := protocol.NodeID{4, 2}
+		if _, err = db.ExecContext(ctx, "UPDATE users SET controller=?1 WHERE id=?2", controller[:], paired.ID.String()); err != nil {
+			return err
+		}
+		users, err := ListUsers(ctx, db)
+		if err != nil {
+			return err
+		}
+		if len(users) != 2 || users[0].ID != local.ID || users[0].Controller != nil || users[1].ID != paired.ID || users[1].Controller == nil || *users[1].Controller != controller {
+			return errors.New("listed users lost their order or controller binding")
+		}
+		current, err := CurrentController(WithUser(ctx, paired), db, protocol.NodeID{1})
+		if err != nil {
+			return err
+		}
+		if current != controller {
+			return errors.New("current controller differs from listed controller")
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func BenchmarkUserSnapshot(b *testing.B) {
+	_, _, storage := schemaFixture(b)
+	ctx := b.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		for range 8 {
+			if _, err := CreateUser(ctx, db, "Paired"); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatal(err)
+	}
+	for _, single := range []bool{true, false} {
+		name := "list"
+		if single {
+			name = "current"
+		}
+		b.Run(name, func(b *testing.B) {
+			if err := storage.Node.Read(b.Context(), func(db *sql.Conn) error {
+				user, err := LocalUser(b.Context(), db)
+				if err != nil {
+					return err
+				}
+				ctx := WithUser(b.Context(), user)
+				for b.Loop() {
+					if single {
+						_, err = CurrentUser(ctx, db)
+					} else {
+						_, err = ListUsers(ctx, db)
+					}
+					if err != nil {
+						return err
+					}
+				}
+				return nil
+			}); err != nil {
+				b.Fatal(err)
+			}
+		})
+	}
+}

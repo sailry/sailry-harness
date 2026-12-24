@@ -42,9 +42,9 @@ func CapturedUser(ctx context.Context, db *sql.Conn) (protocol.UserID, error) {
 // OriginalTurnUser does not follow merged_into: immutable settings revisions
 // with the same number can contain different credentials for different users.
 func OriginalTurnUser(ctx context.Context, db *sql.Conn, turn protocol.TurnID) (protocol.User, error) {
-	return readUser(ctx, db, `SELECT u.id,u.name,u.administrator,u.local,u.state,u.merged_into
+	return scanUser(db.QueryRowContext(ctx, "SELECT "+userColumns+`
 FROM turns t JOIN users u ON u.id=coalesce((SELECT user FROM identity_turn_origins WHERE turn=t.id),t.user,(SELECT id FROM users WHERE local=1))
-WHERE t.id=?1`, turn.String())
+WHERE t.id=?1`, turn.String()))
 }
 
 // retainTurnOrigin keeps captured settings addressable for derived admitted work.
@@ -74,7 +74,7 @@ func ResolveUser(ctx context.Context, db *sql.Conn, id protocol.UserID) (protoco
 			return protocol.User{}, invalid("invalid user merge cycle")
 		}
 		seen[id] = true
-		user, err := readUser(ctx, db, "SELECT id,name,administrator,local,state,merged_into FROM users WHERE id=?1", id.String())
+		user, err := scanUser(db.QueryRowContext(ctx, "SELECT "+userColumns+" FROM users u WHERE u.id=?1", id.String()))
 		if err != nil {
 			return protocol.User{}, err
 		}
