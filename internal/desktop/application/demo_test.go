@@ -333,14 +333,15 @@ func TestDesktopDemoSeedFailureRetries(t *testing.T) {
 func TestDesktopDemoUsesWindowLanguage(t *testing.T) {
 	isolateDesktopDemoConfig(t)
 	// A launcher can have a different locale from the system display language.
-	want := preferenceLocale(nil)
 	other := "zh-CN"
-	if want == other {
+	if preferenceLocale(nil) == other {
 		other = "en"
 	}
 	for _, key := range []string{"LC_ALL", "LC_MESSAGES", "LANG"} {
 		t.Setenv(key, other)
 	}
+	// Linux resolves the window language from the environment at launch.
+	want := preferenceLocale(nil)
 	var seeded string
 	config := Options{
 		Identity: identity.Desktop{ID: "example-system-language", DefaultProfile: filepath.Join(t.TempDir(), "regular")},

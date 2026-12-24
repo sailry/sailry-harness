@@ -584,9 +584,10 @@ func TestMarketToolbarAlignment(t *testing.T) {
 			label := func(key string) string { return testCatalog.In("zh-CN", key) }
 			search, found := tt.AccessByRole(ui.RoleTextField, label("market_search_skills"))
 			source, ok := tt.AccessByRole(ui.RoleMenuButton, label("market_details_source"))
-			// SearchField exposes its inner text editor to accessibility.
+			// SearchField exposes its inner editor. Taller fallback fonts
+			// stretch both controls beyond the default minimum.
 			offset := search.Bounds.Y + search.Bounds.H/2 - (source.Bounds.Y + source.Bounds.H/2)
-			if !found || !ok || offset < -0.5 || offset > 0.5 || source.Bounds.H != 32 {
+			if !found || !ok || offset < -0.5 || offset > 0.5 || source.Bounds.H != max(32, search.Bounds.H) {
 				t.Fatalf("width %d, query %q: search=%+v source=%+v", width, q, search.Bounds, source.Bounds)
 			}
 		}
