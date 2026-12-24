@@ -233,8 +233,17 @@ func mergeConversationChild(page *protocol.ConversationPage, c protocol.Conversa
 		return fault(protocol.ErrorCodeInvalidRequest, "child worktree differs from its delegation")
 	}
 	for i, previous := range page.Children {
-		if previous.Run.Session == c.Run.Session && (previous.Origin.Session != c.Origin.Session || !reflect.DeepEqual(previous.Origin.Role, c.Origin.Role) || !reflect.DeepEqual(previous.Name, c.Name) || previous.Run.Revision != c.Run.Revision || previous.Run.Worktree != c.Run.Worktree) || previous.Origin.Turn == c.Origin.Turn && previous.Origin.Entry == c.Origin.Entry && previous.Origin.Index == c.Origin.Index && previous.Run.Session != c.Run.Session {
-			return fault(protocol.ErrorCodeInvalidRequest, "child ownership or frozen configuration changed")
+		// Reusing an idle child can capture a new revision from the calling
+		// parent turn. Its owner, role and worktree remain session-wide.
+		if previous.Run.Session == c.Run.Session && (previous.Origin.Session != c.Origin.Session ||
+			!reflect.DeepEqual(previous.Origin.Role, c.Origin.Role) || !reflect.DeepEqual(previous.Name, c.Name) ||
+			previous.Run.Worktree != c.Run.Worktree) {
+			return fault(protocol.ErrorCodeInvalidRequest, "child ownership changed")
+		}
+		// A retry of the same delegation keeps its original capture.
+		if previous.Origin.Turn == c.Origin.Turn && previous.Origin.Entry == c.Origin.Entry && previous.Origin.Index == c.Origin.Index &&
+			(previous.Run.Session != c.Run.Session || previous.Run.Revision != c.Run.Revision) {
+			return fault(protocol.ErrorCodeInvalidRequest, "child delegation changed")
 		}
 		if previous.Run.Turn != c.Run.Turn {
 			if previous.Run.Sequence == c.Run.Sequence {

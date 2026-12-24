@@ -525,6 +525,70 @@ func TestConversationChildFrameOutsideLoadedHistory(t *testing.T) {
 	}
 }
 
+func TestConversationChildRevisionAcrossDelegations(t *testing.T) {
+	t.Parallel()
+	s := conversationFixture()
+	first := s.Page.Runs[0]
+	first.Status = "completed"
+	second := protocol.ConversationRun{Session: s.Page.Session, Turn: protocol.TurnID{3}, Sequence: 3, Revision: 2, Kind: "task", Status: "running"}
+	child := protocol.ConversationChild{
+		Run:    protocol.ConversationRun{Session: protocol.SessionID{2}, Turn: protocol.TurnID{2}, Sequence: 2, Revision: 1, Kind: "task", Status: "completed"},
+		Origin: protocol.Delegation{Session: s.Page.Session, Turn: first.Turn, Entry: "spawn"},
+	}
+	reused := child
+	reused.Origin.Turn, reused.Origin.Entry = second.Turn, "guide"
+	reused.Run.Turn, reused.Run.Sequence, reused.Run.Revision, reused.Run.Status = protocol.TurnID{4}, 4, 2, "running"
+	guide := &protocol.ToolDetailSummary{}
+	guide.Delegation.Session = &child.Run.Session
+	s.Page.Runs = []protocol.ConversationRun{first, second}
+	s.Page.Entries = append(s.Page.Entries,
+		protocol.ConversationEntry{ID: "spawn", Turn: first.Turn, Sequence: 2, Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "tool_call", Data: protocol.ConversationPartToolCallPayload{Name: "spawn_agent", Summary: &protocol.ToolDetailSummary{}}}}},
+		protocol.ConversationEntry{ID: "guide", Turn: second.Turn, Sequence: 3, Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "tool_call", Data: protocol.ConversationPartToolCallPayload{Name: "guide_agent", Summary: guide}}}},
+	)
+	s.Page.Children = []protocol.ConversationChild{child}
+	p := NewConversationProjection(s.Node, s.Page.Session, 1)
+	if _, err := p.Apply(1, protocol.Update{Kind: "conversation_snapshot", Data: s}); err != nil {
+		t.Fatal(err)
+	}
+	reject := func(name string, bad protocol.ConversationChild) {
+		t.Helper()
+		before := p.Snapshot()
+		if got, err := p.Apply(1, conversationFrame(*p.snapshot, "child", bad)); err == nil || got != Ignored || !reflect.DeepEqual(p.Snapshot(), before) {
+			t.Fatalf("%s: invalid child update accepted or changed history: %v, %v", name, got, err)
+		}
+	}
+	bad := reused
+	bad.Origin.Session = protocol.SessionID{8}
+	reject("different owner", bad)
+	bad = reused
+	bad.Run.Worktree = protocol.WorktreeID{9}
+	reject("different worktree", bad)
+	bad = reused
+	bad.Origin.Role, bad.Name = new(protocol.RoleID{1}), new("changed")
+	reject("different role", bad)
+	if got, err := p.Apply(1, conversationFrame(s, "child", reused)); err != nil || got != Applied {
+		t.Fatalf("follow-up after parent model change: %v, %v", got, err)
+	}
+	page := p.Snapshot().Page
+	if !reflect.DeepEqual(page.Children, []protocol.ConversationChild{child, reused}) {
+		t.Fatalf("unexpected child history: %+v", page.Children)
+	}
+	if err := validateConversationPage(page); err != nil {
+		t.Fatalf("reopening conversation: %v", err)
+	}
+	older, newer := page, page
+	older.Runs, older.Entries, older.Children = page.Runs[:1], page.Entries[:2], page.Children[:1]
+	newer.Runs, newer.Entries, newer.Children = page.Runs[1:], page.Entries[2:], page.Children[1:]
+	if err := mergeConversationPage(&newer, older, true, nil); err != nil || !reflect.DeepEqual(newer.Children, page.Children) {
+		t.Fatalf("loading earlier delegation: %v, %+v", err, newer.Children)
+	}
+	bad = reused
+	bad.Run.Revision++
+	reject("same turn", bad)
+	bad.Run.Turn, bad.Run.Sequence = protocol.TurnID{5}, 5
+	reject("same call retry", bad)
+}
+
 func TestConversationChildQueuedCancellation(t *testing.T) {
 	t.Parallel()
 	s := conversationFixture()
