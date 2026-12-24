@@ -153,10 +153,11 @@ func decodeRemoteThumbnail(data []byte, media string) (*attachmentThumbnail, err
 }
 
 func decodeRemoteBitmap(data []byte) (*ui.Bitmap, error) {
-	if _, err := remoteImageConfig(data); err != nil {
+	config, err := remoteImageConfig(data)
+	if err != nil {
 		return nil, err
 	}
-	bitmap, err := ui.DecodeBitmap(data)
+	bitmap, err := decodeViewerBitmap(data, config)
 	if err != nil {
 		return nil, fileActionFault(protocol.ErrorCodeInvalidRequest, "remote image could not be decoded")
 	}

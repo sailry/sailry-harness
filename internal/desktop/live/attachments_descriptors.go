@@ -532,6 +532,11 @@ func (s *imageDownloadSink) Write(data []byte) (int, error) {
 	if uint64(len(s.data))+uint64(len(data)) > s.limit {
 		return 0, fileActionFault(protocol.ErrorCodeInvalidRequest, "image exceeds its transfer limit")
 	}
+	// The transfer descriptor gives the exact, bounded size. Wait for a
+	// valid chunk so an unopened or cancelled stream costs no buffer.
+	if s.data == nil && len(data) != 0 {
+		s.data = make([]byte, 0, s.limit)
+	}
 	s.data = append(s.data, data...)
 	return len(data), nil
 }
@@ -945,13 +950,21 @@ func (request thumbnailRequest) decodeThumbnail(data []byte, revision string, de
 }
 
 func decodeAttachmentBitmap(data []byte, maximumEdge ...int) (*ui.Bitmap, error) {
-	if _, err := attachmentImageConfig(data); err != nil {
+	config, err := attachmentImageConfig(data)
+	if err != nil {
 		return nil, err
 	}
 	if len(maximumEdge) > 0 && maximumEdge[0] > 0 {
 		return ui.DecodeBitmapScaled(data, maximumEdge[0])
 	}
-	return ui.DecodeBitmap(data)
+	return decodeViewerBitmap(data, config)
+}
+
+// The viewer owns pixels until close and fetches a fresh original on reopen.
+// Use the original dimensions to avoid keeping a second, encoded copy for
+// MyGo's lazy re-decode path.
+func decodeViewerBitmap(data []byte, config image.Config) (*ui.Bitmap, error) {
+	return ui.DecodeBitmapScaled(data, max(config.Width, config.Height))
 }
 func (r *Runtime) projectDraftAttachmentImages(x *conversationActions) {
 	cache := r.attachmentImages(x.cv.ID)
