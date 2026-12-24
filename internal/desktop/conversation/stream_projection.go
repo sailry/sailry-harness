@@ -52,9 +52,9 @@ func (bound blockBindings) capture(dst *[]Block, blocks []Block, resource uint64
 			return false
 		}
 		b.Images, b.Files = group.images, group.files
-		// The work disclosure owns these calls, including any large output
-		// or live callbacks. The row only needs to know they stay in work.
-		if bound.work && b.Kind == ToolsBlock && work(*b) {
+		// The work disclosure owns published tool details. Opaque output
+		// callbacks still require the normal snapshot checks below.
+		if bound.work && b.Kind == ToolsBlock && boundCalls(b.Calls) {
 			b.Calls = nil
 			continue
 		}
@@ -140,6 +140,16 @@ type blockBindings struct {
 	children, work bool
 }
 
+func boundCalls(calls []Call) bool {
+	for i := range calls {
+		call := &calls[i]
+		if call.Terminal || call.Output != nil && (call.Output.Copy != nil || call.Output.AttachCards != nil) {
+			return false
+		}
+	}
+	return len(calls) != 0
+}
+
 func compareBlocks(prefix, blocks []Block, bound blockBindings) bool {
 	if len(prefix) != len(blocks) {
 		return false
@@ -163,7 +173,7 @@ func compareBlocks(prefix, blocks []Block, bound blockBindings) bool {
 			return false
 		}
 		if bound.work && b.Kind == ToolsBlock && len(p.Calls) == 0 {
-			if len(b.Calls) == 0 || slices.ContainsFunc(b.Calls, func(c Call) bool { return c.Terminal }) {
+			if !boundCalls(b.Calls) {
 				return false
 			}
 			continue
