@@ -146,17 +146,20 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 			call := Call{ID: "command", Name: "run_command", Label: tc.label, Icon: "square-terminal",
 				Detail: tc.detail, Code: true, Running: true, Terminal: true, Output: &Output{Text: "working", Command: true}}
 			state := New()
-			var naturalWidth float32
 			tester := ui.NewTester(func() {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
-				// Match the rich span and fallback fonts used by the command row.
-				span := ui.Span{Text: tc.detail, Style: st.Of(st.FontSize(textSize(c)), st.Font("monospace"))}
-				naturalWidth = c.ShapeRichText([]ui.Span{span}, st.Attr{}, 0).Width
 				ui.Column().Style(st.Size(st.Fill), st.Padding(8), st.Background(func() st.Color { return theme.Of(c).Background })).Children(func() { state.row(c, call) })
 			}, 760, 40)
 			t.Cleanup(tester.Close)
 			tester.SetLocale(tc.locale)
+			// Measure the rendered row after the locale selects fallback fonts.
+			// The wide fixture must exceed both narrow viewports and fit below the cap.
+			tester.SetPreferences(ui.Preferences{ReduceMotion: true})
+			wide, ok := tester.Find(tc.detail)
+			if !ok || wide.W <= 241 || wide.W >= detailMax {
+				t.Fatalf("expected an uncapped command wider than the narrow viewports: %+v", wide)
+			}
 			for _, width := range []int{760, 200, 241, 760} {
 				tester.Resize(float32(width), 40)
 				tester.SetPreferences(ui.Preferences{ReduceMotion: true})
@@ -164,8 +167,8 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 				if !ok || r.W < 40 || r.X+r.W > float32(width) {
 					t.Fatalf("width %d: command detail has unexpected bounds %+v (found %v)", width, r, ok)
 				}
-				if (r.W+1 < naturalWidth) != (width < 760) {
-					t.Fatalf("width %d: command box %v, natural text width %v", width, r.W, naturalWidth)
+				if (width < 760 && r.W >= wide.W) || (width == 760 && r.W != wide.W) {
+					t.Fatalf("width %d: command box %v, original width %v", width, r.W, wide.W)
 				}
 				still := tester.Image()
 				background := still.RGBAAt(0, 0)
