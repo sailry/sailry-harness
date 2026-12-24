@@ -647,3 +647,68 @@ func TestAgentStatisticsMixedUsageIndex(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStatisticsSameLengthCatalogs(t *testing.T) {
+	t.Parallel()
+	storage, _, session, first, _ := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		var turns []protocol.TurnID
+		for _, limit := range []int{32000, 64000, 32000, 64000} {
+			turn := protocol.NewTurnID()
+			provider := []byte(fmt.Sprintf("{\"id\":\"same\",\"models\":[{\"id\":\"fixture\",\"context\":%d}]}", limit))
+			if err := insertStatisticFixtureTurn(ctx, db, first, turn, session.ID, "task", provider); err != nil {
+				return err
+			}
+			turns = append(turns, turn)
+		}
+		facts, _, err := readAgentStatisticsTurns(ctx, db, session.ID)
+		if err != nil {
+			return err
+		}
+		if len(facts) != len(turns)+1 {
+			return fmt.Errorf("got %d turn facts", len(facts))
+		}
+		for i, id := range turns {
+			for j, other := range turns {
+				if (facts[id.String()].capture == facts[other.String()].capture) != (i%2 == j%2) {
+					return fmt.Errorf("capture mismatch for turns %d and %d", i, j)
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// Repeated catalogs exceed the database sort buffer if included in the key.
+// Measure file writes as well as CPU when profiling this benchmark.
+func BenchmarkStatisticsRepeatedCatalog(b *testing.B) {
+	storage, _, session, first, _ := agentHistoryFixture(b, protocol.WorkModeCode)
+	ctx := b.Context()
+	const count = 120
+	provider := []byte(fmt.Sprintf("{\"id\":\"same\",\"models\":[],\"name\":\"%s\"}", strings.Repeat("x", 55000)))
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		for range count {
+			if err := insertStatisticFixtureTurn(ctx, db, first, protocol.NewTurnID(), session.ID, "task", provider); err != nil {
+				return err
+			}
+		}
+		return nil
+	}); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := storage.Node.Read(ctx, func(db *sql.Conn) error {
+			turns, _, err := readAgentStatisticsTurns(ctx, db, session.ID)
+			if err == nil && len(turns) != count+1 {
+				return fmt.Errorf("got %d turns", len(turns))
+			}
+			return err
+		}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

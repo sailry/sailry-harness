@@ -49,24 +49,33 @@ type agentStatisticsRange struct {
 // Compare the actual turn sets, as delegation membership changes independently
 // of both the session revision and its last visible event.
 //
-// Group identical captured inputs before parsing provider catalogs. The rowid
-// buckets bound each result array even when a whole session has one model.
-// Only the fields affecting statistics contribute to the capture fingerprint.
+// Sorting repeated provider catalogs can spill megabytes to a temporary file
+// on every refresh. Pick a representative by length, then compare the actual
+// bytes before sharing it. A different capture always keeps its own turn ID.
+// Sort only compact keys and fetch each catalog after grouping the turns.
 const agentStatisticsTurns = `WITH membership AS (
  SELECT turn,1 AS own,0 AS child FROM conversation_turns WHERE session=?1
  UNION ALL
  SELECT d.turn,0,1 FROM conversation_turns h JOIN agent_delegations d ON d.parent_turn=h.turn WHERE h.session=?1),
  selected AS (SELECT turn,max(own) AS own,max(child) AS child FROM membership GROUP BY turn),
- captures AS MATERIALIZED (
- SELECT a.turn IS NOT NULL AS has_run,r.session IS NOT NULL AS has_revision,
- coalesce(t.config_override,r.config) AS settings,a.provider AS provider,media.body AS media_body,
+ samples AS MATERIALIZED (
+ SELECT h.turn,h.own,h.child,min(h.turn) OVER (PARTITION BY length(a.provider)) AS sample
+ FROM selected h LEFT JOIN agent_runs a ON a.turn=h.turn),
+ batches AS MATERIALIZED (
+ SELECT min(t.rowid) AS representative,
  json_group_array(json_object('id',t.id,'position',t.rowid,'task',t.kind='task','own',h.own,'child',h.child,
  'terminal',CASE WHEN h.own THEN coalesce(json_extract(a.body,'$.status') IN ('completed','failed','cancelled','interrupted'),0) ELSE 0 END,
  'sequence',coalesce((SELECT e.sequence FROM agent_events e WHERE e.turn=t.id ORDER BY e.sequence DESC LIMIT 1),0))) AS turns
- FROM selected h JOIN turns t ON t.id=h.turn LEFT JOIN agent_runs a ON a.turn=t.id
+ FROM samples h JOIN turns t ON t.id=h.turn LEFT JOIN agent_runs a ON a.turn=t.id
+ LEFT JOIN agent_runs ref ON ref.turn=h.sample
+ GROUP BY t.rowid/1024,t.session,t.revision,t.config_override,a.turn IS NOT NULL,
+ CASE WHEN a.provider IS ref.provider THEN h.sample ELSE h.turn END),
+ captures AS (
+ SELECT b.turns,a.turn IS NOT NULL AS has_run,r.session IS NOT NULL AS has_revision,
+ coalesce(t.config_override,r.config) AS settings,a.provider AS provider,media.body AS media_body
+ FROM batches b JOIN turns t ON t.rowid=b.representative LEFT JOIN agent_runs a ON a.turn=t.id
  LEFT JOIN session_revisions r ON r.session=t.session AND r.revision=t.revision
- LEFT JOIN session_media media ON media.session=t.session
- GROUP BY t.rowid/1024,a.turn IS NOT NULL,r.session IS NOT NULL,coalesce(t.config_override,r.config),a.provider,media.body)
+ LEFT JOIN session_media media ON media.session=t.session)
  SELECT turns,json_array(has_run,has_revision,json_valid(settings),json_valid(provider),
  CASE WHEN json_valid(settings) THEN json_extract(settings,'$.model') ELSE CAST(settings AS TEXT) END,
  CASE WHEN json_valid(provider) THEN json_array(json_extract(provider,'$.id'),json_extract(provider,'$.api'),
