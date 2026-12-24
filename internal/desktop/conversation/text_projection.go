@@ -267,24 +267,49 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 			next.blocks[i].attachments = group
 		}
 	}
-	// A partial turn can gain older pictures at its front. Its existing
-	// answer blocks keep their keys counted from the end. Never reuse a
-	// changed suffix, a different resolver, or a different input.
-	if !docked && resources && len(t.Segments) == 0 && len(r.Citations) == 0 && pagedAnswer(r.Blocks) {
+	// A partial turn may start with just the end of a paragraph. Mount
+	// that suffix before the first page containing pictures arrives.
+	partial := t.User == "" && len(t.Images)+len(t.Files) == 0
+	if !docked && resources && len(t.Segments) == 0 && len(r.Citations) == 0 && pagedAnswer(r.Blocks, partial) {
 		next.paged = true
-		if prev != nil && prev.paged && prev.presentation == presentation &&
-			prev.input.matches(t.Images, t.Files) && len(r.Blocks) > len(prev.blocks) &&
-			prev.sameBlocks(r.Blocks[len(r.Blocks)-len(prev.blocks):]) {
-			prev.blocks, prev.fences = next.blocks, next.fences
-			return prev
+		if prev != nil && prev.paged && prev.input.matches(t.Images, t.Files) {
+			comparison := presentation
+			if !prev.usesResources {
+				comparison.resources = 0
+			}
+			if prev.presentation == comparison && prev.retainsSuffix(r.Blocks, partial) {
+				*prev = *next
+				return prev
+			}
 		}
 	}
 	return next
 }
 
+// The feed joins adjacent text fragments from one speaker. Only the
+// leading text block can gain a prefix without changing the rest of the row.
+func (p *textProjection) retainsSuffix(blocks []Block, partial bool) bool {
+	offset := len(blocks) - len(p.blocks)
+	if offset < 0 {
+		return false
+	}
+	suffix := blocks[offset:]
+	if partial && len(suffix) > 0 && suffix[0].Kind == TextBlock && p.blocks[0].kind == TextBlock {
+		first := suffix[0]
+		old := p.blocks[0]
+		if !strings.HasSuffix(first.Text, old.text) {
+			return false
+		}
+		first.Text = old.text
+		tail := textProjection{blocks: p.blocks[1:]}
+		return projectBlock(&first) == old && tail.sameBlocks(suffix[1:])
+	}
+	return offset > 0 && p.sameBlocks(suffix)
+}
+
 // Only independent text and image blocks can be prepended without changing
 // the partition, speaker, or availability of the copy and read actions.
-func pagedAnswer(blocks []Block) bool {
+func pagedAnswer(blocks []Block, partial bool) bool {
 	var picture, text bool
 	for _, b := range blocks {
 		switch b.Kind {
@@ -299,7 +324,7 @@ func pagedAnswer(blocks []Block) bool {
 			return false
 		}
 	}
-	return picture && text
+	return (partial || picture) && text
 }
 
 // The disclosure builds extra rows lazily, after the host can recycle its

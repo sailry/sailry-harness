@@ -591,6 +591,7 @@ func replayTurnHistory(t *testing.T, concurrent, pictures bool) {
 	snapshot.Node, snapshot.Sequence = protocol.NodeID{1}, 100
 	page := cacheTestPage(id, 8, "Earlier request")
 	page.Entries = page.Entries[1:]
+	page.Entries[0].Parts[0].Data = "| Item | Value |\n|---|---|\n" + strings.Repeat("| Retained | Result |\n", 20)
 	next := cacheTestPage(id, 9, "Read report")
 	next.Entries[1].Parts[0].Data = "[Open report](report.html)\n\n| Check | Result |\n|---|---|\n" + strings.Repeat("| Chart | Visible |\n", 20)
 	page.Runs = append(page.Runs, next.Runs...)
@@ -621,7 +622,7 @@ func replayTurnHistory(t *testing.T, concurrent, pictures bool) {
 		t.Fatalf("missing fixture: %d %q", revision, tt.Texts())
 	}
 	for i := range 5 {
-		entry := protocol.ConversationEntry{Turn: page.Runs[0].Turn, ID: fmt.Sprint("part-", i), Sequence: uint64(15 - i), Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "text", Data: fmt.Sprint("Older text ", i)}}}
+		entry := protocol.ConversationEntry{Turn: page.Runs[0].Turn, ID: fmt.Sprint("part-", i), Sequence: uint64(15 - i), Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "text", Data: fmt.Sprintf("Older text %d\n\n", i)}}}
 		if pictures {
 			entry.Sequence = uint64(15 - 2*i)
 			picture := protocol.ConversationImage{Entry: entry.ID, Part: 1, Attachment: protocol.Attachment{ID: protocol.AttachmentID{byte(10 + i)}, Spec: protocol.AttachmentSpec{Name: "plot.png", MediaType: "image/png"}}}
@@ -648,11 +649,11 @@ func replayTurnHistory(t *testing.T, concurrent, pictures bool) {
 		if concurrent && !strings.Contains(strings.Join(tt.Texts(), " "), fmt.Sprint("New text ", i)) {
 			t.Fatalf("missing new text at %d", i)
 		}
-		if !tt.HasText("Chart") || !strings.Contains(strings.Join(tt.Texts(), " "), fmt.Sprint("Older text ", i)) {
+		if !tt.HasText("Chart") || !tt.HasText("Retained") || !strings.Contains(strings.Join(tt.Texts(), " "), fmt.Sprint("Older text ", i)) {
 			t.Fatalf("missing prefix %d: %q", i, tt.Texts())
 		}
 		for _, rec := range tt.Remakes()[before:] {
-			if rec.Remade() && strings.Contains(rec.At, "transcript_list.go:") && rec.Made > 100 {
+			if rec.Remade() && strings.Contains(rec.At, "transcript_list.go:") {
 				t.Errorf("page %d rebuilt unchanged table: %+v", i, rec)
 			}
 		}

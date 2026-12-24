@@ -1593,7 +1593,22 @@ func (s *State) historyAnswer(c *ui.Context, key string, query func() string, ac
 					spans := s.spans
 					s.spans = nil
 					defer func() { s.spans = spans }()
-					s.drawBlock(c, key, item, false, false, true, PhaseNone, actions, nil, query)
+					var readText func() blockText
+					if n == len(blocks) && b.Kind == TextBlock && cache.mount.turns[i].User == "" {
+						// Older text can join this block until a different block
+						// is prepended. Its key still counts from the stable end.
+						readText = func() blockText {
+							cache.mount.revision.Get()
+							if i := cache.index(); i >= 0 {
+								current := cache.mount.turns[i].Reply.Blocks
+								if len(current) >= n {
+									return blockText{text: current[len(current)-n].Text}
+								}
+							}
+							return blockText{}
+						}
+					}
+					s.drawBlock(c, key, item, false, false, true, PhaseNone, actions, readText, query)
 				})
 			})
 		})
