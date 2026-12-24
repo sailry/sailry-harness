@@ -207,18 +207,25 @@ func RetryChildTurn(ctx context.Context, db *sql.Conn, node protocol.NodeID, cal
 	return protocol.Output{Kind: "queued_turn", Data: turn}, events, nil
 }
 
+// The scheduler polls even when no child needs a retry. Start with queued
+// runs and look up markers by their full primary key in admission order.
+const retriedChildCandidates = `SELECT s.owner,a.turn FROM agent_runs a
+CROSS JOIN turns t ON t.id=a.turn
+CROSS JOIN agent_state s ON s.owner=t.session AND s.key=(?1 || a.turn)
+WHERE json_extract(a.body,'$.status')='queued' AND a.ready=1 ORDER BY s.rowid`
+
 // ClaimRetriedChild claims the next queued controller-retried child turn while
 // respecting the parent conversation's ChildConcurrency cap.
 func ClaimRetriedChild(ctx context.Context, db *sql.Conn, now time.Time) (*AgentInvocation, []protocol.Event, error) {
-	rows, err := db.QueryContext(ctx, "SELECT owner, key FROM agent_state WHERE key LIKE ?1 ORDER BY rowid", retriedChildPrefix+"%")
+	rows, err := db.QueryContext(ctx, retriedChildCandidates, retriedChildPrefix)
 	if err != nil {
 		return nil, nil, err
 	}
-	type candidate struct{ owner, key string }
+	type candidate struct{ owner, turn string }
 	var pending []candidate
 	for rows.Next() {
 		var c candidate
-		if err = rows.Scan(&c.owner, &c.key); err != nil {
+		if err = rows.Scan(&c.owner, &c.turn); err != nil {
 			rows.Close()
 			return nil, nil, err
 		}
@@ -231,23 +238,16 @@ func ClaimRetriedChild(ctx context.Context, db *sql.Conn, now time.Time) (*Agent
 	rows.Close()
 
 	for _, c := range pending {
-		rawTurn := strings.TrimPrefix(c.key, retriedChildPrefix)
-		turnID, parseErr := protocol.ParseTurnID(rawTurn)
-		if parseErr != nil {
-			_, _ = db.ExecContext(ctx, "DELETE FROM agent_state WHERE owner=?1 AND key=?2", c.owner, c.key)
-			continue
-		}
-		run, err := ReadAgentRun(ctx, db, turnID)
-		if err != nil || run.Status != protocol.ConversationStatusQueued {
-			_, _ = db.ExecContext(ctx, "DELETE FROM agent_state WHERE owner=?1 AND key=?2", c.owner, c.key)
-			continue
+		turnID, err := protocol.ParseTurnID(c.turn)
+		if err != nil {
+			return nil, nil, err
 		}
 		inv, events, err := ClaimChild(ctx, db, turnID, now)
 		if err != nil {
 			return nil, nil, err
 		}
 		if inv != nil {
-			if _, err = db.ExecContext(ctx, "DELETE FROM agent_state WHERE owner=?1 AND key=?2", c.owner, c.key); err != nil {
+			if _, err = db.ExecContext(ctx, "DELETE FROM agent_state WHERE owner=?1 AND key=?2", c.owner, retriedChildPrefix+c.turn); err != nil {
 				return nil, nil, err
 			}
 			return inv, events, nil

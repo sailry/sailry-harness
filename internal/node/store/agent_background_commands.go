@@ -90,14 +90,14 @@ func admitContinuation(ctx context.Context, db *sql.Conn, node, caller protocol.
 	if !valid {
 		return protocol.Output{}, nil, fault(protocol.ErrorCodeRevisionConflict, "continuation data changed")
 	}
-	session, err := ReadSession(ctx, db, input.Session)
+	session, err := readSessionDefinition(ctx, db, input.Session)
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}
 	if session.Config.Mode == protocol.WorkModePlan {
 		return protocol.Output{}, nil, continuationRefused(protocol.ErrorCodeConflict, protocol.ConversationContinuationRefusalPlan, "session does not accept automatic input", nil)
 	}
-	refusal, err := automaticRefusal(ctx, db, session.ID)
+	refusal, err := automaticRefusal(ctx, db, session)
 	if err != nil {
 		return protocol.Output{}, nil, err
 	}

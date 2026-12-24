@@ -436,11 +436,8 @@ func deliverBackground(ctx context.Context, db *sql.Conn, turn protocol.TurnID, 
 // automaticRefusal says why a session admits no automatic turn now, or nil
 // when it is free: not archived, not a child, worktree present, queue running
 // and empty, no running turn and no pending approval or question.
-func automaticRefusal(ctx context.Context, db *sql.Conn, id protocol.SessionID) (*protocol.ConversationContinuationRefusal, error) {
-	session, err := ReadSession(ctx, db, id)
-	if err != nil {
-		return nil, err
-	}
+func automaticRefusal(ctx context.Context, db *sql.Conn, session protocol.Session) (*protocol.ConversationContinuationRefusal, error) {
+	id := session.ID
 	if session.Delegation != nil {
 		return new(protocol.ConversationContinuationRefusalChild), nil
 	}
@@ -448,20 +445,21 @@ func automaticRefusal(ctx context.Context, db *sql.Conn, id protocol.SessionID) 
 		return new(protocol.ConversationContinuationRefusalArchived), nil
 	}
 	var present bool
-	if err = db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM worktrees w WHERE w.id=?1 AND NOT EXISTS(SELECT 1 FROM removed_worktrees r WHERE r.worktree=w.id))", session.Worktree.String()).Scan(&present); err != nil {
+	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM worktrees w WHERE w.id=?1 AND NOT EXISTS(SELECT 1 FROM removed_worktrees r WHERE r.worktree=w.id))", session.Worktree.String()).Scan(&present); err != nil {
 		return nil, err
 	}
 	if !present {
 		return new(protocol.ConversationContinuationRefusalWorktree), nil
 	}
-	queue, err := ReadQueue(ctx, db, id)
+	var paused, pending bool
+	err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_queues WHERE session=?1 AND paused=1), EXISTS(SELECT 1 "+pendingQueueRows+")", id.String()).Scan(&paused, &pending)
 	if err != nil {
 		return nil, err
 	}
-	if queue.Paused {
+	if paused {
 		return new(protocol.ConversationContinuationRefusalQueuePaused), nil
 	}
-	if len(queue.Items) > 0 {
+	if pending {
 		return new(protocol.ConversationContinuationRefusalQueuedInput), nil
 	}
 	var running, waiting bool
@@ -503,15 +501,12 @@ func ScheduleBackground(ctx context.Context, db *sql.Conn, node protocol.NodeID,
 }
 
 func admitBackground(ctx context.Context, db *sql.Conn, node protocol.NodeID, id protocol.SessionID, now time.Time) (*protocol.QueuedTurn, []protocol.Event, error) {
-	var eligible bool
-	if err := db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM agent_background WHERE "+backgroundEligible+")", id.String()).Scan(&eligible); err != nil {
-		return nil, nil, err
-	}
-	if !eligible {
+	var sourceText string
+	err := db.QueryRowContext(ctx, "SELECT json_extract(body,'$.task.turn') FROM agent_background WHERE "+backgroundEligible+" ORDER BY sequence,id LIMIT 1", id.String()).Scan(&sourceText)
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil, nil
 	}
-	var sourceText string
-	if err := db.QueryRowContext(ctx, "SELECT json_extract(body,'$.task.turn') FROM agent_background WHERE "+backgroundEligible+" ORDER BY sequence,id LIMIT 1", id.String()).Scan(&sourceText); err != nil {
+	if err != nil {
 		return nil, nil, err
 	}
 	source, err := protocol.ParseTurnID(sourceText)
@@ -527,7 +522,11 @@ func admitBackground(ctx context.Context, db *sql.Conn, node protocol.NodeID, id
 		return nil, nil, err
 	}
 	ctx = WithCapturedUser(WithUser(ctx, user), origin.ID)
-	refusal, err := automaticRefusal(ctx, db, id)
+	session, err := readSessionDefinition(ctx, db, id)
+	if err != nil {
+		return nil, nil, err
+	}
+	refusal, err := automaticRefusal(ctx, db, session)
 	if err != nil || refusal != nil {
 		return nil, nil, err
 	}
@@ -545,10 +544,6 @@ func admitBackground(ctx context.Context, db *sql.Conn, node protocol.NodeID, id
 	}
 	if len(records) == 0 {
 		return nil, nil, nil
-	}
-	session, err := ReadSession(ctx, db, id)
-	if err != nil {
-		return nil, nil, err
 	}
 	request := protocol.NewRequest(node, protocol.Command{Kind: "deliver_background", Data: &protocol.CommandDeliverBackgroundPayload{Session: id}})
 	body, err := encode(request)

@@ -209,13 +209,14 @@ const firstPendingReplySQL = `(json_extract(t.roles,'$.group_reply_to') IS NULL 
 
 // A snapshot reads the queue even when it is empty. Start at pending rows,
 // not every historical turn of the selected session.
-const historyQueueItems = `SELECT a.body,p.revision,a.ready,r.body,p.recipient,a.input,p.request
-FROM agent_pending p CROSS JOIN turns t ON t.id=p.turn
+const pendingQueueRows = `FROM agent_pending p CROSS JOIN turns t ON t.id=p.turn
 CROSS JOIN agent_runs a ON a.turn=p.turn CROSS JOIN requests r ON r.id=p.request AND r.caller=p.caller
 WHERE t.session=?1 AND ` + firstPendingReplySQL + ` AND (json_extract(a.body,'$.status')='queued'
 OR (json_extract(a.body,'$.status') IN ('failed','cancelled','interrupted') AND NOT EXISTS(
     SELECT 1 FROM agent_events e WHERE e.turn=p.turn AND json_extract(e.body,'$.kind')='message'
-    AND json_extract(e.body,'$.provenance.author')='user'))) ORDER BY p.position,t.rowid`
+    AND json_extract(e.body,'$.provenance.author')='user')))`
+
+const historyQueueItems = `SELECT a.body,p.revision,a.ready,r.body,p.recipient,a.input,p.request ` + pendingQueueRows + ` ORDER BY p.position,t.rowid`
 
 func ReadQueue(ctx context.Context, db *sql.Conn, session protocol.SessionID) (protocol.ConversationQueue, error) {
 	value := protocol.DefaultConversationQueue()

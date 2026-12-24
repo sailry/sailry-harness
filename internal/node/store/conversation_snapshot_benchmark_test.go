@@ -98,6 +98,7 @@ func TestSnapshotHistoryPlan(t *testing.T) {
 			{"hydrate", historyPublicInputs, []any{turns}, []string{"agent_reference_messages"}},
 			{"queue", historyQueueItems, []any{s}, []string{"SCAN agent_pending"}},
 			{"recipients", historyRecipients, []any{s, 1 << 62, 6, 0}, []string{"INTEGER PRIMARY KEY", "conversation_turns_turn"}},
+			{"retried child", retriedChildCandidates, []any{retriedChildPrefix}, []string{"agent_runs_status", "SEARCH s "}},
 			{"active", historyActive, []any{s}, []string{"agent_runs_status"}},
 			{"guidance", historyGuidance, []any{s, turns, ""}, []string{"agent_runs_joined"}},
 			{"missing", firstVisibleBatch, []any{s, turns}, []string{"agent_events_turn", "agent_visibility"}},

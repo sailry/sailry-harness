@@ -724,6 +724,12 @@ func FinishTurn(ctx context.Context, db *sql.Conn, turn protocol.TurnID, status 
 	if err != nil {
 		return run, nil, err
 	}
+	// A child cancelled before its first claim leaves the queued status index.
+	if origin != nil && run.StartedMs == nil {
+		if _, err = db.ExecContext(ctx, "DELETE FROM agent_state WHERE owner=?1 AND key=?2", run.Session.String(), retriedChildPrefix+turn.String()); err != nil {
+			return run, nil, err
+		}
+	}
 	// stop_turn already paused the queue; whatever resumed it since then, such
 	// as Send now, is the user's later decision and is not undone here.
 	stopped := run.Status == protocol.ConversationStatusStopping
@@ -975,7 +981,7 @@ func RecoverRunsWithTools(ctx context.Context, db *sql.Conn, now time.Time, sett
 		}
 		events = append(events, changed...)
 	}
-	if _, err = db.ExecContext(ctx, "DELETE FROM agent_state WHERE key LIKE ?1", retriedChildPrefix+"%"); err != nil {
+	if _, err = db.ExecContext(ctx, "DELETE FROM agent_state WHERE key GLOB ?1", retriedChildPrefix+"*"); err != nil {
 		return nil, err
 	}
 	automatic, e := readBodies[protocol.ConversationRun](ctx, db, "SELECT a.body FROM agent_runs a WHERE json_extract(a.body,'$.status')='queued' AND (coalesce(json_extract(a.body,'$.notice'),0)=1 OR EXISTS(SELECT 1 FROM agent_continuations c WHERE c.turn=a.turn))")
