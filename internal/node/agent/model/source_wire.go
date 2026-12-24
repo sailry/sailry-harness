@@ -318,6 +318,10 @@ func stringMapParts(parts []any) bool {
 }
 
 func sourceRequestBytes(config transportConfig, call fantasy.Call, body map[string]any) ([]byte, error) {
+	return prepareSourceRequest(config, call, body, nil)
+}
+
+func prepareSourceRequest(config transportConfig, call fantasy.Call, body map[string]any, deferred *responseImages) ([]byte, error) {
 	var prefix, suffix []string
 	switch config.Kind {
 	case "anthropic":
@@ -360,12 +364,16 @@ func sourceRequestBytes(config transportConfig, call fantasy.Call, body map[stri
 	sort.Strings(remaining)
 	order = append(order, remaining...)
 	order = append(order, suffix...)
-	return encodeSourceFields(config.Kind, body, order, call)
+	return prepareSourceFields(config.Kind, body, order, call, deferred)
 }
 
 // These are the source wire's fixed struct fields and flattened request options.
 // Every value is marshaled by encoding/json; this does not parse or repair JSON.
 func encodeSourceFields(kind string, body map[string]any, order []string, call fantasy.Call) ([]byte, error) {
+	return prepareSourceFields(kind, body, order, call, nil)
+}
+
+func prepareSourceFields(kind string, body map[string]any, order []string, call fantasy.Call, deferred *responseImages) ([]byte, error) {
 	var output bytes.Buffer
 	var images responseImages
 	output.WriteByte('{')
@@ -393,7 +401,7 @@ func encodeSourceFields(kind string, body map[string]any, order []string, call f
 		writeClaudeJSON(&output, key)
 		output.WriteByte(':')
 		if items, ok := prepared.([]sourceResponseItem); ok && len(items) > 0 {
-			if err := writeResponseItems(&output, items, &images); err != nil {
+			if err := writeResponseItems(&output, items, &images, deferred != nil); err != nil {
 				return nil, err
 			}
 		} else {
@@ -401,12 +409,16 @@ func encodeSourceFields(kind string, body map[string]any, order []string, call f
 		}
 	}
 	output.WriteByte('}')
+	if deferred != nil && len(images) > 0 {
+		*deferred = images
+		return output.Bytes(), nil
+	}
 	return images.finish(output.Bytes())
 }
 
 // Count the large fields before writing. Missing even one image or a long
 // message can cause the buffer to double near the end of a request.
-func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem, images *responseImages) error {
+func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem, images *responseImages, deferred bool) error {
 	var size, media, inline int
 	for i := range items {
 		item := &items[i]
@@ -445,7 +457,11 @@ func writeResponseItems(out *bytes.Buffer, items []sourceResponseItem, images *r
 		// Stream large media into the destination. The streaming encoder
 		// maintains 25% spare capacity in a bytes.Buffer, including its prefix.
 		// The same spare space can hold deferred image data after encoding.
-		out.Grow(size + max((size+out.Len())/4, inline) + 512)
+		spare := (size + out.Len()) / 4
+		if !deferred {
+			spare = max(spare, inline)
+		}
+		out.Grow(size + spare + 512)
 		if inline > 0 {
 			return images.write(out, items)
 		}

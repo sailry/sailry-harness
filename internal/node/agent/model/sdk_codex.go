@@ -39,12 +39,26 @@ func (c *codexCompression) prepare(r *http.Request, raw []byte) (*http.Request, 
 	wire.Header.Set("Content-Encoding", "zstd")
 	wire.ContentLength = int64(packed.size)
 	wire.Body = packed.reader()
-	// The response can retain its request until the stream ends. The SDK
-	// already owns the immutable JSON for that lifetime. Re-encode only
-	// on transport replay so consumed upload blocks can be collected.
+	// Re-encode only on transport replay. Do not capture an image upload's
+	// expanded buffer in GetBody after the compressed request takes over.
 	ctx, size := r.Context(), packed.size
+	prepared, _ := ctx.Value(preparedRequestObservationKey{}).(preparedRequestObservation)
+	upload := prepared.upload
+	if upload != nil {
+		raw = nil
+	}
 	wire.GetBody = func() (io.ReadCloser, error) {
-		replay := compressCodexRequest(ctx, raw)
+		data := raw
+		if upload != nil {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			var err error
+			if data, err = upload.source.expand(); err != nil {
+				return nil, err
+			}
+		}
+		replay := compressCodexRequest(ctx, data)
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}

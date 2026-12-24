@@ -59,12 +59,17 @@ func (model *sdkModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 	// ordered main-request encoding would be discarded.
 	compactWindow := model.config.Kind == "responses" && nativeRequest(call) != nil
 	var raw []byte
+	var images responseImages
+	streamEnabled := body["stream"] == true
 	if !compactWindow {
-		if raw, err = sourceRequestBytes(model.config, call, body); err != nil {
+		var deferred *responseImages
+		if model.config.Kind == "responses" && streamEnabled {
+			deferred = &images
+		}
+		if raw, err = prepareSourceRequest(model.config, call, body, deferred); err != nil {
 			return nil, err
 		}
 	}
-	streamEnabled := body["stream"] == true
 	if model.config.Kind != "google" && !compactWindow && persistentOptions(call) == nil {
 		// The other transports consume only the encoded request.
 		body = nil
@@ -93,7 +98,7 @@ func (model *sdkModel) Stream(ctx context.Context, call fantasy.Call) (fantasy.S
 				model.compactResponses(owner, body, call, emitter)
 				return
 			}
-			model.streamResponses(owner, raw, streamEnabled, call, emitter)
+			model.streamResponses(owner, raw, images, streamEnabled, call, emitter)
 		default:
 			model.streamChat(owner, raw, call, emitter)
 		}

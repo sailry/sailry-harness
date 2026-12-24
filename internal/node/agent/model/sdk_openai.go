@@ -86,7 +86,7 @@ func (event *responsesEvent) UnmarshalJSON(data []byte) error {
 	return decoder.Decode((*map[string]any)(event))
 }
 
-func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, streamEnabled bool, call fantasy.Call, emitter *sdkEmitter) {
+func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, images responseImages, streamEnabled bool, call fantasy.Call, emitter *sdkEmitter) {
 	if streamEnabled && len(call.Headers) == 0 && call.UserAgent == "" {
 		emitter.facts.codex = model.config.codex
 	}
@@ -97,11 +97,26 @@ func (model *sdkModel) streamResponses(ctx context.Context, raw []byte, streamEn
 	// Ask the same SDK service for the open HTTP body. NewStreaming always
 	// rewrites the entire prepared request to set stream, even when true.
 	var response *http.Response
+	var body any = raw
+	var upload *imageUpload
+	if len(images) > 0 {
+		var err error
+		upload, err = (imageRequest{template: raw, images: images}).open()
+		if err != nil {
+			emitter.fail(err)
+			return
+		}
+		body = upload
+	}
 	opts := []option.RequestOption{
-		option.WithRequestBody("application/json", raw),
+		option.WithRequestBody("application/json", body),
 		option.WithResponseBodyInto(&response),
 		option.WithMiddleware(func(request *http.Request, next option.MiddlewareNext) (*http.Response, error) {
-			request = withPreparedRequestObservation(request, raw)
+			if upload != nil {
+				request = upload.prepare(request)
+			} else {
+				request = withPreparedRequestObservation(request, raw)
+			}
 			trackRoute := model.prepareResponsesRoute(request, call)
 			response, err := next(request)
 			if err == nil && response != nil && response.Body != nil && response.StatusCode >= 200 && response.StatusCode < 300 {

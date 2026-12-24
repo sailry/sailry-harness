@@ -107,6 +107,7 @@ type preparedRequestObservationKey struct{}
 // preparedRequestObservation ties pre-encoded JSON to the SDK request that owns it.
 // RoundTrip reuses it only for observation while that request's identity is intact.
 type preparedRequestObservation struct {
+	upload        *imageUpload
 	raw           []byte
 	method        string
 	target        url.URL
@@ -115,16 +116,15 @@ type preparedRequestObservation struct {
 }
 
 func withPreparedRequestObservation(request *http.Request, raw []byte) *http.Request {
+	return preparedRequestObservation{raw: raw}.attach(request)
+}
+
+func (prepared preparedRequestObservation) attach(request *http.Request) *http.Request {
 	if request == nil || request.URL == nil {
 		return request
 	}
-	prepared := preparedRequestObservation{
-		raw:           raw,
-		method:        request.Method,
-		target:        *request.URL,
-		body:          request.Body,
-		contentLength: request.ContentLength,
-	}
+	prepared.method, prepared.target = request.Method, *request.URL
+	prepared.body, prepared.contentLength = request.Body, request.ContentLength
 	return request.WithContext(context.WithValue(request.Context(), preparedRequestObservationKey{}, prepared))
 }
 
@@ -132,11 +132,18 @@ func preparedRequestObservationBody(request *http.Request) ([]byte, bool) {
 	prepared, ok := request.Context().Value(preparedRequestObservationKey{}).(preparedRequestObservation)
 	if !ok || request.URL == nil || prepared.method != http.MethodPost || request.Method != prepared.method ||
 		*request.URL != prepared.target || request.ContentLength != prepared.contentLength ||
-		request.ContentLength != int64(len(prepared.raw)) || request.Body == nil || request.Body == http.NoBody ||
+		request.Body == nil || request.Body == http.NoBody ||
 		!sameRequestBody(request.Body, prepared.body) {
 		return nil, false
 	}
-	return prepared.raw, true
+	raw := prepared.raw
+	if prepared.upload != nil {
+		raw = prepared.upload.snapshot()
+	}
+	if request.ContentLength != int64(len(raw)) {
+		return nil, false
+	}
+	return raw, true
 }
 
 func sameRequestBody(left, right io.ReadCloser) bool {
