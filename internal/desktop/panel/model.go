@@ -149,18 +149,20 @@ func ClosedWithHistory(tabs, history []Tab, t, active Tab) ([]Tab, []Tab, Tab) {
 // row of tabs, each an open item, and the resources no project keeps.
 // Files and Git keep theirs in the shown Project, shared with their pages.
 type State struct {
-	updates         panelUpdates
-	resources       []Resource
-	createResource  func(Kind) bool
-	ShortcutBinding func(Resource) (ui.Modifiers, ui.Key)
-	Actions         *Actions
-	TerminalActions *TerminalActions
-	BrowserActions  *BrowserActions
-	ComputerActions *ComputerActions
-	ComputerView    ComputerCanvasView
-	documentView    func(*ui.Context, string) bool
-	historyConfirm  confirm
-	Live            bool
+	updates          panelUpdates
+	resources        []Resource
+	baseResources    []Resource
+	dynamicResources []Resource
+	createResource   func(Kind) bool
+	ShortcutBinding  func(Resource) (ui.Modifiers, ui.Key)
+	Actions          *Actions
+	TerminalActions  *TerminalActions
+	BrowserActions   *BrowserActions
+	ComputerActions  *ComputerActions
+	ComputerView     ComputerCanvasView
+	documentView     func(*ui.Context, string) bool
+	historyConfirm   confirm
+	Live             bool
 	// Demo is the demo conversations' panel: its terminal shows the demo's
 	// screen and its browser the demo's page, as no shell starts and nothing
 	// is loaded.
