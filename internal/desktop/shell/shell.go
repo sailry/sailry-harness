@@ -507,6 +507,7 @@ func (a *App) syncWindow(c *ui.Context) {
 	a.MountPanel()
 	a.followSelection()
 	a.followPanes()
+	a.Messages.Split = a.panes.Displayed() != nil
 	a.modelSelections.BeginFrame(c, string(a.Page), a.FocusedConversation(), a.ModelPickerHooks)
 	a.SyncNativePages()
 	a.syncNativeWorkspace()
@@ -1019,9 +1020,7 @@ func (a *App) page(c *ui.Context) {
 		a.projectView(c)
 		return
 	}
-	if a.split(c) {
-		return
-	}
+	a.Messages.Split = false
 	if cv := a.SelectedConversation(); cv != nil {
 		a.conversation(c, cv, a.mainPane)
 	}

@@ -105,3 +105,26 @@ func zoneRect(z Zone, w, h float32) ui.Rect {
 // dockMotion moves the drop placeholder between zones, as Kit's
 // spring_move does.
 var dockMotion = ui.Animation{Duration: 180 * time.Millisecond, Ease: ui.CubicBezier(0.2, 0, 0, 1)}
+
+// DockTrack keeps the current geometry of a manually placed split axis.
+type DockTrack struct {
+	Vertical        bool
+	Sizes, Minimums []float32
+	Room            float32
+}
+
+func (t DockTrack) Shares() []float32 {
+	if t.Vertical {
+		return t.Sizes
+	}
+	return dockShares(t.Sizes, t.Minimums, t.Room)
+}
+
+func (t DockTrack) Resize(i int, delta float32) bool {
+	shares := t.Shares()
+	if !resizeDock(t.Vertical, shares, t.Minimums, i, t.Room, delta) {
+		return false
+	}
+	copy(t.Sizes, shares)
+	return true
+}

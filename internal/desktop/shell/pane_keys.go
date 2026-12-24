@@ -21,9 +21,15 @@ func (a *App) paneKeys(c *ui.Context, e ui.Element, t panes.Target) {
 		a.newConversationTab(t)
 		a.Notify()
 	})
-	if a.panes.Group(t) >= 0 {
-		kit.OnShortcutOnce(e, ui.Cmd, ui.KeyM, func() { a.toggleEnlarged(c, t) })
-	}
+	e.OnKey(func(k ui.KeyEvent) bool {
+		if k.Mods != ui.Cmd || k.Key != ui.KeyM || a.panes.Group(t) < 0 {
+			return false
+		}
+		if !k.Repeat {
+			a.toggleEnlarged(c, t)
+		}
+		return true
+	})
 	a.splitShortcut(c, e, t)
 }
 

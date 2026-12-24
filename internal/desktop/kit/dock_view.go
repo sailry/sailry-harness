@@ -49,7 +49,7 @@ func DockSplitFunc(c *ui.Context, vertical bool, gap func() float32, sizes []flo
 	return stack.Children(func() {
 		for i := range sizes {
 			if i > 0 {
-				dockHandle(c, vertical, gap, i, func() bool { return only() >= 0 }, func(delta float32) bool {
+				DockHandle(c, vertical, gap, i, func() bool { return only() >= 0 }, func(delta float32) bool {
 					if ui.Untrack(only) >= 0 {
 						return false
 					}
@@ -83,7 +83,8 @@ func DockSplitFunc(c *ui.Context, vertical bool, gap func() float32, sizes []flo
 	})
 }
 
-func dockHandle(c *ui.Context, vertical bool, gap func() float32, i int, hidden func() bool, resize func(float32) bool, resized []func()) {
+// DockHandle builds the same draggable divider for flex and explicitly placed panes.
+func DockHandle(c *ui.Context, vertical bool, gap func() float32, i int, hidden func() bool, resize func(float32) bool, resized []func()) ui.Element {
 	h := ui.Box().Key(dockKey{i}).Hidden(hidden).Role(ui.RoleSplitter).Style(s.Shrink(0), s.ZIndex(1), s.Justify(s.Center), s.Align(s.Center))
 	if vertical {
 		h.Style(s.Height(gap), s.Cursor(s.CursorResizeNS))
@@ -137,6 +138,7 @@ func dockHandle(c *ui.Context, vertical bool, gap func() float32, i int, hidden 
 			}
 		})
 	})
+	return h
 }
 
 // DockDrop draws a moving inset preview but computes the actual drop from

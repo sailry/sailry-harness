@@ -131,9 +131,7 @@ func (a *App) closePane(c *ui.Context, t panes.Target) {
 	a.requestPaneFocus(w.Active)
 }
 
-// mainColumn builds the main column's content; while a single splittable
-// surface shows alone (conversation, workspace pane, or a native page exposing
-// a WorkspaceTarget), the column takes drops that split it.
+// Native pages can expose a workspace target for an incoming drop.
 func (a *App) mainColumn(c *ui.Context, main ui.Element, _ frame) {
 	if a.panes.pendingFocus != a.panes.Active {
 		a.panes.pendingFocus = panes.Target{}
@@ -141,33 +139,6 @@ func (a *App) mainColumn(c *ui.Context, main ui.Element, _ frame) {
 	if a.standsAlone() && a.panes.pendingFocus == a.panes.Active {
 		a.panes.pendingFocus = panes.Target{}
 		a.mainPane.Focus()
-	}
-	if a.Page == ConversationPage && a.panes.Displayed() == nil {
-		if a.panes.Active.Kind == panes.Session && a.Data.Find(a.Sidebar.Selected) != nil {
-			dest := session(a.Sidebar.Selected)
-			// While the details pane closes, the wider transcript slides behind the
-			// sidebar. Keep its paint and pointer targets inside the main column.
-			a.dockPane(c, main.Style(s.Overflow(s.ClipX)), dest, func() {
-				// Keep the destination width and move only the left margin. A
-				// fractional transform here makes the nested scroll and rounded
-				// pane clips rasterize a pane-sized mask as the sidebar slides.
-				ui.Column().Key("conversation-page").Style(s.Shrink(0), s.Grow(1), s.MinHeight(0),
-					s.Dynamic(func() s.Attr {
-						f := a.layout()
-						if f.mainShift == 0 {
-							return s.Width(f.mainWidth)
-						}
-						return s.Of(s.Width(f.mainWidth), s.MarginLeft(f.mainShift))
-					})).Children(func() { a.page(c) })
-			})
-			return
-		}
-		if a.panes.Active.Kind != "" && a.panes.Active.Kind != panes.Session && a.paneExists(a.panes.Active) {
-			a.dockPane(c, main.Style(s.Overflow(s.ClipX)), a.panes.Active, func() {
-				a.page(c)
-			})
-			return
-		}
 	}
 	if a.Page != ConversationPage {
 		if binding, ok := a.nativeWindowBindings[a.Page]; ok && binding.WorkspaceTarget != nil {

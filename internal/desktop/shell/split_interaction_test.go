@@ -443,3 +443,58 @@ func TestSplitZoomNested(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitEditsRetainSurvivingConversations(t *testing.T) {
+	a, tt, _ := splitInteractionFixture(t)
+	defer checkShellSignals(t, tt)
+	left, right, lower := session(a.Sidebar.Selected), session("other"), session("lower")
+	cv := *a.Data.Find(right.ID)
+	cv.ID = lower.ID
+	cv.Title = "Lower pane"
+	a.Data.Unassigned = append(a.Data.Unassigned, &cv)
+	var field ui.Rect
+	for _, item := range tt.AccessAll() {
+		if item.Role == ui.RoleTextField && item.Name == i18n.In("en", "composer") && item.Bounds.X < a.panes.handle(right).Bounds().X {
+			field = item.Bounds
+			break
+		}
+	}
+	if field.W <= 0 {
+		t.Fatal("no composer")
+	}
+	tt.ClickAt(field.Center())
+	tt.Type("keep this draft")
+	settle(tt)
+	original := *a.panes.handle(left)
+	check := func(action string, targets ...panes.Target) {
+		t.Helper()
+		a.Notify()
+		tt.Frame()
+		if !original.Valid() || original != *a.panes.handle(left) {
+			t.Fatalf("%s replaced the surviving pane", action)
+		}
+		for _, target := range targets {
+			if r := a.panes.handle(target).Bounds(); r.W < 100 || r.H < 100 {
+				t.Fatalf("%s empty first frame %v: %v", action, target, r)
+			}
+		}
+		settle(tt)
+		if len(a.sessions) != len(targets) || a.Composer(left.ID).Draft != "keep this draft" {
+			t.Fatalf("%s lost draft or retained extra feeds: %d", action, len(a.sessions))
+		}
+	}
+	for range 3 {
+		a.closePane(a.context, right)
+		check("close to one", left)
+		a.dropPane(a.context, left, right, "", panes.Right)
+		check("create", left, right)
+		neighbor := *a.panes.handle(right)
+		a.dropPane(a.context, right, lower, "", panes.Bottom)
+		check("nest", left, right, lower)
+		a.closePane(a.context, lower)
+		check("collapse", left, right)
+		if !neighbor.Valid() || neighbor != *a.panes.handle(right) {
+			t.Fatal("nested edit replaced its neighbor")
+		}
+	}
+}

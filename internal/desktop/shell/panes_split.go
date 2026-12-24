@@ -15,28 +15,21 @@ import (
 func (a *App) requestPaneFocus(t panes.Target) {
 	w := &a.panes
 	w.pendingFocus = t
-	if a.standsAlone() {
-		a.mainPane.Focus()
-	} else if h := w.focus[t]; h != nil {
+	if h := w.focus[t]; h != nil && h.Valid() {
+		w.pendingFocus = panes.Target{}
 		h.Focus()
+	} else if a.standsAlone() {
+		a.mainPane.Focus()
 	}
 }
 
-// A permanent horizontal viewport lets a split cross the minimum-width
-// threshold without replacing any transcript, editor or terminal.
-func (a *App) split(c *ui.Context) bool {
-	g := a.panes.Displayed()
-	a.Messages.Split = g != nil
-	if g == nil {
-		if t := a.panes.Active; t.Kind != panes.Session && a.paneExists(t) {
-			a.paneView(c, t, false)
-			return true
-		}
-		return false
-	}
-	viewport := ui.Row().Key("split-overflow").Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch))
-	size := viewport.Size()
+// Keep the leaf cards in one keyed list. Moving from one to several panes,
+// or collapsing a nested split, changes placement and dividers only.
+func (a *App) split(c *ui.Context, main ui.Element) {
+	tree := ui.NewMemo(func() *panes.Node { a.Observe(); return a.panes.Displayed() })
+	alone := ui.NewMemo(func() bool { return tree.Get() == nil })
 	zoom := a.splitZoom
+	viewport := ui.Row().Key("split-overflow").Style(s.Overflow(s.ScrollX), s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch))
 	scroll := ui.NewScrollState()
 	viewport.TrackScroll(scroll)
 	var offset float32
@@ -51,52 +44,138 @@ func (a *App) split(c *ui.Context) bool {
 	})
 	gap := ui.NewMemo(func() float32 { return cardGap / c.Zoom() })
 	viewport.Children(func() {
-		// The scroll axis is unbounded, so flex-grow alone would leave
-		// the content at its minimum even in a wide window.
-		ui.Column().Key("split-content").Style(s.Shrink(0), s.Align(s.Stretch), s.Width(func() float32 {
-			if zoom.Get() != (panes.Target{}) {
-				return size.Get().Width
+		layout := &splitLayout{panes: make(map[panes.Target]ui.Element)}
+		content := ui.Column().Key("split-content").Style(s.Shrink(0), s.Width(func() float32 {
+			// Element.Size follows the previous frame. Use the same live geometry
+			// as the sidebar motion so the card and its content resize together.
+			f := a.layout()
+			w := max(0, f.mainWidth+2*f.mainShift) + 2 // Include both card borders.
+			if n := tree.Get(); n != nil && zoom.Get() == (panes.Target{}) {
+				return max(w, paneMinWidth(n, gap.Get()))
 			}
-			return max(size.Get().Width, paneMinWidth(g, gap.Get()))
-		})).Children(func() { a.paneNode(c, g, gap.Get) })
+			return w
+		})).Placer(layout)
+		ui.Effect(func() {
+			layout.gap, layout.zoom = gap.Get(), zoom.Get()
+			content.Relayout()
+		})
+		content.Children(func() {
+			ui.DynamicOn(tree.Get, func(n *panes.Node) {
+				layout.root = nil
+				if n != nil {
+					layout.root = a.splitBranch(c, n, gap.Get, content)
+				}
+				content.Relayout()
+			})
+			sources := func() []paneSource {
+				a.Observe()
+				targets := a.panes.Members(a.panes.Active)
+				out := make([]paneSource, len(targets))
+				for i, t := range targets {
+					out[i] = a.paneSource(t)
+				}
+				return out
+			}
+			ui.For(sources, func(src paneSource) paneSource { return src }, func(src paneSource) {
+				t := src.target
+				col := a.paneView(c, t, alone.Get, main)
+				col.Hidden(func() bool { z := zoom.Get(); return z != (panes.Target{}) && z != t })
+				layout.panes[t] = col
+				ui.OnCleanup(func() {
+					if layout.panes[t] == col {
+						delete(layout.panes, t)
+					}
+				})
+			})
+		})
 	})
-	return true
 }
 
-func (a *App) paneNode(c *ui.Context, n *panes.Node, gap func() float32) {
+type splitLayout struct {
+	root  *splitBranch
+	panes map[panes.Target]ui.Element
+	gap   float32
+	zoom  panes.Target
+}
+
+type splitBranch struct {
+	target   panes.Target
+	track    kit.DockTrack
+	handles  []ui.Element
+	children []*splitBranch
+	nodes    []*panes.Node
+}
+
+func (a *App) splitBranch(c *ui.Context, n *panes.Node, gap func() float32, content ui.Element) *splitBranch {
+	b := &splitBranch{target: n.Target, nodes: n.Children}
 	if n.Leaf() {
-		t := n.Target
-		ui.DynamicOn(func() paneSource { return a.paneSource(t) }, func(paneSource) { a.paneView(c, t, true) })
+		return b
+	}
+	b.track = kit.DockTrack{Vertical: n.Axis == panes.Column, Sizes: n.Sizes, Minimums: make([]float32, len(n.Children))}
+	zoom := a.splitZoom
+	for i, child := range n.Children {
+		if i > 0 {
+			h := kit.DockHandle(c, b.track.Vertical, gap, i, func() bool { return zoom.Get() != (panes.Target{}) }, func(delta float32) bool {
+				if zoom.Peek() != (panes.Target{}) || !b.track.Resize(i, delta) {
+					return false
+				}
+				content.Relayout()
+				return true
+			}, []func(){a.Notify}).Key(child)
+			b.handles = append(b.handles, h)
+		}
+		b.children = append(b.children, a.splitBranch(c, child, gap, content))
+	}
+	return b
+}
+
+func (*splitLayout) ContentSize() (float32, float32) { return 0, 0 }
+func (l *splitLayout) Place(w, h float32) {
+	if l.root == nil || l.zoom != (panes.Target{}) {
+		for t, col := range l.panes {
+			if l.root == nil || t == l.zoom {
+				col.Place(0, 0, w, h)
+			}
+		}
 		return
 	}
-	keys := make([]any, len(n.Children))
-	// Follow the selected leaf through both horizontal and vertical splits.
-	branches := make(map[panes.Target]int)
-	for i, ch := range n.Children {
-		targets := ch.Targets()
-		keys[i] = targets[0]
-		for _, t := range targets {
-			branches[t] = i
+	l.place(l.root, 0, 0, w, h)
+}
+func (l *splitLayout) place(b *splitBranch, x, y, w, h float32) {
+	if len(b.children) == 0 {
+		l.panes[b.target].Place(x, y, w, h)
+		return
+	}
+	track := &b.track
+	length := w
+	if track.Vertical {
+		length = h
+	} else {
+		for i, n := range b.nodes {
+			track.Minimums[i] = paneMinWidth(n, l.gap)
 		}
 	}
-	zoom := a.splitZoom
-	only := ui.NewMemo(func() int {
-		if i, ok := branches[zoom.Get()]; ok {
-			return i
+	track.Room = max(0, length-float32(len(b.handles))*l.gap)
+	shares := track.Shares()
+	for i, ch := range b.children {
+		if i > 0 {
+			if track.Vertical {
+				b.handles[i-1].Place(x, y, w, l.gap)
+				y += l.gap
+			} else {
+				b.handles[i-1].Place(x, y, l.gap, h)
+				x += l.gap
+			}
 		}
-		return -1
-	})
-	minimums := func() []float32 {
-		g := gap()
-		widths := make([]float32, len(n.Children))
-		for i, ch := range n.Children {
-			widths[i] = paneMinWidth(ch, g)
+		extent := track.Room * shares[i]
+		if track.Vertical {
+			l.place(ch, x, y, w, extent)
+			y += extent
+		} else {
+			l.place(ch, x, y, extent, h)
+			x += extent
 		}
-		return widths
 	}
-	kit.DockSplitFunc(c, n.Axis == panes.Column, gap, n.Sizes, minimums, keys, only.Get, func(i int) {
-		a.paneNode(c, n.Children[i], gap)
-	}, a.Notify)
 }
 
 // A saved split target only names the session ID. Switching to its twin
@@ -116,13 +195,17 @@ func (a *App) paneSource(t panes.Target) paneSource {
 	return source
 }
 
-func (a *App) paneView(c *ui.Context, t panes.Target, header bool) {
+func (a *App) paneView(c *ui.Context, t panes.Target, alone func() bool, main ui.Element) ui.Element {
 	w := &a.panes
 	col := ui.Column().Key(t).Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0), s.Align(s.Stretch))
-	if header {
-		col = a.contentCard(c, col)
-	}
-	a.pane(c, col, w.handle(t), nil, func() { a.closePane(c, t) })
+	col = a.contentCard(c, col)
+	handle := w.handle(t)
+	a.pane(c, col, handle, func() bool { return w.Group(t) >= 0 || t.Kind != panes.Session }, func() { a.closePane(c, t) })
+	ui.OnCleanup(func() {
+		if w.focus[t] == handle && (*handle == col || !handle.Valid()) {
+			delete(w.focus, t)
+		}
+	})
 	if w.pendingFocus == t && w.Active == t {
 		w.pendingFocus = panes.Target{}
 		col.Focus()
@@ -159,17 +242,32 @@ func (a *App) paneView(c *ui.Context, t panes.Target, header bool) {
 		}
 	})
 	a.dockPane(c, col, t, func() {
-		if header {
-			a.paneHeader(c, t)
-		}
+		ui.DynamicOn(alone, func(single bool) {
+			if single {
+				a.mainPane = col
+				a.mainHeader(c)
+			} else {
+				a.mainPane = main
+				a.paneHeader(c, t)
+			}
+		})
 		if pane != nil {
 			if pane.Exists(a, t.ID) {
 				pane.Render(a, c, t.ID)
 			}
 		} else if cv := a.paneSession(t); cv != nil {
-			a.conversation(c, cv, col)
+			ui.Column().Key("page-content").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch), s.Overflow(s.Clip)).Children(func() {
+				ui.Column().Key("conversation-page").Style(s.Shrink(0), s.Grow(1), s.MinHeight(0), s.Dynamic(func() s.Attr {
+					if !alone() {
+						return s.Width(s.Fill)
+					}
+					f := a.layout()
+					return s.Of(s.Width(f.mainWidth), s.MarginLeft(f.mainShift))
+				})).Children(func() { a.conversation(c, cv, col) })
+			})
 		}
 	})
+	return col
 }
 
 func (a *App) paneHeader(c *ui.Context, t panes.Target) {

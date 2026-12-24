@@ -267,18 +267,16 @@ func (a *App) View(c *ui.Context) {
 	})
 }
 
-// A split tree is replaced by structural edits, not focus or divider moves.
-// In particular neither streamed content nor the snapshot pointer is a key.
+// The workspace owns its keyed panes. Editing its tree must not replace the page.
 type pageRoute struct {
-	page               Page
-	plugin, host, node string
-	resource           ResourceTarget
-	project            *panel.Project
-	overview           *ProjectOverview
-	messages           *conversation.State
-	tree               *panes.Node
-	active             panes.Target
-	available          bool
+	page         Page
+	plugin, host string
+	resource     ResourceTarget
+	project      *panel.Project
+	overview     *ProjectOverview
+	messages     *conversation.State
+	workspace    bool
+	active       panes.Target
 }
 
 func (a *App) route() pageRoute {
@@ -286,17 +284,10 @@ func (a *App) route() pageRoute {
 	k := pageRoute{page: a.Page}
 	switch a.Page {
 	case ConversationPage:
-		k.messages, k.tree = a.Messages, a.panes.Displayed()
-		if k.tree == nil {
+		k.messages = a.Messages
+		k.workspace = a.panes.Displayed() != nil || a.paneExists(a.panes.Active)
+		if !k.workspace {
 			k.active = a.panes.Active
-			if k.active.Kind == panes.Session || k.active.Kind == "" {
-				k.active = session(a.Sidebar.Selected)
-				// A restored ID-only selection already displays a concrete
-				// host. Clicking that row must keep its mounted transcript.
-				if cv := a.SelectedConversation(); cv != nil {
-					k.node, k.available = cv.Node, true
-				}
-			}
 		}
 	case HostPage:
 		k.host = a.Host
@@ -318,7 +309,7 @@ func (a *App) route() pageRoute {
 
 func (a *App) mountPage(c *ui.Context, k pageRoute) {
 	main := ui.Column().Key("main").Style(s.Grow(1), s.MinWidth(0))
-	if k.tree == nil {
+	if !k.workspace {
 		main = a.contentCard(c, main)
 	}
 	if page := a.nativePage(a.Page); page != nil && page.Resource != "" && page.BindKeys != nil && k.project != nil {
@@ -332,17 +323,14 @@ func (a *App) mountPage(c *ui.Context, k pageRoute) {
 			a.closeShownTab(c)
 		}
 	})
-	if a.standsAlone() && a.Data.Find(a.panes.Active.ID) != nil {
-		a.paneKeys(c, main, a.panes.Active)
-	}
 	main.Children(func() {
-		if k.tree == nil {
-			a.mainHeader(c)
+		if k.workspace {
+			settings.SettleEdits(c, a.Settings.Model)
+			a.split(c, main)
+			return
 		}
-		content := ui.Column().Key("page-content").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch))
-		if k.tree == nil {
-			content.Style(s.Overflow(s.Clip))
-		}
+		a.mainHeader(c)
+		content := ui.Column().Key("page-content").Style(s.Grow(1), s.MinHeight(0), s.MinWidth(0), s.Align(s.Stretch), s.Overflow(s.Clip))
 		a.mainColumn(c, content, a.geometry.Peek())
 	})
 }
