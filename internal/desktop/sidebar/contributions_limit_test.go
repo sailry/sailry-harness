@@ -103,7 +103,8 @@ func TestWorkspaceGroupsScrollIndependently(t *testing.T) {
 	data.Projects[0].Conversations = []*viewmodel.Conversation{{ID: "pin", Title: "Pinned session", Pinned: true}}
 	s.Refresh()
 	tt.Frame()
-	if pin := bounds("Pinned session"); pin.H < rowHeight || pin.Y+pin.H > bounds("Bots").Y {
+	pinned := bounds(i18n.In("en", "sidebar_pinned"))
+	if pin := bounds("Pinned session"); pin.H < rowHeight || pinned.Y < bots.Y+bots.H || pin.Y < pinned.Y+pinned.H || pin.Y+pin.H > bounds(i18n.In("en", "projects")).Y {
 		t.Fatalf("long Bot list crowded out pinned session: %v", pin)
 	}
 }

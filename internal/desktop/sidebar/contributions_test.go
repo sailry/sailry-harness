@@ -39,7 +39,7 @@ func TestParentStatusAlignsWithAndWithoutSessions(t *testing.T) {
 }
 
 // TestNativeSectionsAndNewSessionMenu checks a native page's additions: its
-// group sits after Pinned and before the projects with rows that open, and
+// group sits above Pinned and the projects with rows that open, and
 // New session gains a menu only while entries exist.
 func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 	pin := &viewmodel.Conversation{ID: "pin", Title: "Pinned session", Pinned: true}
@@ -96,7 +96,7 @@ func TestNativeSectionsAndNewSessionMenu(t *testing.T) {
 			}
 		}
 	}
-	if want := []string{"Summary", i18n.In("en", "sidebar_pinned"), "Bots", i18n.In("en", "projects"), "Example host"}; !slices.Equal(order, want) {
+	if want := []string{"Summary", "Bots", i18n.In("en", "sidebar_pinned"), i18n.In("en", "projects"), "Example host"}; !slices.Equal(order, want) {
 		t.Fatalf("groups are %q, want %q", order, want)
 	}
 	if err := tt.Click("Frontend lead"); err != nil {

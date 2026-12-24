@@ -122,6 +122,7 @@ func Navigation(c *ui.Context, s *State) {
 		ui.Show(func() bool { return len(sections.Get()) > 0 || len(pinned.Get()) > 0 }, func() {
 			ui.Column().Key("session-groups").Style(st.MaxHeight(st.Percent(45)), st.Shrink(0), st.Gap(14)).Children(func() {
 				s.sections(c, sections.Get, true)
+				s.sections(c, sections.Get, false)
 				ui.Show(func() bool { return len(pinned.Get()) > 0 }, func() {
 					section(c, s, kit.SidebarGroup{Key: "pinned", TitleKey: "sidebar_pinned"}, nil, func() {
 						ui.Column().Style(st.Gap(rowGap)).Children(func() {
@@ -134,7 +135,6 @@ func Navigation(c *ui.Context, s *State) {
 						})
 					})
 				})
-				s.sections(c, sections.Get, false)
 			})
 			ui.Box().Key("project-divider").Style(st.Height(1), st.Shrink(0), st.MarginX(12), st.Background(func() st.Color { return theme.Of(c).WorkspaceBorder() })).PassThrough(true)
 		})

@@ -240,7 +240,7 @@ type WindowBinding struct {
 	Close       func()
 	// WelcomeTargets supplies draft destinations on the requested Node.
 	WelcomeTargets func(*ui.Context, string) []WelcomeTarget
-	// SidebarSections adds groups to the conversation sidebar after Pinned,
+	// SidebarSections adds groups to the conversation sidebar above Pinned,
 	// and NewSessionEntries adds items to New session's menu. Both are read
 	// every frame on the UI thread, whichever page is shown; the shell shows
 	// this page after a row's Open or an entry's Run. A row's page keeps the

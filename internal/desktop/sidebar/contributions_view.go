@@ -11,8 +11,8 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/theme"
 )
 
-// Section is a group a native page adds to the sidebar, after Pinned and
-// before the projects. Its rows open the page's own destinations; the shell
+// Section is a group a native page adds to the sidebar, above Pinned
+// and the projects. Its rows open the page's own destinations; the shell
 // shows that page after a row's Open.
 type Section struct {
 	// Top draws the rows without a header immediately below New session.
