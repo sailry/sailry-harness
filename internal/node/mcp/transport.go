@@ -96,13 +96,24 @@ func Open(ctx context.Context, launch Launch, elicit func(context.Context, *sdk.
 	}
 	session, err := client.Connect(ctx, transport, &sdk.ClientSessionOptions{ProtocolVersion: launch.ProtocolVersion})
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return nil, cancelled()
+		}
 		var fault *protocol.Fault
 		if errors.As(err, &fault) {
-			return nil, err
+			// The SDK may wrap a local fault with the request URL.
+			return nil, fault
 		}
 		status := int(lastStatus.Load())
 		reason := classifyConnectError(launch.Kind, err, status)
-		slog.Warn("mcp connect failed", "kind", launch.Kind, "status", status, "reason", reason)
+		if status != 0 {
+			slog.Warn("mcp connect failed", "kind", launch.Kind, "status", status, "reason", reason)
+		} else {
+			if launch.Kind != "stdio" && reason == "MCP server is unavailable" {
+				reason = "MCP connection failed before receiving an HTTP response"
+			}
+			slog.Warn("mcp connect failed", "kind", launch.Kind, "reason", reason)
+		}
 		return nil, unavailableWith(reason)
 	}
 	return session, nil
@@ -154,6 +165,19 @@ func classifyConnectError(kind string, err error, status int) string {
 	if kind == "sse" && strings.Contains(msg, "missing endpoint") {
 		return "MCP SSE endpoint did not send an event stream; try Streamable HTTP"
 	}
+	if kind == "streamable-http" || kind == "sse" {
+		var incomplete *responseReadError
+		switch {
+		case errors.As(err, &incomplete):
+			return "MCP handshake response was too large or interrupted"
+		case errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.ECONNABORTED), errors.Is(err, syscall.EPIPE):
+			return "MCP server connection was reset"
+		case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETDOWN):
+			return "MCP server network is unreachable"
+		case status == 0 && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)):
+			return "MCP server closed the connection before responding"
+		}
+	}
 	if errors.Is(err, syscall.ECONNREFUSED) {
 		return "MCP server refused connection"
 	}
@@ -170,6 +194,9 @@ func classifyConnectError(kind string, err error, status int) string {
 	}
 	if strings.Contains(strings.ToLower(msg), "protocol version") {
 		return "MCP server protocol version is not supported"
+	}
+	if status >= 200 && status < 300 {
+		return fmt.Sprintf("MCP handshake failed after HTTP %d", status)
 	}
 	if kind == "stdio" && (errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(msg, "connection closed")) {
 		return StdioHandshakeExit
@@ -213,7 +240,7 @@ func (transport headerTransport) RoundTrip(request *http.Request) (*http.Respons
 	if err != nil {
 		return response, err
 	}
-	if response != nil && transport.lastStatus != nil && (response.StatusCode < 200 || response.StatusCode >= 300) {
+	if response != nil && transport.lastStatus != nil {
 		transport.lastStatus.Store(int32(response.StatusCode))
 	}
 	if response == nil || response.Body == nil {

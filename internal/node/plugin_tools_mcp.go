@@ -80,7 +80,7 @@ func (node *Node) connectMCPTools(ctx context.Context, invocation *store.AgentIn
 	info := binding.info
 	info.Summary.Enabled = true
 	node.startComputer(info, binding.configuration, &prepared)
-	lease, err := node.plugins.mcp.Acquire(ctx, prepared)
+	lease, err := node.plugins.mcp.AcquireForDiscovery(ctx, prepared)
 	if err != nil {
 		return nil, err
 	}

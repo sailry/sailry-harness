@@ -425,6 +425,49 @@ func TestMCPHTTPConnectErrorDiagnostics(t *testing.T) {
 			},
 			want: "MCP server refused connection",
 		},
+		{
+			name: "local_fault_redacts_wrapped_url", kind: "streamable-http",
+			roundTrip: func(*http.Request) (*http.Response, error) {
+				return nil, fmt.Errorf("secret-token-xyz: %w", unavailableWith("MCP authorization unavailable"))
+			},
+			want: "MCP authorization unavailable",
+		},
+		{
+			name: "connection_reset", kind: "streamable-http",
+			roundTrip: func(*http.Request) (*http.Response, error) {
+				return nil, fmt.Errorf("secret-token-xyz: %w", syscall.ECONNRESET)
+			},
+			want: "MCP server connection was reset",
+		},
+		{
+			name: "network_unreachable", kind: "sse",
+			roundTrip: func(*http.Request) (*http.Response, error) { return nil, syscall.ENETUNREACH },
+			want:      "MCP server network is unreachable",
+		},
+		{
+			name: "early_eof", kind: "streamable-http",
+			roundTrip: func(*http.Request) (*http.Response, error) { return nil, io.EOF },
+			want:      "MCP server closed the connection before responding",
+		},
+		{
+			name: "no_response", kind: "streamable-http",
+			roundTrip: func(*http.Request) (*http.Response, error) { return nil, errors.New("proxy error secret-token-xyz") },
+			want:      "MCP connection failed before receiving an HTTP response",
+		},
+		{
+			name: "incomplete_json", kind: "streamable-http",
+			roundTrip: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(truncatedJSONReader{}), Request: req}, nil
+			},
+			want: "MCP handshake response was too large or interrupted",
+		},
+		{
+			name: "invalid_json", kind: "streamable-http",
+			roundTrip: func(req *http.Request) (*http.Response, error) {
+				return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader("invalid secret-token-xyz")), Request: req}, nil
+			},
+			want: "MCP handshake failed after HTTP 200",
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -446,8 +489,8 @@ func TestMCPHTTPConnectErrorDiagnostics(t *testing.T) {
 			if fault.Message != tc.want {
 				t.Fatalf("fault.Message = %q, want %q", fault.Message, tc.want)
 			}
-			if strings.Contains(fault.Message, "secret-token-xyz") {
-				t.Fatalf("fault.Message leaked secret: %q", fault.Message)
+			if strings.Contains(err.Error(), "secret-token-xyz") || strings.Contains(err.Error(), "127.0.0.1") {
+				t.Fatal("connection error leaked credentials or the server URL")
 			}
 		})
 	}

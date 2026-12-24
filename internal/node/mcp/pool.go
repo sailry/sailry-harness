@@ -89,9 +89,15 @@ type Change struct{ User, Package string }
 // It outlives the connection, so a server closed for being idle is still the
 // one that connected. An interrupted attempt returns to the settled runtime.
 type statusRecord struct {
-	reference protocol.PluginReference
-	runtime   *protocol.PluginMcpRuntime
-	settled   *protocol.PluginMcpRuntime
+	reference  protocol.PluginReference
+	runtime    *protocol.PluginMcpRuntime
+	settled    *protocol.PluginMcpRuntime
+	failedOpen *failedOpen
+}
+
+type failedOpen struct {
+	key        connectionKey
+	retryAfter time.Time
 }
 
 type serviceLock struct {
@@ -236,7 +242,17 @@ func (pool *Pool) reusable(reference protocol.PluginReference, user string) bool
 		summary.Digest == reference.Digest && summary.SettingsRevision == reference.SettingsRevision
 }
 
-func (pool *Pool) Acquire(ctx context.Context, config Configuration) (result *Lease, resultErr error) {
+func (pool *Pool) Acquire(ctx context.Context, config Configuration) (*Lease, error) {
+	return pool.acquire(ctx, config, false)
+}
+
+// AcquireForDiscovery avoids starting the same failing remote server for
+// every agent in a burst. Manual checks and changes of account can retry now.
+func (pool *Pool) AcquireForDiscovery(ctx context.Context, config Configuration) (*Lease, error) {
+	return pool.acquire(ctx, config, true)
+}
+
+func (pool *Pool) acquire(ctx context.Context, config Configuration, discovery bool) (result *Lease, resultErr error) {
 	adopted := false
 	defer func() {
 		if !adopted && config.Release != nil {
@@ -259,6 +275,15 @@ func (pool *Pool) Acquire(ctx context.Context, config Configuration) (result *Le
 		return nil, cancelled()
 	}
 	reuse := config.Options.Reuse && pool.reusable(config.Package, config.User)
+	if discovery && reuse {
+		record := pool.status[statusKey{key.User, key.Package, key.Server}]
+		if record != nil && record.failedOpen != nil && record.failedOpen.key == key &&
+			record.runtime != nil && record.runtime.Fault != nil && pool.clock.Now().Before(record.failedOpen.retryAfter) {
+			failure := *record.runtime.Fault
+			pool.mu.Unlock()
+			return nil, &failure
+		}
+	}
 	var retired []*connection
 	for candidate, current := range pool.entries {
 		expired := current.leases == 0 && pool.clock.Since(current.used) >= idleTTL
@@ -418,6 +443,19 @@ func (connection *connection) open(ctx context.Context, launch Launch) {
 		}
 		connection.pool.mu.Lock()
 		connection.pool.report(connection, protocol.PluginMcpRuntimeStateFailed, 0, failure)
+		if connection.reuse && !connection.retired && (launch.Kind == "streamable-http" || launch.Kind == "sse") {
+			key := connection.key
+			record := connection.pool.status[statusKey{key.User, key.Package, key.Server}]
+			if record != nil && record.reference == connection.reference && protocolFault(failure).Code == protocol.ErrorCodeUnavailable {
+				// Allow one immediate retry, then let a later discovery retry
+				// without retaining the connection or scheduling a timer.
+				if record.failedOpen != nil && record.failedOpen.key == key {
+					record.failedOpen.retryAfter = connection.pool.clock.Now().Add(10 * time.Second)
+				} else {
+					record.failedOpen = &failedOpen{key: key}
+				}
+			}
+		}
 		connection.pool.mu.Unlock()
 	}
 	close(connection.ready)
@@ -455,6 +493,9 @@ func (pool *Pool) report(current *connection, state protocol.PluginMcpRuntimeSta
 		record.runtime = next
 	}
 	if state != protocol.PluginMcpRuntimeStateConnecting && !interrupted {
+		if state == protocol.PluginMcpRuntimeStateConnected {
+			record.failedOpen = nil
+		}
 		record.settled = record.runtime
 	}
 	if !same {

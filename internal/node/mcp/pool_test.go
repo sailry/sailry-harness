@@ -781,3 +781,63 @@ func TestMCPPoolLargeServerSelectedToolsAndListChanged(t *testing.T) {
 		}
 	})
 }
+
+func TestMCPDiscoveryCoalescesRepeatedFailedOpens(t *testing.T) {
+	t.Parallel()
+	clock := clockwork.NewFakeClockAt(time.Unix(100, 0))
+	var attempts, releases atomic.Int32
+	var online atomic.Bool
+	pool := New(t.Context(), Options{Clock: clock, Open: func(ctx context.Context, launch Launch, elicit func(context.Context, *sdk.ElicitRequest) (*sdk.ElicitResult, error)) (*sdk.ClientSession, error) {
+		attempts.Add(1)
+		if online.Load() {
+			return fakeSession(t, ctx, elicit, nil)
+		}
+		return nil, unavailableWith("MCP server network is unreachable")
+	}})
+	defer pool.Close()
+	config := Configuration{User: "one", Package: protocol.PluginReference{Name: "fixture", Digest: "version"}, Server: "tools", Launch: Launch{Kind: "streamable-http", URL: "https://mcp.invalid"}, Options: protocol.PluginMcpOptions{Reuse: true}, Release: func() error { releases.Add(1); return nil }}
+	fail := func(want int32) {
+		t.Helper()
+		lease, err := pool.AcquireForDiscovery(t.Context(), config)
+		if lease != nil || err == nil || protocolFault(err).Message != "MCP server network is unreachable" || attempts.Load() != want {
+			t.Fatalf("opens = %d, want %d, error = %v", attempts.Load(), want, err)
+		}
+	}
+	fail(1)
+	fail(2)
+	pool.Changes()
+	for range 10 {
+		fail(2)
+	}
+	if changes := pool.Changes(); len(changes) != 0 || releases.Load() != 12 {
+		t.Fatalf("repeated discovery published %v, releases %d", changes, releases.Load())
+	}
+	clock.Advance(10 * time.Second)
+	fail(3)
+	config.Authorization = 2
+	fail(4)
+	fail(5)
+	fail(5)
+	config.Launch.URL = "https://new.invalid"
+	fail(6)
+	fail(7)
+	fail(7)
+	online.Store(true)
+	lease, err := pool.Acquire(t.Context(), config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := lease.List(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if err := lease.Close(); err != nil {
+		t.Fatal(err)
+	}
+	next, err := pool.AcquireForDiscovery(t.Context(), config)
+	if err != nil || attempts.Load() != 8 {
+		t.Fatalf("did not recover after manual check: attempts=%d err=%v", attempts.Load(), err)
+	}
+	if err := next.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
