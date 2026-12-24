@@ -283,7 +283,7 @@ func (writer *writer) reopen(ctx context.Context) error {
 	}
 	var mode string
 	if err = connection.QueryRowContext(ctx, "PRAGMA journal_mode").Scan(&mode); err == nil && strings.EqualFold(mode, "mvcc") {
-		_, err = connection.ExecContext(ctx, "PRAGMA mvcc_checkpoint_threshold=527360")
+		_, err = connection.ExecContext(ctx, mvccCheckpointPragma)
 	}
 	if err == nil {
 		if _, err = connection.ExecContext(ctx, "BEGIN IMMEDIATE"); err == nil {

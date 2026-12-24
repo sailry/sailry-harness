@@ -530,3 +530,33 @@ func TestOpenRejectsLinks(t *testing.T) {
 		}
 	}
 }
+
+func TestCheckpointPolicySurvivesWriterReopen(t *testing.T) {
+	ctx := t.Context()
+	h, err := openHandleWithSync(ctx, filepath.Join(t.TempDir(), "writer.turso"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	lease, err := h.Exclusive(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lease.Close()
+	check := func() {
+		t.Helper()
+		var threshold int
+		if err := lease.Connection().QueryRowContext(ctx, "PRAGMA mvcc_checkpoint_threshold").Scan(&threshold); err != nil || threshold != 1<<20 {
+			t.Fatalf("checkpoint threshold = %d, err = %v", threshold, err)
+		}
+		var sync int
+		if err := lease.Connection().QueryRowContext(ctx, "PRAGMA synchronous").Scan(&sync); err != nil || sync != 2 {
+			t.Fatalf("synchronous = %d, err = %v", sync, err)
+		}
+	}
+	check()
+	if err := lease.writer.reopen(ctx); err != nil {
+		t.Fatal(err)
+	}
+	check()
+}
