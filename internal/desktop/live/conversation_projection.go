@@ -1305,11 +1305,6 @@ func projectParts(reply *conversation.Reply, text *transcriptText, parts []proto
 				projected := projectCall(result.Name, result.Summary, language)
 				projected.ID = call.ID
 				projected.Standalone, projected.Terminal = call.Standalone, terminalInteraction(result.Name)
-				if result.Name == "manage_mcp" && result.Summary != nil && result.Summary.Failure == nil && result.Summary.Error == nil && strings.HasPrefix(projected.Detail, "mcp-") {
-					if display := result.Summary.Resolved; display != nil && display.Output != nil && display.Output.Preview == projected.Detail {
-						projected.ConfigureMCP, projected.Standalone = true, true
-					}
-				}
 				*call = projected
 				if publishedResult(result.Summary) {
 					call.Publication = toolCallKey(entry, uint64(index))
@@ -1647,7 +1642,7 @@ func projectCall(name string, summary *protocol.ToolDetailSummary, language stri
 		if summary.Lines != nil && resolved.Command == nil {
 			call.Lines = *summary.Lines
 		}
-		if output := resolved.Output; summary.HasDetails && output != nil {
+		if output := resolved.Output; output != nil && toolHasDetails(name, summary) {
 			call.Output = &conversation.Output{Text: output.Preview, Paths: slices.Clone(output.Paths), Command: resolved.Command != nil}
 			if output.Body != nil {
 				call.Output.Text = output.Body.Text

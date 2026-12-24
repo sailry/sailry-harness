@@ -117,7 +117,7 @@ func callSegments(calls []Call, joinable func(*Call) bool) [][]Call {
 }
 
 func previewableOutput(call Call) bool {
-	return call.ConfigureMCP || call.Output != nil && (len(call.Output.Publications) != 0 || call.EarlyPreview && len(call.Output.Images) != 0)
+	return call.Output != nil && (len(call.Output.Publications) != 0 || call.EarlyPreview && len(call.Output.Images) != 0)
 }
 
 // conciseSegments splits calls into runs of consecutive calls, a terminal

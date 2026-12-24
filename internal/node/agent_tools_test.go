@@ -652,7 +652,7 @@ func TestAgentManagementTools(t *testing.T) {
 		if len(approvals) != 22 {
 			t.Fatalf("full permission recorded %d approvals", len(approvals))
 		}
-		var editable []string
+		var named []string
 		for _, entry := range history.Page.Entries {
 			for _, part := range entry.Parts {
 				result, ok := dispatchPayload[protocol.ConversationPartToolResultPayload](part.Data)
@@ -660,14 +660,17 @@ func TestAgentManagementTools(t *testing.T) {
 					continue
 				}
 				resolved := result.Summary.Resolved
-				if resolved.Output != nil && resolved.Output.Preview == "mcp-fixture" && resolved.Input.Summary != nil && resolved.Input.Summary.Text == resolved.Output.Preview {
-					editable = append(editable, *result.ID)
+				if result.Summary.HasDetails || resolved.Output != nil {
+					t.Fatalf("successful MCP management call %q has redundant details", *result.ID)
+				}
+				if resolved.Input.Summary != nil && resolved.Input.Summary.Text == "mcp-fixture" {
+					named = append(named, *result.ID)
 				}
 			}
 		}
-		slices.Sort(editable)
-		if !slices.Equal(editable, []string{"mcp-inspect", "mcp-install", "mcp-update"}) {
-			t.Fatalf("unexpected MCP configuration targets: %v", editable)
+		slices.Sort(named)
+		if !slices.Equal(named, []string{"mcp-inspect", "mcp-install", "mcp-remove", "mcp-update"}) {
+			t.Fatalf("unexpected named MCP summaries: %v", named)
 		}
 		body, err := json.Marshal(history)
 		if err != nil {

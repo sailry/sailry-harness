@@ -198,7 +198,7 @@ func sameCall(a, b Call) bool {
 		a.Running == b.Running && a.AwaitingModel == b.AwaitingModel && a.Pending == b.Pending &&
 		a.Label == b.Label && a.LabelKey == b.LabelKey && a.Icon == b.Icon && a.Detail == b.Detail &&
 		a.Code == b.Code && a.Error == b.Error && a.Failed == b.Failed && a.Warning == b.Warning &&
-		a.ConfigureMCP == b.ConfigureMCP && a.Standalone == b.Standalone && a.Terminal == b.Terminal && a.Lines == b.Lines && a.Hits == b.Hits &&
+		a.Standalone == b.Standalone && a.Terminal == b.Terminal && a.Lines == b.Lines && a.Hits == b.Hits &&
 		a.Publication == b.Publication && a.EarlyPreview == b.EarlyPreview &&
 		a.wrap == b.wrap && a.count == b.count && a.steady == b.steady &&
 		(a.Load == nil) == (b.Load == nil) && (a.BackgroundDetail == nil) == (b.BackgroundDetail == nil) &&

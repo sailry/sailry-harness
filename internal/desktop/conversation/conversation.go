@@ -114,7 +114,6 @@ type State struct {
 	// false for one it leaves to the transcript: a heading anchor scrolls,
 	// and an address ui.SafeToOpen allows opens in the system.
 	OpenLink func(c *ui.Context, session, link string) bool
-	OpenMCP  func(c *ui.Context, session, name string)
 	// Embed resolves image markup (image true), or a link, standing alone in
 	// a reply of session to its picture or file card. A link resolves only
 	// to a deliverable or a picture; false leaves it as Markdown shows it.

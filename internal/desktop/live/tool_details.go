@@ -19,6 +19,20 @@ type toolDetailSource struct {
 	owner      protocol.SessionID
 }
 
+// Earlier nodes advertised a second copy of the MCP server name as output.
+// Ignore that preview for both rendering and lazy loading of saved turns.
+func toolHasDetails(name string, summary *protocol.ToolDetailSummary) bool {
+	if !summary.HasDetails || name != "manage_mcp" || summary.Diagnostics || summary.Failure != nil || summary.Error != nil || summary.Published || summary.Images != 0 {
+		return summary.HasDetails
+	}
+	display := summary.Resolved
+	if display == nil || display.Input.Summary == nil || display.Output == nil {
+		return true
+	}
+	out := display.Output
+	return out.Preview != display.Input.Summary.Text || out.PreviewDeferred || out.Body != nil || out.Table != nil || len(out.Notices) != 0 || len(out.Paths) != 0 || out.PathCount != 0
+}
+
 // Index immutable entries once per page. A draft publication still needs
 // its own loaders because connectivity and pending calls can change.
 func toolDetailSources(page protocol.ConversationPage) map[string]toolDetailSource {
@@ -69,7 +83,7 @@ func toolDetailSources(page protocol.ConversationPage) map[string]toolDetailSour
 			if part.Kind == "tool_result" {
 				historical = client.CommandDetailReference(page, ref, name, summary)
 			}
-			if !summary.HasDetails && historical == nil {
+			if !toolHasDetails(name, summary) && historical == nil {
 				delete(sources, key)
 				continue
 			}

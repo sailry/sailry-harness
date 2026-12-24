@@ -190,3 +190,30 @@ func TestUnknownToolOutcomeMarksRowInterrupted(t *testing.T) {
 		t.Fatalf("interrupted detail replaced the tool result: %+v", call.Output)
 	}
 }
+
+func TestMCPHistorySkipsOnlyDuplicateServerPreviews(t *testing.T) {
+	for _, tc := range []struct {
+		name, preview        string
+		diagnostics, details bool
+	}{
+		{"manage_mcp", "mcp-fixture", false, false},
+		{"manage_mcp", "mcp-fixture", true, true},
+		{"manage_mcp", "server failed", false, true},
+		{"other_tool", "mcp-fixture", false, true},
+	} {
+		summary := &protocol.ToolDetailSummary{HasDetails: true, Diagnostics: tc.diagnostics, Resolved: &protocol.ToolDetailResolved{
+			Input:  protocol.ToolDetailInput{Summary: &protocol.ToolDetailText{Text: "mcp-fixture"}},
+			Output: &protocol.ToolDetailOutput{Preview: tc.preview},
+		}}
+		parts := []protocol.ConversationPart{{Kind: "tool_result", Data: protocol.ConversationPartToolResultPayload{Name: tc.name, Summary: summary}}}
+		var reply conversation.Reply
+		projectParts(&reply, &transcriptText{}, parts, "entry", "", "", protocol.TurnID{}, "", toolAssociations{}, nil, nil, "en", 0, nil)
+		cv := &viewmodel.Conversation{Turns: []conversation.Turn{{Reply: reply}}}
+		sources := toolDetailSources(protocol.ConversationPage{Entries: []protocol.ConversationEntry{{ID: "entry", Parts: parts}}})
+		new(Runtime).enrichDetails(cv, sources, true)
+		call := cv.Turns[0].Reply.Blocks[0].Calls[0]
+		if call.Standalone || call.Detail != "mcp-fixture" || (call.Output != nil) != tc.details || (call.Load != nil) != tc.details {
+			t.Fatalf("unexpected tool disclosure for %+v: %+v", tc, call)
+		}
+	}
+}

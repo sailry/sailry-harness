@@ -103,7 +103,13 @@ func (r *Runtime) captureCorePresentation(record *canonical.Record) {
 		}
 		if manager != "" {
 			display.Input = &protocol.ToolDisplayInput{Summary: field("/name")}
-			display.Output = managementOutput(name)
+			if name == "manage_mcp" {
+				// The input already names the server. Keep the definition and
+				// inventory in the tool result, out of the transcript.
+				p.Tools[name] = protocol.ToolPresentationSummary
+			} else {
+				display.Output = managementOutput(name)
+			}
 			p.Displays[name] = display
 			continue
 		}
@@ -171,11 +177,6 @@ var catalogToolNames = []string{"list_agents", "add_agent", "edit_agent", "delet
 func managementOutput(name string) *protocol.ToolDisplayProjectionOutput {
 	mutations := `{"any":[{"value":{"source":"arguments","path":"/action"},"equals":"install"},{"value":{"source":"arguments","path":"/action"},"equals":"update"},{"value":{"source":"arguments","path":"/action"},"equals":"uninstall"}]}`
 	parts := `{"value":{"source":"arguments","path":"/name"},"when":` + mutations + `}`
-	if name == "manage_mcp" {
-		// Only a successfully inspected, installed or updated server returns
-		// a top-level name. A removal returns the remaining inventory.
-		parts = `{"value":{"source":"result","path":"/name"}}`
-	}
 	if version := map[string]string{"manage_plugins": "/summary/version", "manage_skills": "/source/registry/version"}[name]; version != "" {
 		parts += `,{"value":{"source":"result","path":"` + version + `"},"when":` + mutations + `}`
 	}

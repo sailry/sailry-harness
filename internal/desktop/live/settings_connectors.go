@@ -6,18 +6,8 @@ import (
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
-	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
-
-func (r *Runtime) openConversationMCP(c *ui.Context, session, name string) {
-	root := r.localRuntime()
-	owner, _ := root.conversationLinkOwner(session)
-	if owner == nil || !strings.HasPrefix(name, "mcp-") || !plugins.ValidateName(name) ||
-		!(&windowViewHost{runtime: root}).openConnectorEditor(owner.controller.Target(), "mcp", name, nil) {
-		root.connectorError(c, unavailableLink())
-	}
-}
 
 func (h *windowViewHost) openConnectorAccount(node protocol.NodeID, provider string, closed func()) bool {
 	return h.openConnectorEditor(node, "account", provider, closed)

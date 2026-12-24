@@ -3,7 +3,6 @@ package live
 import (
 	"testing"
 
-	"github.com/sailry/sailry-harness/internal/desktop/conversation"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
 	"github.com/sailry/sailry-harness/internal/link"
@@ -40,22 +39,6 @@ func TestFloatingConnectorAccountKeepsOriginAndNode(t *testing.T) {
 	settle()
 	if closed != 1 || m.ConnectorActions != nil || peer.currentSettingsPage(settings.Connectors) != nil {
 		t.Fatal("editor did not release its node")
-	}
-}
-
-func TestConversationMCPConfigurationTargets(t *testing.T) {
-	for _, preview := range []string{"mcp-fixture", "", "mcp-other"} {
-		summary := &protocol.ToolDetailSummary{HasDetails: true, Resolved: &protocol.ToolDetailResolved{
-			Input:  protocol.ToolDetailInput{Summary: &protocol.ToolDetailText{Text: "mcp-fixture"}},
-			Output: &protocol.ToolDetailOutput{Preview: preview},
-		}}
-		parts := []protocol.ConversationPart{{Kind: "tool_result", Data: protocol.ConversationPartToolResultPayload{Name: "manage_mcp", Summary: summary}}}
-		var reply conversation.Reply
-		projectParts(&reply, &transcriptText{}, parts, "entry", "", "", protocol.TurnID{}, "", toolAssociations{}, nil, nil, "en", 0, nil)
-		call := reply.Blocks[0].Calls[0]
-		if call.ConfigureMCP != (preview == "mcp-fixture") || call.ConfigureMCP && !call.Standalone {
-			t.Fatalf("wrong MCP action for %q: %+v", preview, call)
-		}
 	}
 }
 

@@ -3,6 +3,7 @@ package conversation
 import (
 	"fmt"
 	"runtime"
+	"strings"
 	"testing"
 	"time"
 
@@ -79,13 +80,16 @@ func TestRunningToolUpdatesStayInToolRow(t *testing.T) {
 	}
 }
 
-func TestConfigureMCPFromConversation(t *testing.T) {
+func TestMCPManagementUsesNormalToolGroup(t *testing.T) {
 	for _, compact := range []bool{false, true} {
 		s := New()
 		s.CompactDisplay = compact
-		var opened string
-		s.OpenMCP = func(_ *ui.Context, session, name string) { opened = session + "/" + name }
-		calls := []Call{{ID: "other", Name: "read_file", Label: "Read file"}, {ID: "configured", Name: "manage_mcp", Label: "MCP", Detail: "mcp-fixture", ConfigureMCP: true, Standalone: true, Output: &Output{Text: "mcp-fixture"}}}
+		s.setOpen("chat", "tool-run-other", true)
+		s.setOpen("chat", "tools-configured", true)
+		calls := []Call{
+			{ID: "other", Name: "read_file", Label: "Read file", Detail: "fixture.go"},
+			{ID: "configured", Name: "manage_mcp", Label: "MCP", Detail: "mcp-fixture"},
+		}
 		turns := []Turn{{ID: "tail", User: "Install server", Reply: Reply{Status: Running, Phase: ExecutingTool, Blocks: []Block{{Kind: ToolsBlock, Calls: calls}}}}}
 		tt := ui.NewTesterWith(func() {
 			c := ui.Current()
@@ -96,14 +100,12 @@ func TestConfigureMCPFromConversation(t *testing.T) {
 		tt.SetLocale("en")
 		tt.Frame()
 		tt.Frame()
-		button, ok := tt.AccessByRole(ui.RoleButton, "Configure mcp-fixture")
-		if !ok {
-			t.Fatalf("missing MCP action in compact=%v: %q", compact, tt.Texts())
+		text := strings.Join(tt.Texts(), " ")
+		if !strings.Contains(text, "MCP") || tt.HasText("fixture.go") == compact || tt.HasText("mcp-fixture") == compact || strings.Count(text, "mcp-fixture") > 1 {
+			t.Fatalf("unexpected group in compact=%v: %q", compact, text)
 		}
-		tt.ClickAt(button.Bounds.Center())
-		tt.Frame()
-		if opened != "chat/mcp-fixture" {
-			t.Fatalf("opened %q", opened)
+		if _, ok := tt.AccessByRole(ui.RoleButton, "Configure mcp-fixture"); ok {
+			t.Fatal("unexpected MCP configuration button")
 		}
 	}
 }
