@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/live"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -90,19 +91,23 @@ func main() {
 	mygo.App.SetPath(mygo.PathUserData, filepath.Join(directory, "mygo"))
 	result := make(chan error, 1)
 	mygo.App.WhenReady(func() {
-		var shown *mygo.WebView
-		window := mygo.NewWindow(mygo.WindowOptions{Title: "Browser probe", Width: 960, Height: 768, Content: ui.View(func(c *ui.Context) {
-			if shown != nil && !shown.IsDestroyed() {
-				ui.WebView(c, shown).Grow(1)
-			}
+		shown := ui.NewSignal[*mygo.WebView](nil)
+		window := mygo.NewWindow(mygo.WindowOptions{Title: "Browser probe", Width: 960, Height: 768, Content: ui.View(func() {
+			ui.DynamicOn(shown.Get, func(view *mygo.WebView) {
+				if view != nil && !view.IsDestroyed() {
+					ui.WebView(view).Style(style.Grow(1))
+				}
+			})
 		})})
-		app := mygo.NewWindow(mygo.WindowOptions{Title: "Browser tab probe", Width: 1280, Height: 820, Content: ui.View(tab.Runtime.App.View)})
+		app := mygo.NewWindow(mygo.WindowOptions{Title: "Browser tab probe", Width: 1280, Height: 820, Content: ui.View(func() {
+			tab.Runtime.App.View(ui.Current())
+		})})
 		go func() {
 			defer mygo.App.Quit()
 			defer window.Close()
 			defer app.Close()
 			defer tab.Close()
-			err := live.BrowserProbe(ctx, window, func(view *mygo.WebView) { window.Update(func() { shown = view }) }, server.URL+"/")
+			err := live.BrowserProbe(ctx, window, func(view *mygo.WebView) { window.Update(func() { shown.Set(view) }) }, server.URL+"/")
 			if err == nil {
 				fmt.Println("WebView probe passed")
 				if err = tab.Run(ctx, app, server.URL, requests); err != nil {
