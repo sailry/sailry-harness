@@ -49,11 +49,13 @@ func TestSelectionPillDuringOutput(t *testing.T) {
 				source = start + table
 			}
 			turns := []Turn{{ID: "reply", User: "Show the plan", Reply: Reply{Status: Running, Phase: Generating, Blocks: []Block{{Text: source}}}}}
-			tt := ui.NewTester(func() {
+			// Isolate the pill's paint when the table underneath is growing.
+			// Keep the other two cases translucent.
+			tt := ui.NewTesterWith(func() {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
 				View(c, s, id, turns, sess, a)
-			}, 800, 540)
+			}, 800, 540, ui.TesterOptions{Preferences: ui.Preferences{ReduceTransparency: openTable}})
 			t.Cleanup(tt.Close)
 			defer uitest.CheckSignals(t, tt)
 			tt.SetLocale("zh-CN")
@@ -87,7 +89,7 @@ func TestSelectionPillDuringOutput(t *testing.T) {
 				return info.Bounds
 			}
 			q, n := find("message_quote"), find("chat_new")
-			region := image.Rect(int(q.X), int(q.Y), int(n.X+n.W), int(n.Y+n.H))
+			region := image.Rect(int(q.X), int(q.Y), int(n.X+n.W), int(n.Y+n.H)).Inset(4) // Exclude rounded corners.
 			initial := tt.Image()
 			update := func() {
 				a.generation++

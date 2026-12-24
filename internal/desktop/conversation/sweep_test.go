@@ -150,9 +150,12 @@ func TestRunningCommandSweepPreservesEllipsis(t *testing.T) {
 			tester := ui.NewTester(func() {
 				c := ui.Current()
 				theme.Apply(c, "", theme.Dark)
-				naturalWidth = c.ShapeText(tc.detail, st.Of(st.Font("monospace"), st.FontSize(textSize(c))), 0).Width
+				// Match the rich span and fallback fonts used by the command row.
+				span := ui.Span{Text: tc.detail, Style: st.Of(st.FontSize(textSize(c)), st.Font("monospace"))}
+				naturalWidth = c.ShapeRichText([]ui.Span{span}, st.Attr{}, 0).Width
 				ui.Column().Style(st.Size(st.Fill), st.Padding(8), st.Background(func() st.Color { return theme.Of(c).Background })).Children(func() { state.row(c, call) })
 			}, 760, 40)
+			t.Cleanup(tester.Close)
 			tester.SetLocale(tc.locale)
 			for _, width := range []int{760, 200, 241, 760} {
 				tester.Resize(float32(width), 40)
