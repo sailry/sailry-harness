@@ -281,7 +281,7 @@ func (b *replyBinding) part(c *ui.Context, key string, segment int, latest bool)
 			}
 			return st.Gap(8)
 		})).Children(func() {
-			ui.Column().Style(st.Gap(8)).Children(func() {
+			ui.Column().Style(st.Gap(replyHeaderGap)).Children(func() {
 				ui.Dynamic(func() {
 					scope(func() { s.replyHeader(c, status, speaker, workKey, latest, hasWork.Get(), open(), 0, shimmer.Get) })
 				})

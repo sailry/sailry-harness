@@ -62,7 +62,9 @@ func (x *conversationActions) prepareOutgoing(message composer.Message) *convers
 	if x.r.composerOutgoing[x.cv.ID] != nil {
 		return nil
 	}
-	input := conversation.Turn{ID: "outgoing/" + x.cv.ID, User: message.Text, Sent: time.Now(), InputOnly: true, Arriving: true}
+	// The claimed turn replaces this local ID, often before an entrance
+	// animation would finish. Show both bubbles at their final position.
+	input := conversation.Turn{ID: "outgoing/" + x.cv.ID, User: message.Text, Sent: time.Now(), InputOnly: true}
 	for _, attachment := range message.Attachments {
 		file := conversation.File{ID: attachment.ID, Path: attachment.Name, Mime: attachment.Mime, Size: attachment.Size, Kind: attachmentFileKind(attachment.Name, attachment.Mime)}
 		if file.Kind == conversation.ImageFile {
@@ -139,6 +141,9 @@ func (x *conversationActions) submitTurn(command protocol.Command, pending *conv
 	}
 	if (command.Kind == "queue_turn" || command.Kind == "guide_turn") && x.restore != nil {
 		pending = x.outgoing(*x.restore, command.Kind == "guide_turn")
+		// Refresh the tray in the same frame that clears the draft, after
+		// recording the request that a feed publication can acknowledge.
+		defer x.r.App.NotifySessionOn(x.cv.Node, id)
 	}
 	if pending != nil {
 		pending.request = request

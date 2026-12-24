@@ -31,6 +31,7 @@ const (
 	userLift   = 0.06 // the user message's lift toward the text on a dark page
 	workGap    = 16   // between the blocks of a reply
 
+	replyHeaderGap = 8
 	userLeading    = 1.6 // the user message's line height, in ems
 	collapsedLines = 5   // the lines a long user message shows until expanded
 )
@@ -866,12 +867,18 @@ const scrollStrip = 16
 
 func (s *State) turn(c *ui.Context, session string, i int, t *Turn, n int, sess *Session, actions Actions) ui.Element {
 	first, last := i == 0, i == n-1
+	// A local send at the end will gain a status and a phase row on
+	// claim. Reserve their height without implying that a run has begun.
+	var pendingReply float32
+	if t.InputOnly && t.Delivery != NoDelivery {
+		pendingReply = turnGap + 2*rowHeight(textSize(c)) + replyHeaderGap
+	}
 	// The list anchors the row's top by ID. Keep the message at the same
 	// offset when an older page moves it away from the first row.
 	padding := func(end bool) st.Attr {
 		bottom := float32(turnBottom)
 		if end {
-			bottom = 24
+			bottom = 24 + pendingReply
 		}
 		return st.Padding(turnTop, padX, bottom, padX)
 	}
@@ -1471,7 +1478,7 @@ func (s *State) replyPart(c *ui.Context, t *Turn, blocks []Block, query func() s
 			// Every part keeps it, so a reply answered before consumed guidance
 			// still reads as its own reply and its work can be folded.
 			{
-				ui.Column().Style(st.Gap(8)).Children(func() {
+				ui.Column().Style(st.Gap(replyHeaderGap)).Children(func() {
 					shimmer := func() bool { return live && r.Phase == ExecutingTool && !parts.runningToolVisible() }
 					if live && r.Phase == ExecutingTool && s.cache != nil && s.cache.stream != nil && s.cache.stream.tools != nil {
 						busy := s.cache.stream.tools.running

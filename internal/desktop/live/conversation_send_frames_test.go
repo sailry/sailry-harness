@@ -21,13 +21,14 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 	const earlier = "Inspect the project"
 	const locale = "en"
 	for _, tc := range []struct {
-		name, command           string
-		history, busy, ackFirst bool
+		name, command                         string
+		history, busy, ackFirst, reduceMotion bool
 	}{
-		{"empty session", "submit_turn", false, false, false},
-		{"idle with history", "submit_turn", true, false, true},
-		{"guide during child call", "guide_turn", true, true, true},
-		{"queue during child call", "queue_turn", true, true, false},
+		{"empty session", "submit_turn", false, false, false, false},
+		{"idle with history", "submit_turn", true, false, true, false},
+		{"idle with reduced motion", "submit_turn", true, false, true, true},
+		{"guide during child call", "guide_turn", true, true, true, false},
+		{"queue during child call", "queue_turn", true, true, false, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			id, owner, sent := protocol.SessionID{1}, protocol.TurnID{1}, protocol.TurnID{2}
@@ -106,7 +107,7 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				ui.Column().Style(style.Size(style.Fill)).Children(func() {
 					conversation.Docked(c, r.App.Messages, cv.ID, cv.Turns, &cv.Session, x, func() { composer.View(c, comp, ctx, x) })
 				})
-			}, 1050, 950, 1, locale, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: true, ReduceTransparency: true}})
+			}, 1050, 950, 1, locale, ui.TesterOptions{Preferences: ui.Preferences{ReduceMotion: tc.reduceMotion, ReduceTransparency: true}})
 			defer tt.Close()
 			defer uitest.CheckSignals(t, tt)
 			tt.SetFocused(true)
@@ -130,6 +131,8 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 					t.Fatal("the parent's child call is missing from the mounted transcript")
 				}
 			}
+			// Let the initial editor and dock settle before measuring the send.
+			tt.Advance(time.Second)
 			beforeSend := len(tt.Remakes())
 			if tc.command == "queue_turn" {
 				tt.Key(0, ui.KeyTab)
@@ -141,6 +144,29 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 			if !tc.busy && (!tt.HasText(sending) || comp.Running) {
 				t.Fatalf("no immediate delivery feedback before receipt: %q", tt.Texts())
 			}
+			if tc.busy {
+				singleQueued(t, tt, message)
+			}
+			// Admission can replace the local row while its entrance animation
+			// would still be in progress. Neither the bubble nor history moves.
+			firstBubble, _ := tt.Find(message)
+			firstHistory, _ := tt.Find(earlier)
+			checkPosition := func(stage string) {
+				t.Helper()
+				if tc.busy {
+					return
+				}
+				if bubble, ok := tt.Find(message); !ok || bubble != firstBubble || !list.AtEnd() {
+					t.Fatalf("%s: outgoing bubble moved from %v to %v, at end %v", stage, firstBubble, bubble, list.AtEnd())
+				}
+				if history, _ := tt.Find(earlier); tc.history && history != firstHistory {
+					t.Fatalf("%s: previous turn moved from %v to %v", stage, firstHistory, history)
+				}
+				if n := strings.Count(strings.Join(tt.Texts(), "\n"), message); n != 1 {
+					t.Fatalf("%s: got %d copies of the outgoing message", stage, n)
+				}
+			}
+			checkPosition("first frame")
 			r.workers.Wait()
 			var req protocol.Request
 			select {
@@ -177,6 +203,7 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 				t.Helper()
 				r.App.NotifySession(cv.ID)
 				tt.Frame()
+				checkPosition(stage)
 				if tc.history && !tc.busy {
 					for _, remade := range tt.Remakes()[beforeSend:] {
 						if remade.Remade() && remade.Made > 100 {
@@ -248,6 +275,7 @@ func TestMountedSendAdmissionFrames(t *testing.T) {
 					// No feed or explicit view refresh accompanies this receipt.
 					deliverAck()
 					tt.Frame()
+					checkPosition("receipt")
 					if !tt.HasText(queued) || tt.HasText(sending) || comp.Running {
 						t.Fatalf("receipt alone did not refresh delivery state: %q", tt.Texts())
 					}
