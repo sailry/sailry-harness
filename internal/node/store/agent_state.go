@@ -30,8 +30,9 @@ type AgentState struct {
 	// HistoryBytes measures stored event bodies without re-encoding them.
 	HistoryBytes uint64
 	spare        *agentStateSpare
-	// Only runtime snapshots can omit content covered by a readable handoff.
+	// Only runtime snapshots can omit display maps or content covered by a handoff.
 	replayPrefix, toolPrefix int
+	omittedDisplays          bool
 	releasedBytes            uint64
 }
 
@@ -83,15 +84,15 @@ func LoadAgentState(ctx context.Context, db *sql.Conn, session protocol.SessionI
 // another session, everything is loaded again.
 func ExtendAgentState(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous AgentState) (AgentState, int, error) {
 	// A caller requesting full history cannot reuse a reduced replay view.
-	if previous.replayPrefix != 0 {
+	if previous.replayPrefix != 0 || previous.omittedDisplays {
 		previous = AgentState{}
 	}
 	return extendAgentState(ctx, db, session, previous, false)
 }
 
 // ExtendAgentReplayState keeps the runtime's history, including receipts, tool
-// pairs and usage, but omits opaque reasoning signatures and old tool excerpts
-// already replaced by a readable handoff. A native-only checkpoint may still
+// pairs and usage. It omits UI display maps and, after a readable handoff,
+// covered signatures and tool excerpts. A native-only checkpoint may still
 // need the original messages to build a handoff on a model switch.
 func ExtendAgentReplayState(ctx context.Context, db *sql.Conn, session protocol.SessionID, previous AgentState) (AgentState, error) {
 	state, _, err := extendAgentState(ctx, db, session, previous, true)
@@ -179,6 +180,7 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 		value.HistoryBytes, value.spare = previous.HistoryBytes, previous.spare
 		value.replayPrefix, value.toolPrefix = previous.replayPrefix, previous.toolPrefix
 		value.releasedBytes = previous.releasedBytes
+		value.omittedDisplays = previous.omittedDisplays
 		reused, captured = len(previous.Records), previous.Context.Captured
 	}
 	// On a cold read, decode directly into the final slice. A bounded count
@@ -210,6 +212,13 @@ func extendAgentState(ctx context.Context, db *sql.Conn, session protocol.Sessio
 		if err = decoder.Decode(body, record); err != nil {
 			rows.Close()
 			return AgentState{}, 0, err
+		}
+		// Only transcript projection uses these maps. Drop references on the
+		// newly decoded record, keeping speakers, failure details and actual
+		// calls. The decoder may share a map with other immutable records.
+		if p := record.Metadata.Presentation; replay && p != nil && (p.Displays != nil || p.Groupings != nil || p.Tools != nil) {
+			p.Displays, p.Groupings, p.Tools = nil, nil, nil
+			value.omittedDisplays = true
 		}
 		if record.Metadata.Context != nil && record.Metadata.Context.Captured {
 			captured = true

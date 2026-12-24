@@ -268,3 +268,61 @@ func TestAgentHistoryMemoryStress(t *testing.T) {
 		}
 	}
 }
+
+func TestReplayLeavesToolPresentationInHistory(t *testing.T) {
+	storage, _, session, turn, now := agentHistoryFixture(t, protocol.WorkModeCode)
+	ctx := t.Context()
+	if err := storage.Node.Write(ctx, func(db *sql.Conn) error {
+		var warm AgentState
+		for i := range 2 {
+			name := fmt.Sprintf("fixture_%d", i)
+			request := canonical.ToolRequest{ID: fmt.Sprintf("call_%d", i), Name: name, Arguments: []byte("{}")}
+			call := canonical.NewRecord(turn, "message", canonical.NewMessage(canonical.Assistant, canonical.Block{Kind: "tool_request", Data: &request}), now)
+			call.Provenance.Author = "assistant"
+			display := protocol.DefaultToolDisplay()
+			display.Label = "Fixture"
+			call.Metadata.Presentation = &canonical.Presentation{
+				Speaker:   "Alex",
+				Displays:  map[string]protocol.ToolDisplay{name: display},
+				Groupings: map[string]protocol.ToolGrouping{name: protocol.ToolGroupingSequence},
+				Tools:     map[string]protocol.ToolPresentation{name: protocol.ToolPresentationSummary},
+			}
+			if _, _, err := AppendCanonical(ctx, db, session.ID, call); err != nil {
+				return err
+			}
+			var err error
+			warm, err = ExtendAgentReplayState(ctx, db, session.ID, warm)
+			if err != nil {
+				return err
+			}
+		}
+		cold, err := ExtendAgentReplayState(ctx, db, session.ID, AgentState{})
+		if err != nil {
+			return err
+		}
+		full, shared, err := ExtendAgentState(ctx, db, session.ID, warm)
+		if err != nil {
+			return err
+		}
+		if shared != 0 || len(full.Records) != 2 || len(warm.Records) != 2 || len(cold.Records) != 2 || warm.HistoryBytes != full.HistoryBytes {
+			return fmt.Errorf("incomplete history or reused reduced records")
+		}
+		for i, rec := range full.Records {
+			name := fmt.Sprintf("fixture_%d", i)
+			p := rec.Metadata.Presentation
+			if p == nil || p.Displays[name].Label != "Fixture" || p.Groupings[name] != protocol.ToolGroupingSequence || p.Tools[name] != protocol.ToolPresentationSummary {
+				return fmt.Errorf("missing presentation in full history at %d", i)
+			}
+			for _, state := range []AgentState{warm, cold} {
+				replay := state.Records[i]
+				p := replay.Metadata.Presentation
+				if p == nil || p.Speaker != "Alex" || p.Displays != nil || p.Tools != nil || p.Groupings != nil || replay.Message().Content[0].Data.(*canonical.ToolRequest).Name != name {
+					return fmt.Errorf("unexpected speaker, display or request in replay at %d", i)
+				}
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
