@@ -3,7 +3,6 @@ package shell
 import (
 	"image"
 	"math"
-	"runtime"
 	"testing"
 	"time"
 
@@ -98,8 +97,10 @@ func testLoadingMarks(t *testing.T) {
 		// The marks are measured at 14, the size they were drawn for.
 		a.Settings.TextSize = 14
 		var font style.Attr
+		var snap func(float32) float32
 		tt := uitest.New(func(c *ui.Context) {
 			a.View(c)
+			snap = c.TextSystem().Baseline
 			current := ui.Untrack(c.Theme)
 			font = style.Of(style.Font(current.Font), style.FontSize(current.FontSize))
 		}, 1280, 820, 2, "zh-CN", opaque)
@@ -111,14 +112,7 @@ func testLoadingMarks(t *testing.T) {
 		// fonts and its device-pixel snapping.
 		baseline := func(box ui.Rect, span ui.Span, scale float32) float64 {
 			line := ui.ShapeRichText([]ui.Span{span}, font, 0).Lines[0]
-			y := float64((box.Y + line.Baseline) * scale)
-			if runtime.GOOS == "darwin" {
-				y = math.Ceil(y - 1e-3)
-			} else {
-				// The tester uses unhinted Pango metrics on Linux.
-				y = math.Round(y)
-			}
-			return y / float64(scale)
+			return float64(snap((box.Y+line.Baseline)*scale)) / float64(scale)
 		}
 
 		// The first running row's loader, in the side column: with a

@@ -51,9 +51,15 @@ func toolGlyph(c *ui.Context, icon ui.Element, size, glyph float32, wrap bool) {
 	}
 	icon.Style(style.Dynamic(func() style.Attr {
 		var shift float32
-		if runtime.GOOS == "darwin" {
+		switch runtime.GOOS {
+		case "darwin":
 			// MyGo rounds SVG edges with +.001 and Core Text baselines with -.001.
 			shift = .5 - 2e-3
+		case "linux":
+			// GTK can request hinted metrics. Only that Pango mode floors baselines.
+			if c.TextSystem().Baseline(.75) == 0 {
+				shift = -.5
+			}
 		}
 		shift /= c.Scale().Get() * c.Zoom()
 		return style.Margin(top+shift, 0, -shift, 0)
