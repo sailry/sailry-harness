@@ -31,7 +31,9 @@ type PluginCapture struct {
 	Access      *protocol.Secret
 	Key         *protocol.Secret
 	Secrets     []protocol.Secret
-	Client      *http.Client
+	// ResponseCredentials defaults to Secrets for captures without separate diagnostic metadata.
+	ResponseCredentials []protocol.Secret
+	Client              *http.Client
 	// Settings are the package's current public setting values, which its
 	// prepare and discovery exports receive.
 	Settings map[string]json.RawMessage
@@ -63,12 +65,17 @@ func NewPlugin(_ context.Context, binding Binding, capture PluginCapture) (fanta
 	if capture.Headers == nil {
 		capture.Headers = http.Header{}
 	}
+	if capture.ResponseCredentials == nil {
+		capture.ResponseCredentials = capture.Secrets
+	}
+	capture.ResponseCredentials = slices.Clone(capture.ResponseCredentials)
 	capture.Secrets = slices.Clone(capture.Secrets)
 	capture.Settings = maps.Clone(capture.Settings)
 	if capture.Access != nil {
 		access := protocol.NewSecret(capture.Access.Expose())
 		capture.Access = &access
 		capture.Secrets = append(capture.Secrets, access)
+		capture.ResponseCredentials = append(capture.ResponseCredentials, access)
 	}
 	if capture.Key == nil && binding.Provider.Authentication == protocol.AuthenticationApiKey {
 		capture.Key = binding.Secret
@@ -81,6 +88,7 @@ func NewPlugin(_ context.Context, binding Binding, capture PluginCapture) (fanta
 		key := protocol.NewSecret(capture.Key.Expose())
 		capture.Key = &key
 		capture.Secrets = append(capture.Secrets, key)
+		capture.ResponseCredentials = append(capture.ResponseCredentials, key)
 		if !validPluginHeader(header, template) {
 			return nil, &Failure{Kind: InvalidRequest, Message: "invalid model credential header"}
 		}
@@ -172,10 +180,7 @@ func (model *pluginModel) stream(ctx context.Context, input protocol.PluginModel
 	defer response.Body.Close()
 	defer func() { result = withResponseHints(result, response.StatusCode, response.Header) }()
 	captureHeaders(ctx, response.StatusCode)
-	headers, err := model.publicHeaders(response.Header)
-	if err != nil {
-		return err
-	}
+	headers := model.publicHeaders(response.Header)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
 		return model.classify(ctx, response, headers, worker)
 	}
@@ -197,9 +202,10 @@ func (model *pluginModel) stream(ctx context.Context, input protocol.PluginModel
 		if err != nil {
 			return err
 		}
-		for _, event := range events {
-			if err := model.public(event.Data); err != nil {
-				return err
+		for i := range events {
+			events[i].Data = model.redactResponse(events[i].Data)
+			if name := events[i].Event; name != nil && model.containsCredential(*name) {
+				events[i].Event = nil
 			}
 		}
 		if len(events) == 0 && !done {
@@ -315,9 +321,6 @@ func (model *pluginModel) classify(ctx context.Context, response *http.Response,
 	if !utf8.Valid(body) {
 		return &Failure{Kind: InvalidRequest, Message: "model error response is not UTF-8"}
 	}
-	if err := model.public(string(body)); err != nil {
-		return err
-	}
 	failure := &Failure{Kind: pluginHTTPClass(response.StatusCode), Message: fmt.Sprintf("model endpoint returned HTTP %d", response.StatusCode)}
 	status := uint16(response.StatusCode)
 	failure.status = &status
@@ -326,7 +329,7 @@ func (model *pluginModel) classify(ctx context.Context, response *http.Response,
 		return pluginTranslationFailure(err)
 	}
 	if classifies {
-		raw, err := worker.Call("classify", map[string]any{"status": response.StatusCode, "headers": headers, "body": string(body)}, pluginResponseBytes)
+		raw, err := worker.Call("classify", map[string]any{"status": response.StatusCode, "headers": headers, "body": model.redactResponse(string(body))}, pluginResponseBytes)
 		if err != nil {
 			return pluginTranslationFailure(err)
 		}

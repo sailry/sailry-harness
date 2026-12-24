@@ -3,6 +3,9 @@ package model
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"encoding/json/jsontext"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -177,26 +180,70 @@ func (model *pluginModel) send(ctx context.Context, prepared protocol.PluginMode
 	return response, nil
 }
 
-func (model *pluginModel) public(value string) error {
-	for _, secret := range model.capture.Secrets {
-		if secret.Expose() != "" && strings.Contains(value, secret.Expose()) {
-			return &Failure{Kind: InvalidResponse, Message: "model response exposed a private credential"}
+func (model *pluginModel) containsCredential(value string) bool {
+	for _, secret := range model.capture.ResponseCredentials {
+		if token := secret.Expose(); token != "" && strings.Contains(value, token) {
+			return true
 		}
 	}
-	return nil
+	return false
 }
 
-func (model *pluginModel) publicHeaders(headers http.Header) (map[string][]string, error) {
+// Redact echoes before translation without rejecting the entire stream. Edit
+// only JSON strings so credentials cannot invalidate numbers or framing.
+func (model *pluginModel) redactResponse(value string) string {
+	secrets := model.capture.ResponseCredentials
+	if len(secrets) == 0 || !model.containsCredential(value) && strings.IndexByte(value, '\\') < 0 {
+		return value
+	}
+	trimmed := strings.TrimSpace(value)
+	if trimmed == "" || !strings.ContainsRune(`[{"`, rune(trimmed[0])) {
+		return safeDiagnostic(value, secrets)
+	}
+	decoder := jsontext.NewDecoder(strings.NewReader(value), jsontext.AllowDuplicateNames(true))
+	var out strings.Builder
+	last := 0
+	for {
+		before := int(decoder.InputOffset())
+		token, err := decoder.ReadToken()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			// Adapters can also receive plain text events and error bodies.
+			return safeDiagnostic(value, secrets)
+		}
+		if token.Kind() != '"' {
+			continue
+		}
+		text := token.String()
+		if !model.containsCredential(text) {
+			continue
+		}
+		end := int(decoder.InputOffset())
+		start := before + strings.IndexByte(value[before:end], '"')
+		out.WriteString(value[last:start])
+		quoted, _ := json.Marshal(safeDiagnostic(text, secrets))
+		out.Write(quoted)
+		last = end
+	}
+	if last == 0 {
+		return value
+	}
+	out.WriteString(value[last:])
+	return out.String()
+}
+
+func (model *pluginModel) publicHeaders(headers http.Header) map[string][]string {
 	result := map[string][]string{}
 	for _, name := range []string{"content-type", "retry-after"} {
 		for _, value := range headers.Values(name) {
-			if err := model.public(value); err != nil {
-				return nil, err
+			if !model.containsCredential(value) {
+				result[name] = append(result[name], value)
 			}
-			result[name] = append(result[name], value)
 		}
 	}
-	return result, nil
+	return result
 }
 
 func pluginHTTPClass(status int) FailureKind {

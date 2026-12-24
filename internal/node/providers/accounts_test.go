@@ -245,3 +245,31 @@ func TestAccountCatalogAndAuthorization(t *testing.T) {
 		}
 	})
 }
+
+func TestResponseCredentialsSeparateAccountMetadata(t *testing.T) {
+	id := "1"
+	grant := AccountGrant{
+		AccountID: &id,
+		Record: &AccountRecord{
+			Target: AccountTarget{Fields: map[string]string{"client_id": "plus", "client_secret": "secret", "user_agent": "text"}},
+			Issued: authorization.Issued{Access: "access", Extra: map[string]string{"plan": "free", "session_token": "session", "token_type": "Bearer"}},
+		},
+		Runtime: &protocol.RuntimeCredential{Headers: map[string]protocol.Secret{"X-Api-Key": protocol.NewSecret("key"), "User-Agent": protocol.NewSecret("agent"), "X-Custom": protocol.NewSecret("opaque")}},
+	}
+	values := func(secrets []protocol.Secret) map[string]bool {
+		got := map[string]bool{}
+		for _, secret := range secrets {
+			got[secret.Expose()] = true
+		}
+		return got
+	}
+	if !reflect.DeepEqual(values(grant.ResponseCredentials()), map[string]bool{"access": true, "secret": true, "session": true, "key": true, "opaque": true}) {
+		t.Fatal("expected only credentials in model response redaction")
+	}
+	all := values(grant.Secrets())
+	for _, value := range []string{"1", "plus", "text", "free", "agent", "Bearer", "opaque", "access", "secret", "session", "key"} {
+		if !all[value] {
+			t.Fatal("diagnostics lost grant redaction")
+		}
+	}
+}

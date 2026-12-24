@@ -87,6 +87,7 @@ func (node *Node) capturePluginModel(ctx context.Context, binding model.Binding)
 		return captured, err
 	}
 	captured.Headers, captured.Secrets = headers, grant.Secrets()
+	captured.ResponseCredentials = grant.ResponseCredentials()
 	if node.modules.ProviderTransport != nil {
 		captured.Client = node.providerClient(node.auth.client, *selection.Package, binding.Turn)
 	}

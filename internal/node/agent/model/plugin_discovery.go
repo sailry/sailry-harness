@@ -49,10 +49,7 @@ func DiscoverPlugin(ctx context.Context, binding Binding, capture PluginCapture)
 		return catalog, err
 	}
 	defer response.Body.Close()
-	headers, err := model.publicHeaders(response.Header)
-	if err != nil {
-		return catalog, err
-	}
+	headers := model.publicHeaders(response.Header)
 	body, err := io.ReadAll(io.LimitReader(response.Body, pluginDiscoveryBytes+1))
 	if err != nil {
 		return catalog, &Failure{Kind: Network, Message: "model connection failed"}
@@ -66,18 +63,12 @@ func DiscoverPlugin(ctx context.Context, binding Binding, capture PluginCapture)
 	if !utf8.Valid(body) {
 		return catalog, &Failure{Kind: InvalidRequest, Message: "model discovery response is not UTF-8"}
 	}
-	if err := model.public(string(body)); err != nil {
-		return catalog, err
-	}
-	raw, err = worker.Call("decode_discovery", map[string]any{"endpoint": binding.Provider.Endpoint, "status": response.StatusCode, "headers": headers, "body": string(body), "settings": settings}, pluginDiscoveryBytes)
+	raw, err = worker.Call("decode_discovery", map[string]any{"endpoint": binding.Provider.Endpoint, "status": response.StatusCode, "headers": headers, "body": model.redactResponse(string(body)), "settings": settings}, pluginDiscoveryBytes)
 	if err != nil {
 		return catalog, pluginTranslationFailure(err)
 	}
-	if json.Unmarshal(raw, &catalog) != nil {
+	if json.Unmarshal([]byte(model.redactResponse(string(raw))), &catalog) != nil {
 		return catalog, &Failure{Kind: InvalidRequest, Message: "model translation returned an invalid discovery catalog"}
-	}
-	if err := model.public(string(raw)); err != nil {
-		return catalog, err
 	}
 	if strings.TrimRight(catalog.Endpoint, "/") != strings.TrimRight(binding.Provider.Endpoint, "/") {
 		return catalog, &Failure{Kind: InvalidRequest, Message: "model discovery returned a different endpoint"}

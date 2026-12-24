@@ -336,6 +336,51 @@ export function decode(input) { if(input.headers["set-cookie"] || input.headers.
 			t.Fatalf("single captured translation = %d, %+v", requests, parts)
 		}
 	})
+	t.Run("summary and main streams continue after credential echoes", func(t *testing.T) {
+		requests := 0
+		_, binding, capture := pluginFixture(t, `
+export function prepare(input) {return {method:"POST",url:input.endpoint+"/messages",body:"{}"}}
+export function classify(input) {
+  if (JSON.parse(input.body).message !== "busy [redacted]") throw Error("unexpected error body")
+  return {class:"rate_limited",message:"busy"}
+}
+export function decode(input) {
+  if (JSON.stringify(input).includes("private-token")) throw Error("credential leaked")
+  return {state:null,deltas:input.events.map(event=>JSON.parse(event.data))}
+}`, func(*http.Request) (*http.Response, error) {
+			requests++
+			if requests == 1 {
+				return &http.Response{StatusCode: 429, Body: io.NopCloser(strings.NewReader(`{"message":"busy private-token"}`))}, nil
+			}
+			return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"text/event-stream"}, "Retry-After": {"private-token"}},
+				Body: io.NopCloser(strings.NewReader("event: private-token\ndata: " + `{"kind":"text","text":"text 1 plus private-token private\u002dtoken"}` + "\n\ndata: " + `{"kind":"finish","reason":"stop"}` + "\n\n"))}, nil
+		})
+		capture.Secrets = []protocol.Secret{protocol.NewSecret("text"), protocol.NewSecret("1"), protocol.NewSecret("plus")}
+		capture.ResponseCredentials = []protocol.Secret{}
+		model, err := NewPlugin(t.Context(), binding, capture)
+		if err != nil {
+			t.Fatal(err)
+		}
+		call, err := BuildCall(binding, Request{System: "captured"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, purpose := range []Purpose{SummaryPurpose, Main} {
+			var text string
+			var finished bool
+			err := Run(t.Context(), model, call, purpose, &policyClock{}, nil, func(part fantasy.StreamPart) bool {
+				text += part.Delta
+				finished = part.FinishReason == fantasy.FinishReasonStop
+				return true
+			}, nil)
+			if err != nil || !finished || text != "text 1 plus [redacted] [redacted]" {
+				t.Fatalf("%s: text=%q finished=%v err=%v", purpose, text, finished, err)
+			}
+		}
+		if requests != 3 {
+			t.Fatalf("got %d requests, expected a single retry for HTTP 429", requests)
+		}
+	})
 	t.Run("a consumer that stops on cancellation is not yielded to again", func(t *testing.T) {
 		model, binding, _ := pluginFixture(t, `
 export function prepare(input) { return {method:"POST",url:input.endpoint+"/messages",body:"{}"}; }
@@ -445,11 +490,12 @@ export function decode(input) { return {state:null,deltas:input.events.map(event
 		if _, err := model.send(t.Context(), prepared, pluginRequestBytes); err == nil || requests != 1 {
 			t.Fatal("forbidden header reached native HTTP")
 		}
-		if model.public("safe response") != nil || model.public("private-token") == nil {
-			t.Fatal("private response credential was not rejected")
+		if model.redactResponse("safe response") != "safe response" || model.redactResponse("echo private-token") != "echo [redacted]" {
+			t.Fatal("incorrect plain text redaction")
 		}
-		if _, err := model.publicHeaders(http.Header{"Retry-After": []string{"private-token"}}); err == nil {
-			t.Fatal("private retry header reached translation")
+		headers := model.publicHeaders(http.Header{"Retry-After": {"private-token", "2"}})
+		if !reflect.DeepEqual(headers["retry-after"], []string{"2"}) {
+			t.Fatal("expected only the safe retry header")
 		}
 	})
 	t.Run("keeps provider failures distinct from network failures", func(t *testing.T) {
@@ -506,6 +552,11 @@ export function decode_discovery(input){if(input.status!==200)throw Error("faile
 		if len(result.Models) != 1 || result.Models[0].Capabilities == nil || *result.Models[0].Capabilities.Vision || *result.Models[0].Capabilities.Tools || *result.Models[0].Capabilities.Reasoning {
 			t.Fatalf("discovery elevated declared capability: %+v", result)
 		}
+		catalog = `{"endpoint":"https://example.test/v1/","models":[{"id":"fixture","capabilities":{"options":{"echo":"private-token"}}}]}`
+		result, err = DiscoverPlugin(t.Context(), binding, capture)
+		if err != nil || len(result.Models) != 1 || string(result.Models[0].Capabilities.Options["echo"]) != `"[redacted]"` {
+			t.Fatalf("discovery redaction: %v %+v", err, result)
+		}
 		// Discovery receives the package settings and keeps what it records
 		// about a model for prepare; an oversized record is refused.
 		status = 200
@@ -528,4 +579,20 @@ export function decode_discovery(input){if(input.settings.free_only!==true)throw
 			t.Fatalf("failed discovery body escaped: %v", err)
 		}
 	})
+}
+
+func TestPluginResponseRedactionPreservesWireFormat(t *testing.T) {
+	model := &pluginModel{capture: PluginCapture{ResponseCredentials: []protocol.Secret{
+		protocol.NewSecret("123"), protocol.NewSecret("a/b"), protocol.NewSecret("token-with-\"quote"),
+	}}}
+	for input, want := range map[string]string{
+		"123": "[redacted]",
+		`{"count":123,"n":9007199254740993,"value":"123"}`:                `{"count":123,"n":9007199254740993,"value":"[redacted]"}`,
+		`{"values":["a\/b", "token-with-\"quote", "\u0031\u0032\u0033"]}`: `{"values":["[redacted]", "[redacted]", "[redacted]"]}`,
+		`{"text":"line\nnext", "note":"中文"}`:                              `{"text":"line\nnext", "note":"中文"}`,
+	} {
+		if got := model.redactResponse(input); got != want {
+			t.Fatalf("redaction got %q, want %q", got, want)
+		}
+	}
 }
