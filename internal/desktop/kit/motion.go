@@ -8,7 +8,6 @@ import (
 	"hash/fnv"
 	"strings"
 	"time"
-	"unicode"
 
 	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
@@ -112,72 +111,29 @@ type Sweep struct {
 	labels int
 }
 
-// Each retained label owns its span. Shape only when its width, base font or
-// direction changes, never once per layer or animation frame.
+// Each retained label owns its span. Shape only when its width, base font,
+// locale or direction changes, never once per layer or animation frame.
 type sweepLabel struct {
-	width, x float32
-	layout   *ui.TextLayout
+	width  float32
+	layout *ui.TextLayout
 }
 
-func (l *sweepLabel) fit(span ui.Span, font style.Attr, rtl bool, width float32) {
-	width = max(width, 1)
+func (l *sweepLabel) fit(c *ui.Context, span ui.Span, font style.Attr, rtl bool, width float32) {
+	width = max(width, 0.01)
 	if l.width == width {
 		return
 	}
-	*l = sweepLabel{width: width}
-	layout := ui.ShapeRichTextWith([]ui.Span{span}, font, ui.TextShape{RTL: rtl, Width: width})
-	if len(layout.Lines) <= 1 {
-		l.layout = layout
-		return
+	// Use the window's font fallbacks and the same one-line truncation as
+	// ui.Spans. A separately truncated string can light different glyphs.
+	var shaped *ui.TextLayout
+	if rtl {
+		shaped = ui.ShapeRichTextWith([]ui.Span{span}, font, ui.TextShape{RTL: true})
+	} else {
+		shaped = c.ShapeRichText([]ui.Span{span}, font, 0)
 	}
-	// SingleLine reserves a theme-sized ellipsis, then keeps whole graphemes
-	// from the first paragraph. MyGo's layout and cluster offsets count runes.
-	markWidth := ui.ShapeText("…", font, 0).Width
-	if markWidth > width {
-		return
-	}
-	paragraph, _, _ := strings.Cut(span.Text, "\n")
-	span.Text = strings.TrimSuffix(paragraph, "\r")
-	full := ui.ShapeRichText([]ui.Span{span}, font, 0)
-	advances := make([]float32, len(full.Runes))
-	for _, line := range full.Lines {
-		for _, glyph := range line.Glyphs {
-			advances[glyph.Cluster] += glyph.Advance
-		}
-	}
-	var used float32
-	cut := 0
-	for cut < len(advances) {
-		next := full.NextBoundary(cut)
-		var step float32
-		for _, a := range advances[cut:next] {
-			step += a
-		}
-		if used+step+markWidth > width {
-			break
-		}
-		used += step
-		cut = next
-	}
-	// A larger styled ellipsis or changed kerning may cost another grapheme.
-	for {
-		for cut > 0 && unicode.IsSpace(full.Runes[cut-1]) {
-			cut--
-		}
-		if cut == 0 {
-			span = ui.Span{Text: "…"}
-		} else {
-			span.Text = string(full.Runes[:cut]) + "…"
-		}
-		l.layout = ui.ShapeRichText([]ui.Span{span}, font, 0)
-		if l.layout.Width <= width+1e-3 || cut == 0 {
-			break
-		}
-		cut = full.PreviousBoundary(cut)
-	}
-	if rtl || layout.Lines[0].RTL {
-		l.x = width - l.layout.Width
-	}
+	params := shaped.Params
+	params.Width, params.MaxLines, params.KeepSpaces = width, 1, false
+	*l = sweepLabel{width: width, layout: c.TextSystem().Layout(params)}
 }
 
 // Frame makes row the box the band crosses. Call it on the row's element
@@ -230,6 +186,7 @@ func (s *Sweep) TextBound(c *ui.Context, e ui.Element, span ui.Span, ink func() 
 			previous = opacity
 		}
 		font = style.Of(style.Font(c.Theme().Font), style.FontSize(c.Theme().FontSize))
+		_ = c.Locale()
 		rtl = c.Direction() == ui.RightToLeft
 		label = sweepLabel{}
 		e.Repaint()
@@ -270,7 +227,7 @@ func (s *Sweep) TextBound(c *ui.Context, e ui.Element, span ui.Span, ink func() 
 		}
 		activityWake(pt, fps, 0)
 		center := origin + float32(elapsed)/float32(sweepPeriod)*travel
-		label.fit(span, font, rtl, r.W)
+		label.fit(c, span, font, rtl, r.W)
 		if label.layout == nil {
 			return
 		}
@@ -281,7 +238,7 @@ func (s *Sweep) TextBound(c *ui.Context, e ui.Element, span ui.Span, ink func() 
 					break // all remaining clips are narrower
 				}
 				pt.Clip(ui.Rect{X: center - half, Y: r.Y, W: 2 * half, H: r.H}, 0, func() {
-					pt.Text(label.layout, r.X+label.x, r.Y, colors[i])
+					pt.Text(label.layout, r.X, r.Y, colors[i])
 				})
 			}
 		})
