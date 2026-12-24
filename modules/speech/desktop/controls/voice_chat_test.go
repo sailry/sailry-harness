@@ -101,7 +101,7 @@ func TestVoiceChatControls(t *testing.T) {
 			}
 			last := tt.Image()
 			changed := false
-			for y := int(at.Y)-8; y < int(at.Y)+8; y++ {
+			for y := int(at.Y) - 8; y < int(at.Y)+8; y++ {
 				i := first.PixOffset(int(at.X)-8, y)
 				changed = changed || !bytes.Equal(first.Pix[i:i+64], last.Pix[i:i+64])
 			}
