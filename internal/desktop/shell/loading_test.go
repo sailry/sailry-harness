@@ -112,12 +112,10 @@ func testLoadingMarks(t *testing.T) {
 		baseline := func(box ui.Rect, span ui.Span, scale float32) float64 {
 			line := ui.ShapeRichText([]ui.Span{span}, font, 0).Lines[0]
 			y := float64((box.Y + line.Baseline) * scale)
-			switch runtime.GOOS {
-			case "darwin":
+			if runtime.GOOS == "darwin" {
 				y = math.Ceil(y - 1e-3)
-			case "linux":
-				y = math.Floor(y + 1e-3)
-			default:
+			} else {
+				// The tester uses unhinted Pango metrics on Linux.
 				y = math.Round(y)
 			}
 			return y / float64(scale)

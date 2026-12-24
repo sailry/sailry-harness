@@ -40,7 +40,8 @@ func activityInk(p *theme.Palette, hovered bool) style.Color {
 // A scroller snaps its offset to a device pixel at paint time. That can
 // leave the row at a fractional pixel even when Bounds reports a whole DIP.
 // Icons round to nearest; align them to the same pixel as the text baseline
-// (Core Text rounds up, Pango down). Opposite margins preserve row height.
+// (Core Text rounds up, default Pango rounds to nearest). Opposite margins
+// preserve row height.
 func toolGlyph(c *ui.Context, icon ui.Element, size, glyph float32, wrap bool) {
 	var top float32
 	if wrap {
@@ -50,12 +51,9 @@ func toolGlyph(c *ui.Context, icon ui.Element, size, glyph float32, wrap bool) {
 	}
 	icon.Style(style.Dynamic(func() style.Attr {
 		var shift float32
-		switch runtime.GOOS {
-		case "darwin":
+		if runtime.GOOS == "darwin" {
 			// MyGo rounds SVG edges with +.001 and Core Text baselines with -.001.
 			shift = .5 - 2e-3
-		case "linux":
-			shift = -.5
 		}
 		shift /= c.Scale().Get() * c.Zoom()
 		return style.Margin(top+shift, 0, -shift, 0)
