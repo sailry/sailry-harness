@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jonboulle/clockwork"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
@@ -144,6 +145,8 @@ func TestMCPWarm(t *testing.T) {
 	t.Run("disable and enable between warm passes", func(t *testing.T) {
 		manual := *options
 		manual.Warm = false
+		clock := clockwork.NewFakeClock()
+		manual.Clock = clock
 		owner, err := StartWithOptions(t.Context(), filepath.Join(t.TempDir(), "profile"), Options{MCP: &manual, Environment: &environment})
 		if err != nil {
 			t.Fatal(err)
@@ -153,15 +156,34 @@ func TestMCPWarm(t *testing.T) {
 		warmed := map[protocol.UserID]map[string]string{}
 		initial := opened.Load()
 		owner.warmUserMCP(t.Context(), warmed)
-		for _, enabled := range []bool{false, true} {
-			info = commandFixture(t, owner, protocol.Command{Kind: "set_plugin_enabled", Data: protocol.CommandSetPluginEnabledPayload{
-				Name: name, ExpectedRevision: info.Summary.Revision, Enabled: enabled,
-			}}).Data.(protocol.PluginInfo)
+		toggle := func() {
+			for _, enabled := range []bool{false, true} {
+				info = commandFixture(t, owner, protocol.Command{Kind: "set_plugin_enabled", Data: protocol.CommandSetPluginEnabledPayload{
+					Name: name, ExpectedRevision: info.Summary.Revision, Enabled: enabled,
+				}}).Data.(protocol.PluginInfo)
+			}
 		}
+		toggle()
 		owner.warmUserMCP(t.Context(), warmed)
 		owner.warmUserMCP(t.Context(), warmed)
 		if opened.Load() != initial+2 {
 			t.Fatalf("expected two opens across disable and re-enable, got %d", opened.Load()-initial)
+		}
+		// A burst of unrelated package wakes must share remote discovery's
+		// retry budget, without preventing the first immediate retry.
+		toggle()
+		refuse.Store(8)
+		for range 5 {
+			owner.warmUserMCP(t.Context(), warmed)
+		}
+		if got := 8 - refuse.Load(); got != 2 {
+			t.Fatalf("failed opens during five warm passes = %d, want 2", got)
+		}
+		refuse.Store(0)
+		clock.Advance(10 * time.Second)
+		owner.warmUserMCP(t.Context(), warmed)
+		if opened.Load() != initial+3 {
+			t.Fatal("server did not recover on the next wake after the discovery cooldown")
 		}
 	})
 }

@@ -414,6 +414,9 @@ func (connection *connection) open(ctx context.Context, launch Launch) {
 			session = nil
 		}
 	}
+	if !interrupted {
+		connection.logStartupFailure(launch.Kind, err)
+	}
 	if session != nil {
 		// A server that closed its side is replaced at the next acquisition.
 		connection.pool.work.Add(1)
@@ -565,6 +568,7 @@ func (lease *Lease) List(ctx context.Context) ([]*sdk.Tool, error) {
 	if err != nil && ctx.Err() != nil {
 		failure = cancelled()
 	}
+	lease.connection.logStartupFailure(lease.config.Launch.Kind, failure)
 	lease.pool.mu.Lock()
 	lease.pool.report(lease.connection, protocol.PluginMcpRuntimeStateConnected, len(tools), failure)
 	lease.pool.mu.Unlock()
@@ -579,6 +583,7 @@ func (lease *Lease) ListCached(ctx context.Context) ([]*sdk.Tool, error) {
 	if err != nil && ctx.Err() != nil {
 		failure = cancelled()
 	}
+	lease.connection.logStartupFailure(lease.config.Launch.Kind, failure)
 	lease.pool.mu.Lock()
 	lease.pool.report(lease.connection, protocol.PluginMcpRuntimeStateConnected, len(tools), failure)
 	lease.pool.mu.Unlock()
@@ -707,7 +712,6 @@ func (lease *Lease) list(ctx context.Context, refresh bool) ([]*sdk.Tool, error)
 			if reason == "MCP server is unavailable" {
 				reason = "MCP tool listing failed"
 			}
-			slog.Warn("mcp list tools failed", "server", lease.config.Server, "reason", reason)
 			return nil, unavailableWith(reason)
 		}
 		for _, tool := range page.Tools {
@@ -958,11 +962,35 @@ func unavailable() error {
 	return &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "MCP server is unavailable"}
 }
 
+// Only locally classified reasons are safe for logs. SDK errors and arbitrary
+// protocol faults can carry credentials or the full request URL.
+type startupFailure struct{ *protocol.Fault }
+
+func (f *startupFailure) Unwrap() error { return f.Fault }
+
+// StartupReason returns only diagnostics classified and logged by the pool.
+func StartupReason(err error) string {
+	if err == nil {
+		return ""
+	}
+	var failure *startupFailure
+	if errors.As(err, &failure) {
+		return failure.Message
+	}
+	return ""
+}
+
+func (connection *connection) logStartupFailure(kind string, err error) {
+	if reason := StartupReason(err); reason != "" {
+		slog.Warn("MCP server did not start", "package", connection.key.Package, "server", connection.key.Server, "kind", kind, "reason", reason)
+	}
+}
+
 func unavailableWith(message string) error {
 	if message == "" {
 		return unavailable()
 	}
-	return &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: message}
+	return &startupFailure{&protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: message}}
 }
 
 func protocolFault(err error) *protocol.Fault {

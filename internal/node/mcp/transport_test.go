@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strings"
 	"sync"
@@ -25,6 +26,38 @@ type mcpRoundTripFunc func(*http.Request) (*http.Response, error)
 
 func (fn mcpRoundTripFunc) RoundTrip(request *http.Request) (*http.Response, error) {
 	return fn(request)
+}
+
+func TestPoolLogsOnlyClassifiedStartupFailures(t *testing.T) {
+	var logs bytes.Buffer
+	old := slog.Default()
+	defer slog.SetDefault(old)
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	pool := New(t.Context(), Options{})
+	defer pool.Close()
+	config := Configuration{
+		Package: protocol.PluginReference{Name: "fixture", Digest: "one"}, Server: "remote",
+		Launch: Launch{Kind: "streamable-http", URL: "https://fixture.invalid/?token=private", Client: &http.Client{Transport: mcpRoundTripFunc(func(*http.Request) (*http.Response, error) {
+			return nil, fmt.Errorf("private: %w", syscall.ECONNRESET)
+		})}},
+		Options: protocol.PluginMcpOptions{Reuse: true},
+	}
+	for range 2 {
+		_, err := pool.AcquireForDiscovery(t.Context(), config)
+		if StartupReason(err) != "MCP server connection was reset" {
+			t.Fatalf("startup failure: %v", err)
+		}
+	}
+	if _, err := pool.AcquireForDiscovery(t.Context(), config); err == nil || StartupReason(err) != "" {
+		t.Fatalf("cached failure treated as a fresh attempt: %v", err)
+	}
+	if StartupReason(&protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "private"}) != "" {
+		t.Fatal("unclassified fault text is not safe to log")
+	}
+	got := logs.String()
+	if strings.Count(got, "level=WARN") != 2 || strings.Count(got, "package=fixture server=remote") != 2 || strings.Contains(got, "private") {
+		t.Fatalf("unexpected diagnostics: %q", got)
+	}
 }
 
 type heldJSONBody struct {

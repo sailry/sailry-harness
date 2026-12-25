@@ -194,8 +194,8 @@ func (node *Node) warmMCP(ctx context.Context, warmed map[string]string) {
 				if err == nil {
 					node.startComputer(info, server, &prepared)
 					var lease *mcp.Lease
-					if lease, err = node.plugins.mcp.Acquire(ctx, prepared); err == nil {
-						_, err = lease.List(ctx)
+					if lease, err = node.plugins.mcp.AcquireForDiscovery(ctx, prepared); err == nil {
+						_, err = lease.ListCached(ctx)
 						_ = lease.Close()
 					}
 				}
@@ -203,8 +203,16 @@ func (node *Node) warmMCP(ctx context.Context, warmed map[string]string) {
 					mu.Lock()
 					failed = append(failed, key)
 					mu.Unlock()
-					code := nodeFault(err).(*protocol.Fault).Code
-					slog.Log(ctx, warmFailureLevel(code), "MCP server did not start", "package", reference.Name, "server", name, "code", code)
+					fault := nodeFault(err).(*protocol.Fault)
+					// Discovery may have returned the previous failure without
+					// contacting the server. Do not publish it again on each wake.
+					if entry.Runtime != nil && entry.Runtime.Fault != nil && entry.Runtime.Fault.Code == fault.Code && entry.Runtime.Fault.Message == fault.Message {
+						return
+					}
+					code := fault.Code
+					if mcp.StartupReason(err) == "" {
+						slog.Log(ctx, warmFailureLevel(code), "MCP server did not start", "package", reference.Name, "server", name, "code", code)
+					}
 					logging.Emit(warmFailureLevel(code), slog.String("area", "plugins"), slog.String("phase", logging.Failed), slog.String("operation", "warm_mcp"),
 						slog.String("package", reference.Name), slog.String("server", name), slog.String("code", string(code)))
 				}

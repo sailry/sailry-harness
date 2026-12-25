@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"mime"
 	"net"
 	"net/http"
@@ -106,13 +105,8 @@ func Open(ctx context.Context, launch Launch, elicit func(context.Context, *sdk.
 		}
 		status := int(lastStatus.Load())
 		reason := classifyConnectError(launch.Kind, err, status)
-		if status != 0 {
-			slog.Warn("mcp connect failed", "kind", launch.Kind, "status", status, "reason", reason)
-		} else {
-			if launch.Kind != "stdio" && reason == "MCP server is unavailable" {
-				reason = "MCP connection failed before receiving an HTTP response"
-			}
-			slog.Warn("mcp connect failed", "kind", launch.Kind, "reason", reason)
+		if status == 0 && launch.Kind != "stdio" && reason == "MCP server is unavailable" {
+			reason = "MCP connection failed before receiving an HTTP response"
 		}
 		return nil, unavailableWith(reason)
 	}
