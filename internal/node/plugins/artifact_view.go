@@ -19,7 +19,7 @@ func (manager *Manager) ReadArtifactView(ctx context.Context, reference protocol
 	if err != nil {
 		return nil, err
 	}
-	info, err := describePackage(entries, nil, reference.Name)
+	info, err := describePackageWithDigest(entries, nil, reference.Name, reference.Digest)
 	if err != nil {
 		return nil, err
 	}

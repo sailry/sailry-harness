@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
-func BenchmarkReadBundle(b *testing.B) {
+func benchmarkInstalledBundle(b *testing.B) (*Manager, protocol.PluginReference) {
 	source := b.TempDir()
 	write := func(name, text string) {
 		b.Helper()
@@ -23,11 +25,27 @@ func BenchmarkReadBundle(b *testing.B) {
 		write(fmt.Sprintf("asset-%d.bin", i), asset)
 	}
 	manager := NewManager(b.TempDir())
+	b.Cleanup(manager.Close)
 	info, err := manager.Install(b.Context(), source, "", "fixture")
 	if err != nil {
 		b.Fatal(err)
 	}
-	reference := PackageReference(info)
+	return manager, PackageReference(info)
+}
+
+func BenchmarkCapturedInfo(b *testing.B) {
+	manager, reference := benchmarkInstalledBundle(b)
+	b.ReportAllocs()
+	for b.Loop() {
+		info, err := manager.CapturedInfo(b.Context(), reference)
+		if err != nil || PackageReference(info) != reference {
+			b.Fatalf("captured reference: %v, %v", PackageReference(info), err)
+		}
+	}
+}
+
+func BenchmarkReadBundle(b *testing.B) {
+	manager, reference := benchmarkInstalledBundle(b)
 	b.ReportAllocs()
 	for b.Loop() {
 		files, err := manager.ReadBundle(b.Context(), reference, "entry.js", nil)

@@ -161,6 +161,21 @@ func capturePackage(ctx context.Context, tree fs.FS, open func(string) (io.ReadC
 		rules = options[0]
 	}
 	entries := []packageEntry{}
+	issues, err := walkPackage(ctx, tree, rules, func(entry packageEntry, metadata fs.FileInfo, remaining int64) (int64, error) {
+		if !entry.directory {
+			if err := readPackageFile(&entry, metadata, open, remaining, new(bytes.Buffer)); err != nil {
+				return 0, err
+			}
+		}
+		entries = append(entries, entry)
+		return int64(len(entry.data)), nil
+	})
+	return entries, issues, err
+}
+
+// WalkDir visits siblings lexically and directories before their children,
+// the component-wise order used in the package digest.
+func walkPackage(ctx context.Context, tree fs.FS, rules packageCaptureOptions, visit func(packageEntry, fs.FileInfo, int64) (int64, error)) ([]protocol.PluginIssue, error) {
 	issues := []protocol.PluginIssue{}
 	total := int64(0)
 	count := 0
@@ -181,7 +196,7 @@ func capturePackage(ctx context.Context, tree fs.FS, open func(string) (io.ReadC
 			return nil
 		}
 		count++
-		if count > rules.maximum || len(strings.Split(name, "/")) > MaxPackageDepth {
+		if count > rules.maximum || strings.Count(name, "/") >= MaxPackageDepth {
 			return packageFault("plugin package exceeds its entry or depth limit")
 		}
 		metadata, err := entry.Info()
@@ -196,92 +211,105 @@ func capturePackage(ctx context.Context, tree fs.FS, open func(string) (io.ReadC
 			return nil
 		}
 		captured := packageEntry{name: name, directory: metadata.IsDir(), executable: metadata.Mode().Perm()&0o111 != 0}
-		if captured.directory {
-			entries = append(entries, captured)
-			return nil
-		}
-		if metadata.Size() > MaxPackageBytes-total {
+		if !captured.directory && metadata.Size() > MaxPackageBytes-total {
 			return packageFault("plugin package exceeds its expanded size limit")
 		}
-		file, err := open(name)
+		size, err := visit(captured, metadata, MaxPackageBytes-total)
 		if err != nil {
 			return err
 		}
-		if local, ok := file.(*os.File); ok {
-			before, err := local.Stat()
-			if err != nil || !os.SameFile(metadata, before) || metadata.Size() != before.Size() || metadata.Mode() != before.Mode() || !metadata.ModTime().Equal(before.ModTime()) {
-				_ = file.Close()
-				return &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "plugin source changed while being captured"}
-			}
-		}
-		var content bytes.Buffer
-		// ReadFrom needs room for its final EOF read even when the size is exact.
-		content.Grow(int(max(metadata.Size(), 0)) + bytes.MinRead)
-		_, err = content.ReadFrom(io.LimitReader(file, MaxPackageBytes-total+1))
-		captured.data = content.Bytes()
-		if local, ok := file.(*os.File); ok && err == nil {
-			after, inspectErr := local.Stat()
-			if inspectErr != nil || int64(len(captured.data)) != metadata.Size() || after.Size() != metadata.Size() || metadata.Mode() != after.Mode() || !metadata.ModTime().Equal(after.ModTime()) {
-				err = &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "plugin source changed while being captured"}
-			}
-		}
-		closeErr := file.Close()
-		if err != nil {
-			return err
-		}
-		if closeErr != nil {
-			return closeErr
-		}
-		total += int64(len(captured.data))
+		total += size
 		if total > MaxPackageBytes {
 			return packageFault("plugin package exceeds its expanded size limit")
 		}
-		entries = append(entries, captured)
 		return nil
 	})
-	slices.SortFunc(entries, func(left, right packageEntry) int {
-		return slices.Compare(strings.Split(left.name, "/"), strings.Split(right.name, "/"))
-	})
-	return entries, issues, err
+	return issues, err
+}
+
+func readPackageFile(captured *packageEntry, metadata fs.FileInfo, open func(string) (io.ReadCloser, error), remaining int64, content *bytes.Buffer) error {
+	file, err := open(captured.name)
+	if err != nil {
+		return err
+	}
+	if local, ok := file.(*os.File); ok {
+		before, err := local.Stat()
+		if err != nil || !os.SameFile(metadata, before) || metadata.Size() != before.Size() || metadata.Mode() != before.Mode() || !metadata.ModTime().Equal(before.ModTime()) {
+			_ = file.Close()
+			return &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "plugin source changed while being captured"}
+		}
+	}
+	start := content.Len()
+	// ReadFrom needs room for its final EOF read even when the size is exact.
+	content.Grow(int(max(metadata.Size(), 0)) + bytes.MinRead)
+	_, err = content.ReadFrom(io.LimitReader(file, remaining+1))
+	captured.data = content.Bytes()[start:content.Len():content.Len()]
+	if local, ok := file.(*os.File); ok && err == nil {
+		after, inspectErr := local.Stat()
+		if inspectErr != nil || int64(len(captured.data)) != metadata.Size() || after.Size() != metadata.Size() || metadata.Mode() != after.Mode() || !metadata.ModTime().Equal(after.ModTime()) {
+			err = &protocol.Fault{Code: protocol.ErrorCodeRevisionConflict, Message: "plugin source changed while being captured"}
+		}
+	}
+	closeErr := file.Close()
+	if err != nil {
+		return err
+	}
+	return closeErr
+}
+
+func (entry packageEntry) headerSize() int {
+	if entry.directory {
+		return 8 + len(entry.name) + len("directory")
+	}
+	return 8 + len(entry.name) + len("file") + 1 + 8
+}
+
+func (entry packageEntry) writeHeader(encoded *bytes.Buffer, size int64) {
+	var length [8]byte
+	binary.LittleEndian.PutUint64(length[:], uint64(len(entry.name)))
+	encoded.Write(length[:])
+	encoded.WriteString(entry.name)
+	if entry.directory {
+		encoded.WriteString("directory")
+		return
+	}
+	encoded.WriteString("file")
+	if entry.executable {
+		encoded.WriteByte(1)
+	} else {
+		encoded.WriteByte(0)
+	}
+	binary.LittleEndian.PutUint64(length[:], uint64(size))
+	encoded.Write(length[:])
 }
 
 func digestPackage(entries []packageEntry) string {
 	size := 0
 	for _, entry := range entries {
-		size += 8 + len(entry.name)
-		if entry.directory {
-			size += len("directory")
-		} else {
-			size += len("file") + 1 + 8 + len(entry.data)
-		}
+		size += entry.headerSize() + len(entry.data)
 	}
 	var encoded bytes.Buffer
 	encoded.Grow(size)
-	var length [8]byte
 	for _, entry := range entries {
-		binary.LittleEndian.PutUint64(length[:], uint64(len(entry.name)))
-		encoded.Write(length[:])
-		encoded.WriteString(entry.name)
-		if entry.directory {
-			encoded.WriteString("directory")
-			continue
+		entry.writeHeader(&encoded, int64(len(entry.data)))
+		if !entry.directory {
+			encoded.Write(entry.data)
 		}
-		encoded.WriteString("file")
-		if entry.executable {
-			encoded.WriteByte(1)
-		} else {
-			encoded.WriteByte(0)
-		}
-		binary.LittleEndian.PutUint64(length[:], uint64(len(entry.data)))
-		encoded.Write(length[:])
-		encoded.Write(entry.data)
 	}
+	return digestEncodedPackage(encoded.Bytes())
+}
+
+func digestEncodedPackage(encoded []byte) string {
 	var digest [32]byte
-	blake3.DeriveKey(digest[:], "Sailry plugin package v1", encoded.Bytes())
+	blake3.DeriveKey(digest[:], "Sailry plugin package v1", encoded)
 	return hex.EncodeToString(digest[:])
 }
 
 func describePackage(entries []packageEntry, issues []protocol.PluginIssue, expected string, runtimes ...Runtime) (protocol.PluginInfo, error) {
+	return describePackageWithDigest(entries, issues, expected, "", runtimes...)
+}
+
+func describePackageWithDigest(entries []packageEntry, issues []protocol.PluginIssue, expected, digest string, runtimes ...Runtime) (protocol.PluginInfo, error) {
 	files := map[string][]byte{}
 	for _, entry := range entries {
 		if !entry.directory {
@@ -297,7 +325,10 @@ func describePackage(entries []packageEntry, issues []protocol.PluginIssue, expe
 	}
 	info := protocol.DefaultPluginInfo()
 	info.Summary.Name, info.Summary.Version, info.Summary.Description = manifest.Name, manifest.Version, manifest.Description
-	info.Summary.Digest = digestPackage(entries)
+	if digest == "" {
+		digest = digestPackage(entries)
+	}
+	info.Summary.Digest = digest
 	info.Extension = manifest.Extension
 	info.Requirements = manifest.Requirements
 	info.Issues = append(manifest.Issues, issues...)
@@ -620,15 +651,12 @@ func verifyPublished(ctx context.Context, parent *os.Root, name, expected string
 	} else if !os.SameFile(metadata, info) {
 		return packageFault("plugin package moved while being verified")
 	}
-	entries, issues, err := capturePackage(ctx, root.FS(), func(name string) (io.ReadCloser, error) { return root.Open(name) })
+	_, err = capturePublished(ctx, root.FS(), root.Open, expected)
 	if err != nil {
 		if fault, ok := errors.AsType[*protocol.Fault](err); ok && fault.Code == protocol.ErrorCodeInvalidRequest {
 			return errPackageChanged
 		}
 		return err
-	}
-	if len(issues) != 0 || digestPackage(entries) != expected {
-		return errPackageChanged
 	}
 	return nil
 }
@@ -692,7 +720,9 @@ func (manager *Manager) ReadResource(ctx context.Context, reference protocol.Plu
 	if err != nil {
 		return nil, err
 	}
-	return readCapturedResource(entries, name, limit)
+	data, err := readCapturedResource(entries, name, limit)
+	// A returned resource must not keep the entire verified package alive.
+	return bytes.Clone(data), err
 }
 
 func readCapturedResource(entries []packageEntry, name string, limit int) ([]byte, error) {

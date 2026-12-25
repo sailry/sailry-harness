@@ -221,6 +221,37 @@ func TestPackageBoundaries(t *testing.T) {
 	}
 }
 
+func TestCapturedInfoVerifiesPublishedSnapshot(t *testing.T) {
+	t.Parallel()
+	source := t.TempDir()
+	packageFixture(t, source, "plugin.json", `{"$schema":"`+ManifestSchema+`","name":"fixture","version":"0.1.0"}`)
+	packageFixture(t, source, "lib/empty", "")
+	packageFixture(t, source, "lib/script", "script")
+	packageFixture(t, source, "lib.js", "auxiliary")
+	manager := NewManager(t.TempDir())
+	t.Cleanup(manager.Close)
+	info, err := manager.Install(t.Context(), source, "", "fixture")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ref := PackageReference(info)
+	ref.SettingsRevision = 3
+	got, err := manager.CapturedInfo(t.Context(), ref)
+	if err != nil || PackageReference(got) != ref {
+		t.Fatalf("capture = %v, %v", PackageReference(got), err)
+	}
+	root, err := manager.PackageRoot(ref)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Even a same-size change to a file absent from the manifest must
+	// invalidate the next capture of the same reference.
+	packageFixture(t, root, "lib/script", "edited")
+	if _, err := manager.CapturedInfo(t.Context(), ref); !errors.Is(err, errPackageChanged) {
+		t.Fatalf("changed package: %v", err)
+	}
+}
+
 func TestReadBundle(t *testing.T) {
 	t.Parallel()
 	const entry = "entry.js"
