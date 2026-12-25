@@ -4,9 +4,11 @@ import (
 	"strings"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/egoist/mygo/ui"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
+	"github.com/sailry/sailry-harness/internal/desktop/viewmodel"
 	"github.com/sailry/sailry-harness/internal/link"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
@@ -332,8 +334,8 @@ func TestPassivePluginInspectionFailurePreservesReview(t *testing.T) {
 				if packageUpdateAvailable(r.packages.updates[current.Summary.Name]) == withdrawn {
 					t.Fatal("a failed inspection erased a reviewed update or retained a known withdrawn release")
 				}
-				if !tester.HasText("Plugin operation failed") {
-					t.Fatalf("inspection failure was presented as a successful no-update result: %q", tester.Texts())
+				if tester.HasText("Plugin operation failed") || tester.HasText("Plugins are up to date") {
+					t.Fatalf("passive outage produced a user action result: %q", tester.Texts())
 				}
 				r.readPackageUpdates([]string{current.Summary.Name})
 				synctest.Wait()
@@ -353,4 +355,102 @@ func drainPackageQueue(r *Runtime, c *ui.Context) {
 	for _, run := range queue {
 		run(c)
 	}
+}
+
+func TestPassivePluginCheckRecovery(t *testing.T) {
+	for _, mode := range []string{"request", "item", "mixed"} {
+		t.Run(mode, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				r, source := terminalTabsFixture(t)
+				current, _, _ := officialUpdateFixture()
+				other := current
+				other.Summary.Name = "other"
+				r.packages.infos["notes"], r.packages.infos["other"] = current, other
+				names := []string{"notes", "other"}
+				offline := true
+				source.respond = func(request protocol.Request) link.Response {
+					input, _ := detail[protocol.CommandCheckPluginUpdatesPayload](request.Command.Data)
+					var batch protocol.PluginUpdatesBatch
+					if offline {
+						fault := protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "fixture offline"}
+						if mode == "request" {
+							return link.Response{Fault: &fault}
+						}
+						batch.Failures = []protocol.PluginUpdatesFailure{{Name: "notes", Error: fault}}
+						if mode == "mixed" {
+							batch.Failures = append(batch.Failures, protocol.PluginUpdatesFailure{Name: "other", Error: protocol.Fault{Code: protocol.ErrorCodeInvalidRequest, Message: "bad catalog"}})
+						} else {
+							batch.Reports = []protocol.PluginUpdatesReport{{Current: other.Summary}}
+						}
+					} else {
+						if mode != "request" && (len(input.Packages) != 1 || input.Packages[0].Name != "notes") {
+							t.Errorf("retried unaffected package: %+v", input)
+						}
+						batch.Reports = []protocol.PluginUpdatesReport{{Current: current.Summary}}
+						if mode == "request" {
+							batch.Reports = append(batch.Reports, protocol.PluginUpdatesReport{Current: other.Summary})
+						}
+					}
+					return link.Response{Output: protocol.Output{Kind: "plugin_updates", Data: batch}}
+				}
+				tester := pluginUpdateQueueTester(r)
+				read := func() { r.readPackageUpdates(names); synctest.Wait(); tester.Frame() }
+				before := r.packages.catalogProjection
+				read()
+				if tester.HasText("Plugin operation failed") != (mode == "mixed") || tester.HasText("Plugins are up to date") {
+					t.Fatalf("unexpected passive feedback: %q", tester.Texts())
+				}
+				if mode == "request" && r.packages.catalogProjection != before {
+					t.Fatal("outage rebuilt the catalog")
+				}
+				read()
+				offline = false
+				time.Sleep(time.Minute)
+				if len(source.sent("check_plugin_updates")) != 1 {
+					t.Fatal("retried on redraw or timer")
+				}
+				read()
+				time.Sleep(time.Minute)
+				read()
+				if len(source.sent("check_plugin_updates")) != 2 || r.packages.updates["notes"].Current.Name != "notes" {
+					t.Fatal("expected one on-demand recovery")
+				}
+			})
+		})
+	}
+}
+
+func TestManualPluginCheckSupersedesPassiveRead(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r, source := terminalTabsFixture(t)
+		current, selected, _ := officialUpdateFixture()
+		r.packages.infos["notes"] = current
+		source.respond = func(request protocol.Request) link.Response {
+			input, _ := detail[protocol.CommandCheckPluginUpdatesPayload](request.Command.Data)
+			if !input.Force {
+				t.Error("expected forced manual check")
+			}
+			batch := protocol.PluginUpdatesBatch{Reports: []protocol.PluginUpdatesReport{{Current: current.Summary, Available: &protocol.PluginUpdatesCandidate{Kind: "package", Data: selected}}}}
+			return link.Response{Output: protocol.Output{Kind: "plugin_updates", Data: batch}}
+		}
+		tester := pluginUpdateQueueTester(r)
+		old := &packageUpdateCheck{version: packageVersion(current.Summary)}
+		r.packages.updateChecks["notes"] = old
+		r.checkPackageUpdates(viewmodel.KindPlugin)
+		synctest.Wait()
+		tester.Frame()
+		r.finishPackageUpdateRead(nil, map[string]*packageUpdateCheck{"notes": old}, protocol.PluginUpdatesBatch{Reports: []protocol.PluginUpdatesReport{{Current: current.Summary}}}, nil, nil)
+		if !packageUpdateAvailable(r.packages.updates["notes"]) {
+			t.Fatal("late read overwrote manual update")
+		}
+		source.respond = func(protocol.Request) link.Response {
+			return link.Response{Fault: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "fixture offline"}}
+		}
+		r.checkPackageUpdates(viewmodel.KindPlugin)
+		synctest.Wait()
+		tester.Frame()
+		if !tester.HasText("Plugin operation failed") {
+			t.Fatalf("manual failure was hidden: %q", tester.Texts())
+		}
+	})
 }

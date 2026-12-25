@@ -46,7 +46,7 @@ type packageState struct {
 	catalogNode        *settings.PackageCatalogNode
 	catalogRevisions   map[string]uint64
 	catalogProjection  uint64
-	updateChecks       map[string]string
+	updateChecks       map[string]*packageUpdateCheck
 	documents          map[string]string
 	requests           map[string]protocol.Request
 	pending            map[string]protocol.Request
@@ -84,7 +84,7 @@ func newPackageState() *packageState {
 	return &packageState{
 		infos: map[string]protocol.PluginInfo{}, removed: map[string]uint64{}, reads: map[string]bool{}, failures: map[string]string{},
 		updates: map[string]protocol.PluginUpdatesReport{}, directories: map[string]*localPackage{},
-		catalog: map[string]protocol.PluginCatalogEntry{}, catalogSources: map[string]protocol.PluginCatalogSource{}, catalogSourceIDs: map[string]string{}, catalogInfos: map[string]protocol.PluginInfo{}, catalogWaiters: map[string][]func(){}, catalogRevisions: map[string]uint64{}, skillCatalog: map[string]protocol.PluginSkillcatalogEntry{}, botCatalog: map[string]protocol.BotCatalogEntry{}, updateChecks: map[string]string{},
+		catalog: map[string]protocol.PluginCatalogEntry{}, catalogSources: map[string]protocol.PluginCatalogSource{}, catalogSourceIDs: map[string]string{}, catalogInfos: map[string]protocol.PluginInfo{}, catalogWaiters: map[string][]func(){}, catalogRevisions: map[string]uint64{}, skillCatalog: map[string]protocol.PluginSkillcatalogEntry{}, botCatalog: map[string]protocol.BotCatalogEntry{}, updateChecks: map[string]*packageUpdateCheck{},
 		documents: map[string]string{}, requests: map[string]protocol.Request{}, pending: map[string]protocol.Request{},
 		themes: map[string]theme.Snapshot{}, themeMarkets: map[string]*theme.Market{}, themeBusy: map[string]bool{},
 	}
@@ -724,6 +724,7 @@ func (r *Runtime) uninstallPackage(id string, done func(bool)) {
 				r.App.Settings.CloseDetails()
 			}
 			delete(r.packages.infos, name)
+			delete(r.packages.updateChecks, name)
 			delete(r.packages.updates, name)
 			r.forgetPackageDirectory(name, info.Summary.Revision)
 			r.projectPackages()

@@ -150,7 +150,7 @@ func (r *Runtime) checkPackageUpdates(kind viewmodel.PackageKind) {
 				if delete(r.packages.directories, report.Current.Name); local[report.Current.Name] != nil {
 					r.packages.directories[report.Current.Name] = local[report.Current.Name]
 				}
-				r.packages.updateChecks[report.Current.Name] = packageVersion(report.Current)
+				r.packages.updateChecks[report.Current.Name] = &packageUpdateCheck{version: packageVersion(report.Current)}
 				if packageUpdateAvailable(report) && samePackageVersion(report.Current, r.packages.infos[report.Current.Name].Summary) {
 					found++
 				}
