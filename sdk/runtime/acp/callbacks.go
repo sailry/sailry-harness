@@ -23,6 +23,26 @@ func (h callbacks) SessionUpdate(ctx context.Context, n wire.SessionNotification
 	if config := n.Update.ConfigOptionUpdate; config != nil {
 		s.config = config.ConfigOptions
 	}
+	if tc := n.Update.ToolCall; tc != nil && tc.ToolCallId != "" {
+		if s.toolCalls == nil {
+			s.toolCalls = make(map[wire.ToolCallId]wire.SessionUpdateToolCall)
+		}
+		s.toolCalls[tc.ToolCallId] = *tc
+	}
+	if tu := n.Update.ToolCallUpdate; tu != nil && tu.ToolCallId != "" {
+		if existing, ok := s.toolCalls[tu.ToolCallId]; ok {
+			if tu.Title != nil {
+				existing.Title = *tu.Title
+			}
+			if tu.RawInput != nil {
+				existing.RawInput = tu.RawInput
+			}
+			if tu.Meta != nil {
+				existing.Meta = tu.Meta
+			}
+			s.toolCalls[tu.ToolCallId] = existing
+		}
+	}
 	t := s.active
 	c.mu.Unlock()
 	if t != nil {
@@ -79,9 +99,22 @@ func (h callbacks) RequestPermission(ctx context.Context, req wire.RequestPermis
 		return denied, nil
 	}
 	t := s.active
+	cached, hasCached := s.toolCalls[req.ToolCall.ToolCallId]
 	c.mu.Unlock()
 	if t.ctx.Err() != nil || ctx.Err() != nil || req.ToolCall.ToolCallId == "" {
 		return denied, nil
+	}
+	if hasCached {
+		if req.ToolCall.Title == nil && cached.Title != "" {
+			title := cached.Title
+			req.ToolCall.Title = &title
+		}
+		if req.ToolCall.RawInput == nil && cached.RawInput != nil {
+			req.ToolCall.RawInput = cached.RawInput
+		}
+		if req.ToolCall.Meta == nil && cached.Meta != nil {
+			req.ToolCall.Meta = cached.Meta
+		}
 	}
 	var selected wire.PermissionOptionId
 	allowed := make(map[wire.PermissionOptionId]bool, len(req.Options))

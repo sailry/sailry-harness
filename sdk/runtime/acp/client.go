@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -36,16 +37,21 @@ type Options struct {
 	// choice or invalid option never approves a tool. Callbacks may run
 	// concurrently and must return promptly when their context is cancelled.
 	Permission func(context.Context, string, wire.RequestPermissionRequest) wire.PermissionOptionId
+	// MCPServers optionally configures MCP servers on every new remote session.
+	MCPServers []wire.McpServer
+	// SystemMeta optionally attaches `_meta` fields to every session/new request.
+	SystemMeta map[string]any
 }
 
 // Client multiplexes host sessions over a single negotiated ACP connection.
 type Client struct {
-	transport io.ReadWriteCloser
-	conn      *wire.ClientSideConnection
-	opts      Options
-	canClose  bool
-	once      sync.Once
-	closeErr  error
+	transport       io.ReadWriteCloser
+	conn            *wire.ClientSideConnection
+	opts            Options
+	canClose        bool
+	supportsHTTPMCP bool
+	once            sync.Once
+	closeErr        error
 
 	mu     sync.Mutex
 	local  map[string]*session
@@ -57,9 +63,10 @@ var _ runtime.Runtime = (*Client)(nil)
 // session state is protected by Client.mu. Each live turn exclusively owns
 // its session, including creation and any model change before prompting.
 type session struct {
-	id     wire.SessionId
-	config []wire.SessionConfigOption
-	active *turn
+	id        wire.SessionId
+	config    []wire.SessionConfigOption
+	active    *turn
+	toolCalls map[wire.ToolCallId]wire.SessionUpdateToolCall
 }
 
 type turn struct {
@@ -120,6 +127,7 @@ func (c *Client) initialize(ctx context.Context) error {
 		return fmt.Errorf("acp: unsupported protocol version %d", info.ProtocolVersion)
 	}
 	c.canClose = info.AgentCapabilities.SessionCapabilities.Close != nil
+	c.supportsHTTPMCP = info.AgentCapabilities.McpCapabilities.Http
 	if c.opts.AuthMethod == "" {
 		return nil
 	}
@@ -130,6 +138,19 @@ func (c *Client) initialize(ctx context.Context) error {
 		}
 	}
 	return errors.New("acp: agent did not advertise the requested login method")
+}
+
+// SupportsHTTPMCP reports whether the connected agent advertised HTTP MCP support.
+func (c *Client) SupportsHTTPMCP() bool {
+	return c.supportsHTTPMCP
+}
+
+// SetMCPServers updates the MCP server definitions passed on subsequent new
+// remote sessions, letting hosts inspect SupportsHTTPMCP after New before Run.
+func (c *Client) SetMCPServers(servers []wire.McpServer) {
+	c.mu.Lock()
+	c.opts.MCPServers = slices.Clone(servers)
+	c.mu.Unlock()
 }
 
 // Close interrupts live turns and releases the transport exactly once.
@@ -195,6 +216,7 @@ func (c *Client) Run(ctx context.Context, req runtime.Request, emit runtime.Emit
 			}
 		}
 		s.active = nil
+		s.toolCalls = nil
 		cancel()
 		c.mu.Unlock()
 	}()
@@ -256,7 +278,14 @@ func (c *Client) prompt(t *turn, s *session, req runtime.Request) (wire.PromptRe
 		return zero, err
 	}
 	if s.id == "" {
-		newSession, err := c.conn.NewSession(t.ctx, wire.NewSessionRequest{Cwd: c.opts.Cwd, McpServers: []wire.McpServer{}})
+		c.mu.Lock()
+		mcpServers := slices.Clone(c.opts.MCPServers)
+		sysMeta := c.opts.SystemMeta
+		c.mu.Unlock()
+		if mcpServers == nil {
+			mcpServers = []wire.McpServer{}
+		}
+		newSession, err := c.conn.NewSession(t.ctx, wire.NewSessionRequest{Cwd: c.opts.Cwd, McpServers: mcpServers, Meta: sysMeta})
 		if err != nil {
 			return zero, err
 		}

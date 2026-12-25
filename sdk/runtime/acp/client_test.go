@@ -488,3 +488,108 @@ func TestRemoteConfigChangeAppliesToNextTurn(t *testing.T) {
 		t.Fatalf("remote selection ignored: %v", err)
 	}
 }
+
+type mcpCapturingAgent struct {
+	agent
+	gotReq wire.NewSessionRequest
+}
+
+func (a *mcpCapturingAgent) NewSession(_ context.Context, p wire.NewSessionRequest) (wire.NewSessionResponse, error) {
+	a.gotReq = p
+	n := a.sessions.Add(1)
+	return wire.NewSessionResponse{SessionId: wire.SessionId(fmt.Sprintf("r%d", n)), ConfigOptions: models("fast")}, nil
+}
+
+func TestNewSessionPassesMCPServersSystemMetaAndHTTPMCPCapability(t *testing.T) {
+	a := &mcpCapturingAgent{agent: *newAgent()}
+	a.init.AgentCapabilities.McpCapabilities.Http = true
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	t.Cleanup(cancel)
+	host, peer := net.Pipe()
+	t.Cleanup(func() { _ = peer.Close() })
+	a.conn = wire.NewAgentSideConnection(a, peer, peer)
+	servers := []wire.McpServer{{
+		Http: &wire.McpServerHttpInline{
+			Type:    "http",
+			Name:    "local",
+			Url:     "http://127.0.0.1:12345/mcp",
+			Headers: []wire.HttpHeader{{Name: "Authorization", Value: "Bearer tok"}},
+		},
+	}}
+	meta := map[string]any{"systemPrompt": "test instructions"}
+	c, err := New(ctx, host, Options{Cwd: "/example", SystemMeta: meta})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = c.Close() })
+	if !c.SupportsHTTPMCP() {
+		t.Fatal("expected SupportsHTTPMCP() == true")
+	}
+	c.SetMCPServers(servers)
+	if err := c.Run(ctx, runtime.Request{SessionID: "local", Text: "hi"}, discard); err != nil {
+		t.Fatal(err)
+	}
+	if len(a.gotReq.McpServers) != 1 || a.gotReq.McpServers[0].Http == nil || a.gotReq.McpServers[0].Http.Name != "local" {
+		t.Fatalf("unexpected McpServers: %+v", a.gotReq.McpServers)
+	}
+	if got := a.gotReq.Meta["systemPrompt"]; got != "test instructions" {
+		t.Fatalf("unexpected Meta: %+v", a.gotReq.Meta)
+	}
+}
+
+func TestRequestPermissionHydratesToolCallContext(t *testing.T) {
+	a := newAgent()
+	var gotReq wire.RequestPermissionRequest
+	opts := Options{
+		Permission: func(_ context.Context, _ string, r wire.RequestPermissionRequest) wire.PermissionOptionId {
+			gotReq = r
+			return "allow_once"
+		},
+	}
+	a.prompt = func(ctx context.Context, p wire.PromptRequest) (wire.PromptResponse, error) {
+		if err := a.conn.SessionUpdate(ctx, wire.SessionNotification{
+			SessionId: p.SessionId,
+			Update: wire.SessionUpdate{
+				ToolCall: &wire.SessionUpdateToolCall{
+					SessionUpdate: "tool_call",
+					ToolCallId:    "tc-hydrate",
+					Title:         "local: ping",
+					Status:        wire.ToolCallStatusInProgress,
+					RawInput:      map[string]any{"server": "local", "tool": "ping"},
+					Meta:          map[string]any{"is_mcp_tool_call": true},
+				},
+			},
+		}); err != nil {
+			return end, err
+		}
+		resp, err := a.conn.RequestPermission(ctx, wire.RequestPermissionRequest{
+			SessionId: p.SessionId,
+			ToolCall:  wire.ToolCallUpdate{ToolCallId: "tc-hydrate"},
+			Options: []wire.PermissionOption{
+				{OptionId: "allow_once", Name: "Allow", Kind: wire.PermissionOptionKindAllowOnce},
+				{OptionId: "cancel", Name: "Cancel", Kind: wire.PermissionOptionKindRejectOnce},
+			},
+		})
+		if err != nil {
+			return end, err
+		}
+		if resp.Outcome.Selected == nil || resp.Outcome.Selected.OptionId != "allow_once" {
+			return end, errors.New("expected allow_once")
+		}
+		return end, nil
+	}
+	c, ctx := connect(t, a, opts)
+	if err := c.Run(ctx, runtime.Request{SessionID: "local", Text: "check"}, discard); err != nil {
+		t.Fatal(err)
+	}
+	if gotReq.ToolCall.Title == nil || *gotReq.ToolCall.Title != "local: ping" {
+		t.Fatalf("expected hydrated Title, got %+v", gotReq.ToolCall.Title)
+	}
+	rawIn, ok := gotReq.ToolCall.RawInput.(map[string]any)
+	if !ok || rawIn["server"] != "local" || rawIn["tool"] != "ping" {
+		t.Fatalf("expected hydrated RawInput, got %#v", gotReq.ToolCall.RawInput)
+	}
+	if gotReq.ToolCall.Meta["is_mcp_tool_call"] != true {
+		t.Fatalf("expected hydrated Meta, got %#v", gotReq.ToolCall.Meta)
+	}
+}
