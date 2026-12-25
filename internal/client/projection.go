@@ -177,7 +177,7 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 		if err != nil {
 			return Ignored, err
 		}
-		return projection.applyEvent(envelope)
+		return projection.applyEvent(envelope, projection.snapshot)
 	case "events":
 		batch, err := payload[protocol.UpdateEventsPayload](update.Data)
 		if err != nil {
@@ -191,8 +191,9 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 			return Applied, nil
 		}
 		result := Ignored
+		published := projection.snapshot
 		for _, envelope := range batch.Events {
-			applied, err := projection.applyEvent(envelope)
+			applied, err := projection.applyEvent(envelope, published)
 			if err != nil || applied == Recover {
 				return applied, err
 			}
@@ -211,7 +212,7 @@ func (projection *Projection) Apply(generation uint64, update protocol.Update) (
 	}
 }
 
-func (projection *Projection) applyEvent(envelope protocol.EventEnvelope) (Apply, error) {
+func (projection *Projection) applyEvent(envelope protocol.EventEnvelope, published *protocol.Snapshot) (Apply, error) {
 	if envelope.Node != projection.node {
 		return Ignored, fault(protocol.ErrorCodeWrongTarget, "update belongs to another Node")
 	}
@@ -245,7 +246,7 @@ func (projection *Projection) applyEvent(envelope protocol.EventEnvelope) (Apply
 		next.ProjectTaskWorkCursor = envelope.Cursor
 		event = protocol.Event{Kind: "cursor"}
 	}
-	recover, err := projection.reduce(&next, copyValue(event))
+	recover, err := projection.reduce(&next, copyValue(event), published.Sessions)
 	if err != nil {
 		return Ignored, err
 	}
@@ -288,7 +289,7 @@ func terminalFinished(terminal protocol.TerminalInfo) bool {
 // reduce updates a copy-on-write Snapshot value without mutating any slice
 // reachable from previously published snapshots, so read-only callers can share
 // unchanged fields safely.
-func (projection *Projection) reduce(snapshot *protocol.Snapshot, event protocol.Event) (bool, error) {
+func (projection *Projection) reduce(snapshot *protocol.Snapshot, event protocol.Event, published []protocol.Session) (bool, error) {
 	switch event.Kind {
 	case "projection_invalidated":
 		return true, nil
@@ -382,9 +383,16 @@ func (projection *Projection) reduce(snapshot *protocol.Snapshot, event protocol
 		}
 		for index := range snapshot.Sessions {
 			if snapshot.Sessions[index].ID == change.Session {
-				updated := snapshot.Sessions[index]
-				updated.Activity = *change.Activity
-				snapshot.Sessions = cowSet(snapshot.Sessions, index, updated)
+				// Tool events can repeat the same activity. Still advance the
+				// cursor and prune turns, but copy the list only on the first
+				// actual change in this batch. No intermediate state escapes Apply.
+				if reflect.DeepEqual(&snapshot.Sessions[index].Activity, change.Activity) {
+					break
+				}
+				if len(published) > 0 && &snapshot.Sessions[0] == &published[0] {
+					snapshot.Sessions = slices.Clone(snapshot.Sessions)
+				}
+				snapshot.Sessions[index].Activity = *change.Activity
 				break
 			}
 		}
