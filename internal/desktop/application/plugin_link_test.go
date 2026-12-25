@@ -18,7 +18,9 @@ func TestPluginInstallLinkStartup(t *testing.T) {
 	}
 	for _, raw := range []string{
 		"https://plugin-install?id=fixture", "example-app://other?id=fixture",
-		"example-app://plugin-install/?id=fixture", "example-app://user@plugin-install?id=fixture",
+		"example-app://plugin-install//?id=fixture", "example-app://user@plugin-install?id=fixture",
+		"example-app://plugin-install/path?id=fixture", "example-app://plugin-install%2f?id=fixture",
+		"example-app://plugin-install:80/?id=fixture", "example-app://plugin-install/?id=fixture&node=other",
 		"example-app://plugin-install?url=http://example.test/file", prefix,
 		prefix + "../fixture", prefix + "fixture%2fhost", prefix + "fixture#fragment",
 		prefix + "fixture&id=other", prefix + "fixture&url=https://example.test/file",
@@ -45,17 +47,18 @@ func TestPluginInstallWindowsDelivery(t *testing.T) {
 	const scheme = "sailry-code"
 	const link = "sailry-code://plugin-install?url=https%3a%2f%2fcdn.sailry.dux.plus%2fplugins%2flingfan-compute%2flatest%2flingfan-compute.zip"
 	const target = "https://cdn.sailry.dux.plus/plugins/lingfan-compute/latest/lingfan-compute.zip"
-	opts, err := prepareStartup([]string{link}, Options{PluginInstallScheme: scheme})
+	shellLink := strings.Replace(link, "plugin-install?", "plugin-install/?", 1)
+	opts, err := prepareStartup([]string{shellLink}, Options{PluginInstallScheme: scheme})
 	if err != nil || opts.pluginInstall != target {
 		t.Fatalf("cold start: %q, %v", opts.pluginInstall, err)
 	}
 	d := newPluginLinkDelivery(scheme, opts, "windows", true)
 	var got []string
 	show := func(id string) { got = append(got, id) }
-	d.secondInstance([]string{scheme + "://plugin-install?id=notes"})
+	d.secondInstance([]string{scheme + "://plugin-install/?id=notes"})
 	d.ready(show)
 	d.secondInstance([]string{link})
-	d.secondInstance([]string{link})
+	d.secondInstance([]string{shellLink})
 	if !slices.Equal(got, []string{target, "notes", target, target}) {
 		t.Fatalf("cold, queued and repeated activations: %q", got)
 	}

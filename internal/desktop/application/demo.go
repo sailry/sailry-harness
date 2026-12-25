@@ -175,7 +175,12 @@ func pluginInstallTarget(scheme, raw string) string {
 	if scheme == "" || len(raw) > 25<<10 {
 		return ""
 	}
-	query, ok := strings.CutPrefix(raw, scheme+"://plugin-install?")
+	const endpoint = "://plugin-install"
+	query, ok := strings.CutPrefix(raw, scheme+endpoint+"?")
+	if !ok {
+		// Windows Shell can insert a root slash before the query on activation.
+		query, ok = strings.CutPrefix(raw, scheme+endpoint+"/?")
+	}
 	if !ok || strings.ContainsAny(query, "&#\r\n") {
 		return ""
 	}
