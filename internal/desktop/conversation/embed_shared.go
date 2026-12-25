@@ -34,6 +34,7 @@ type embedRun struct {
 type replyMarkup struct {
 	list           *transcriptList
 	published      *ui.Memo[bool]
+	embedVersion   *ui.Memo[uint64]
 	turn           string
 	options, mixed markdown.Options
 	open           func(string)
@@ -62,6 +63,9 @@ func (m *replyMarkup) resolve(dest, label string, image bool) (Embed, bool) {
 	// registered live sources. Other paragraphs keep their selection.
 	if m.published != nil {
 		m.published.Get()
+	}
+	if m.embedVersion != nil {
+		m.embedVersion.Get()
 	}
 	f := &m.list.frame
 	if f.session != nil && f.session.Embed != nil {

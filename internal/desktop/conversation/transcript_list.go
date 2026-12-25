@@ -547,6 +547,7 @@ type turnCache struct {
 	pagedAnswer  func() int
 	boundWork    bool
 	published    *ui.Memo[bool]
+	embedVersion *ui.Memo[uint64]
 	directImages bool
 	details      map[string]*toolRead
 	stream       *mountedStream
@@ -796,6 +797,14 @@ func (l *transcriptList) view() ui.Element {
 				cache.stream, cache.binding = nil, nil
 				cache.boundWork = pos.text != nil && pos.text.boundWork || snapshot.published != nil && snapshot.published.boundWork
 				cache.published = nil
+				cache.embedVersion = nil
+				if pos.text != nil && pos.text.boundEmbeds {
+					host := m.actions.(publishedTranscript)
+					cache.embedVersion = ui.NewMemo(func() uint64 {
+						m.revision.Get()
+						return host.TranscriptResourceRevision()
+					})
+				}
 				cache.directImages = pos.text != nil && pos.text.directImages
 				if p := snapshot.published; p != nil && p.history && p.key.resources == 0 {
 					// A later notification can recycle the host's file or tool

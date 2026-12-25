@@ -79,6 +79,20 @@ func (m *sessionMount) dockedPublication(allowPreview bool) dockedProjection {
 	return p
 }
 
+func (m *sessionMount) panelInputBound(t *Turn) bool {
+	if _, ok := m.actions.(dockedDetails); !ok || len(t.Images) != 0 || t.ExternalSender != nil {
+		return false
+	}
+	for _, segment := range t.Segments {
+		for _, input := range segment.Inputs {
+			if input.ExternalSender != nil {
+				return false
+			}
+		}
+	}
+	return true
+}
+
 func (m *sessionMount) dockedProjection(t *Turn) dockedProjection {
 	s, r := m.session, &t.Reply
 	if s == nil || s.Loading || m.opaqueTurnDetails(s) || len(t.Segments) != 0 || r.Changes != nil {

@@ -34,6 +34,7 @@ func (s *State) replyMarkdownStream(c *ui.Context, row ui.Element, turn string, 
 	binding.list, binding.turn = s.lists[listKey], turn
 	if s.cache != nil {
 		binding.published = s.cache.published
+		binding.embedVersion = s.cache.embedVersion
 	}
 	bindReplyOptions(&binding.options, &s.md)
 	if binding.list != nil {

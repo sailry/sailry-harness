@@ -30,6 +30,7 @@ type textProjection struct {
 	plainLinks    bool
 	directImages  bool
 	boundWork     bool
+	boundEmbeds   bool
 	fences        []string
 	imageSources  []any
 	blocks        []projectedBlock
@@ -164,12 +165,19 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 	if !resources && (len(t.Images) != 0 && !canResolveImages || len(t.Files) != 0 || len(r.Citations) != 0) {
 		return nil
 	}
+	// A resolved paragraph can refresh independently of a neighboring
+	// table. Keep row-owned attachments and segmented senders on the
+	// resource key until their resolvers are bound separately too.
+	bindEmbeds := published && !docked && resources && s.Embed != nil && len(t.Images)+len(t.Files)+len(r.Citations)+len(t.Segments) == 0
 	if prev != nil {
 		comparison := presentation
+		if prev.boundEmbeds && bindEmbeds {
+			comparison.resources = prev.presentation.resources
+		}
 		if !prev.usesResources || len(prev.imageSources) != 0 {
 			comparison.resources = 0
 		}
-		if prev.boundWork == boundWork && prev.presentation == comparison && (!prev.directImages || directImages) &&
+		if (!prev.boundEmbeds || bindEmbeds) && prev.boundWork == boundWork && prev.presentation == comparison && (!prev.directImages || directImages) &&
 			(!prev.plainLinks || plainLinks) && !slices.ContainsFunc(prev.fences, m.registeredFence) &&
 			slices.Equal(prev.imageSources, sources) && prev.sameBlocks(r.Blocks) &&
 			slices.Equal(prev.citations, r.Citations) && prev.input.matches(t.Images, t.Files) && prev.guidance.matchesInputs(m, t, !boundWork) {
@@ -202,6 +210,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		}
 		switch b.Kind {
 		case ImagesBlock, FilesBlock:
+			bindEmbeds = false
 			usesResources = true
 			items += len(b.Images) + len(b.Files)
 			if !resources && (!canResolveImages || b.Kind != ImagesBlock || len(b.Files) != 0) {
@@ -211,6 +220,11 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 			// A plain code fence has no host actions. Keep its editor mounted
 			// when another row streams, but never freeze an opaque renderer.
 			if resources {
+				// Embeds use the current frame. A decorated URI can also
+				// capture the host's icon, preview or interaction policy.
+				if strings.Contains(b.Text, ":") {
+					bindEmbeds = false
+				}
 				usesResources = usesResources || strings.ContainsAny(b.Text, "[<") || strings.Contains(b.Text, "://")
 				for lang := range fenceLanguages(b.Text) {
 					if lang == "card" || lang == "mermaid" || m.registeredFence(lang) {
@@ -241,6 +255,7 @@ func (m *sessionMount) completedText(i int, prev *textProjection) *textProjectio
 		presentation.resources = 0
 	}
 	next := &textProjection{boundWork: boundWork, presentation: presentation, usesResources: usesResources, fences: fences, blocks: make([]projectedBlock, len(r.Blocks)), citations: slices.Clone(r.Citations)}
+	next.boundEmbeds = usesResources && bindEmbeds
 	if !resources {
 		next.imageSources = sources
 		next.directImages = directImages && items != 0
@@ -642,10 +657,11 @@ func (m *sessionMount) publishedSnapshot(i int, revision uint64, prev *published
 		frame := key
 		// Explicit in-place notifications wake the block source directly.
 		frame.elapsed, frame.generation, frame.catalog, frame.invalidation = 0, 0, 0, 0
-		// The input tiles follow their own image sources and plain files
-		// dispatch through the current action owner. File previews and
-		// embedded panels still depend on the enclosing resource owner.
-		if m.slot == m.id && !key.preview && !hasFilePreview(t.Files) {
+		// Bound blocks observe the current resource revision themselves.
+		// A window panel also binds its own details and keeps the action
+		// scope in frame.docked. Only inputs with captured resolvers still
+		// need to replace that panel's row when its resources change.
+		if !key.preview && !hasFilePreview(t.Files) && (m.slot == m.id || m.panelInputBound(t)) {
 			frame.resources = 0
 		}
 		if prev != nil && prev.bound && prev.status == t.Reply.Status && prev.key == frame && sameInput() {
