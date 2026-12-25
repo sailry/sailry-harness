@@ -97,8 +97,7 @@ func (r *Runtime) discoverModels(editor *Runtime, d settings.ProviderDraft, done
 			return
 		}
 		if result, ok := detail[protocol.ConversationDiscoveryCatalog](out.Data); ok {
-			known := map[string]protocol.ConversationModel{}
-			r.finishDiscovery(draft, d.EditorGeneration, result.Models, known, editor.providerModels, done)
+			r.finishDiscovery(draft, d.EditorGeneration, result.Models, editor.providerModels, done)
 			return
 		}
 		done(nil)
@@ -148,9 +147,8 @@ func (r *Runtime) syncProviderModels(id string) {
 			r.setProviderModelDiscovery(id, false, "")
 			return
 		}
-		known := map[string]protocol.ConversationModel{}
 		draftModels := map[string]providerDiscovery{}
-		r.finishDiscovery(latest, 1, result.Models, known, draftModels, func(models []viewmodel.ChannelModel) {
+		r.finishDiscovery(latest, 1, result.Models, draftModels, func(models []viewmodel.ChannelModel) {
 			if models == nil {
 				r.setProviderModelDiscovery(id, false, "")
 				return

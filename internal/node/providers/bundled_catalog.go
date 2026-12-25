@@ -57,14 +57,26 @@ var canonicalModelIndex = sync.OnceValue(func() map[string]CanonicalModelInfo {
 	if err != nil || catalog == nil {
 		return nil
 	}
+	return buildCanonicalModelIndex(catalog)
+})
+
+func buildCanonicalModelIndex(catalog *CatalogDownload) map[string]CanonicalModelInfo {
 	index := make(map[string]CanonicalModelInfo, 2048)
 	priority := make(map[string]int, 2048)
 	for _, entry := range catalog.Entries {
-		model, err := CatalogModel(entry.Body)
-		if err != nil {
-			continue
+		// ParseCatalog already validated the entry. Decode only display fields
+		// and avoid constructing the full capability metadata again.
+		var meta struct {
+			Name       *string `json:"name"`
+			Modalities struct {
+				Outputs []string `json:"output"`
+			} `json:"modalities"`
+			CanonicalModelID string `json:"canonical_model_id"`
+			ReleaseDate      string `json:"release_date"`
+			LastUpdated      string `json:"last_updated"`
 		}
-		shortID := CanonicalModelShortID(model.ID)
+		_ = json.Unmarshal(entry.Body, &meta)
+		shortID := CanonicalModelShortID(entry.ID)
 		if shortID == "" {
 			continue
 		}
@@ -73,22 +85,19 @@ var canonicalModelIndex = sync.OnceValue(func() map[string]CanonicalModelInfo {
 		if fam == "" {
 			fam = InferModelFamily(shortID)
 		}
-		name := strings.TrimSpace(model.Name)
+		name := entry.ID
+		if meta.Name != nil {
+			name = strings.TrimSpace(*meta.Name)
+		}
 		if name == "" {
 			name = shortID
 		}
 		// Prefer first-party providers over aggregators, and exact short IDs
 		// over prefixed variants when priorities tie.
 		exactBonus := 0
-		if !strings.Contains(model.ID, "/") {
+		if !strings.Contains(entry.ID, "/") {
 			exactBonus = 1
 		}
-		var meta struct {
-			CanonicalModelID string `json:"canonical_model_id"`
-			ReleaseDate      string `json:"release_date"`
-			LastUpdated      string `json:"last_updated"`
-		}
-		_ = json.Unmarshal(entry.Body, &meta)
 		canonID := shortID
 		if cid := CanonicalModelShortID(meta.CanonicalModelID); cid != "" {
 			canonID = cid
@@ -107,7 +116,7 @@ var canonicalModelIndex = sync.OnceValue(func() map[string]CanonicalModelInfo {
 				ID:          canonID,
 				Name:        name,
 				Family:      fam,
-				Kind:        classifyOutputsKind(model.Outputs),
+				Kind:        classifyOutputsKind(meta.Modalities.Outputs),
 				ReleaseDate: relDate,
 			}
 		} else if existing := index[key]; existing.ReleaseDate == "" && relDate != "" {
@@ -116,7 +125,7 @@ var canonicalModelIndex = sync.OnceValue(func() map[string]CanonicalModelInfo {
 		}
 	}
 	return index
-})
+}
 
 // LookupCanonicalModel resolves a provider-local or prefixed model ID against
 // the bundled models.dev catalog and family heuristics.

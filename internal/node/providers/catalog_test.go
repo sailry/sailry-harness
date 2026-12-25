@@ -36,3 +36,30 @@ func TestCatalogModelInputModalities(t *testing.T) {
 		}
 	}
 }
+
+func BenchmarkCanonicalModelIndex(b *testing.B) {
+	catalog, err := BundledCatalog()
+	if err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		buildCanonicalModelIndex(catalog)
+	}
+}
+
+func TestCanonicalIndexFromValidatedEntries(t *testing.T) {
+	raw := []byte(`{"fixture":{"models":{"one":{"id":"vendor/one","canonical_model_id":"base/one-v2","name":" Model One ","modalities":{"output":["image"]},"last_updated":"2026-02-01"},"two":{"id":"vendor/two"}}}}`)
+	catalog, err := ParseCatalog(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	clear(raw)
+	index := buildCanonicalModelIndex(catalog)
+	if one := index["one"]; one.ID != "one-v2" || one.Name != "Model One" || one.Kind != "image" || one.ReleaseDate != "2026-02-01" {
+		t.Fatalf("lost display metadata: %+v", one)
+	}
+	if two := index["two"]; two.ID != "two" || two.Name != "vendor/two" {
+		t.Fatalf("lost fallback name: %+v", two)
+	}
+}

@@ -20,7 +20,7 @@ type providerDiscovery struct {
 	models               map[string]protocol.ConversationModel
 }
 
-func (r *Runtime) finishDiscovery(provider protocol.ConversationProvider, generation uint64, discovered []protocol.ConversationDiscoveryModel, known map[string]protocol.ConversationModel, draftModels map[string]providerDiscovery, done func([]viewmodel.ChannelModel)) {
+func (r *Runtime) finishDiscovery(provider protocol.ConversationProvider, generation uint64, discovered []protocol.ConversationDiscoveryModel, draftModels map[string]providerDiscovery, done func([]viewmodel.ChannelModel)) {
 	if !r.async(func() {
 		ctx, cancel := context.WithTimeout(r.ctx, 10*time.Second)
 		defer cancel()
@@ -29,35 +29,40 @@ func (r *Runtime) finishDiscovery(provider protocol.ConversationProvider, genera
 			ids = append(ids, model.ID)
 		}
 		metadata, err := r.readProviderCatalog(ctx, provider, ids)
-		r.enqueue(func(c *ui.Context) {
-			// An account server owns its model list. The public catalog only
-			// enriches its metadata and may lag or be unavailable.
-			if err != nil && provider.Authentication == protocol.AuthenticationApiKey {
+		// An account server owns its model list. The public catalog only
+		// enriches its metadata and may lag or be unavailable.
+		if err != nil && provider.Authentication == protocol.AuthenticationApiKey {
+			r.enqueue(func(c *ui.Context) {
 				key := "provider_catalog_read_failed"
 				if faultCode(err) == protocol.ErrorCodeNotConfigured {
 					key = "provider_catalog_required"
 				}
 				r.reportKeys(c, err, key, key, key)
 				done(nil)
-				return
+			})
+			return
+		}
+		// Building display models may initialize the bundled catalog. Finish
+		// that work here and publish only the completed result on the UI thread.
+		known := make(map[string]protocol.ConversationModel, len(discovered))
+		existing := make(map[string]protocol.ConversationModel, len(provider.Models))
+		for _, m := range provider.Models {
+			existing[m.ID] = m
+		}
+		models := make([]viewmodel.ChannelModel, 0, len(discovered))
+		for _, original := range discovered {
+			var reference *protocol.ConversationCatalogModel
+			if catalog, ok := metadata[original.ID]; ok {
+				reference = &catalog
 			}
-			existing := make(map[string]protocol.ConversationModel, len(provider.Models))
-			for _, m := range provider.Models {
-				existing[m.ID] = m
+			model := providers.DiscoveredModel(provider, original, reference)
+			known[model.ID] = model
+			if previous, ok := existing[model.ID]; ok {
+				model = providers.MergeDiscoveredModel(provider, previous, model)
 			}
-			models := make([]viewmodel.ChannelModel, 0, len(discovered))
-			for _, original := range discovered {
-				var reference *protocol.ConversationCatalogModel
-				if catalog, ok := metadata[original.ID]; ok {
-					reference = &catalog
-				}
-				model := providers.DiscoveredModel(provider, original, reference)
-				known[model.ID] = model
-				if previous, ok := existing[model.ID]; ok {
-					model = providers.MergeDiscoveredModel(provider, previous, model)
-				}
-				models = append(models, channelModel(model))
-			}
+			models = append(models, channelModel(model))
+		}
+		r.enqueue(func(*ui.Context) {
 			if key := provider.ID.String(); draftModels[key].generation <= generation {
 				draftModels[key] = providerDiscovery{generation: generation, revision: provider.Revision,
 					endpoint: provider.Endpoint, authentication: provider.Authentication, api: provider.Api, models: known}
@@ -75,14 +80,12 @@ func (r *Runtime) lookupProviderModel(provider protocol.ConversationProvider, id
 		defer cancel()
 		models, err := r.readProviderCatalog(ctx, provider, []string{id})
 		reference, found := models[id]
-		r.enqueue(func(*ui.Context) {
-			if err != nil || !found {
-				done(nil)
-				return
-			}
+		var result *viewmodel.ChannelModel
+		if err == nil && found {
 			completed := channelModel(providers.DiscoveredModel(provider, protocol.ConversationDiscoveryModel{ID: id}, &reference))
-			done(&completed)
-		})
+			result = &completed
+		}
+		r.enqueue(func(*ui.Context) { done(result) })
 	})
 }
 

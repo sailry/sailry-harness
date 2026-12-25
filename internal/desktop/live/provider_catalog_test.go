@@ -191,8 +191,7 @@ func TestProviderDiscoveryCatalogFailureRetainsModels(t *testing.T) {
 				})
 			}, 800, 500, 1, "en", ui.TesterOptions{})
 			pending, completed := true, false
-			known := map[string]protocol.ConversationModel{"new": {ID: "new", Context: 128000, Output: 16384}}
-			r.finishDiscovery(provider, 1, []protocol.ConversationDiscoveryModel{{ID: "new"}}, known, r.providerModels, func(models []viewmodel.ChannelModel) {
+			r.finishDiscovery(provider, 1, []protocol.ConversationDiscoveryModel{{ID: "new"}}, r.providerModels, func(models []viewmodel.ChannelModel) {
 				pending, completed = false, true
 				if models != nil {
 					t.Error("failed metadata lookup exposed incomplete discovered models")
@@ -230,15 +229,18 @@ func TestOAuthDiscoveryAcceptsNativeModelsWithoutPublicMetadata(t *testing.T) {
 	defer controller.Close()
 	r := &Runtime{ctx: t.Context(), controller: controller, providerModels: map[string]providerDiscovery{}}
 	const modelID = "native-only-model"
-	known := map[string]protocol.ConversationModel{}
 	var received []viewmodel.ChannelModel
-	r.finishDiscovery(provider, 1, []protocol.ConversationDiscoveryModel{{ID: modelID, Context: new(uint32(500000)), Capabilities: &protocol.ConversationDiscoveryCapabilities{Vision: new(true)}}}, known, r.providerModels, func(models []viewmodel.ChannelModel) {
+	r.finishDiscovery(provider, 1, []protocol.ConversationDiscoveryModel{{ID: modelID, Context: new(uint32(500000)), Capabilities: &protocol.ConversationDiscoveryCapabilities{Vision: new(true)}}}, r.providerModels, func(models []viewmodel.ChannelModel) {
 		received = models
 	})
 	r.workers.Wait()
+	if len(r.providerModels) != 0 || received != nil {
+		t.Fatal("worker published discovery outside the UI queue")
+	}
 	for _, post := range r.queue {
 		post(nil)
 	}
+	known := r.providerModels[provider.ID.String()].models
 	if len(received) != 1 || received[0].ID != modelID || !received[0].Vision || received[0].Context != 400_000 || known[modelID].AutoContext != 400_000 {
 		t.Fatalf("account catalog model missing: %+v", received)
 	}

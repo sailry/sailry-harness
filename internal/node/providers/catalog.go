@@ -107,7 +107,7 @@ func ParseCatalog(raw []byte) (*CatalogDownload, error) {
 			if len(body) > 128*1024 || len(download.Entries) >= 100000 {
 				return nil, unavailable("model catalog entries exceed their limits")
 			}
-			download.Entries = append(download.Entries, CatalogEntry{Provider: provider, ID: model.ID, Body: append(json.RawMessage(nil), body...)})
+			download.Entries = append(download.Entries, CatalogEntry{Provider: provider, ID: model.ID, Body: body})
 		}
 	}
 	if len(download.Entries) == 0 {
