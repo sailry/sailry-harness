@@ -1,11 +1,18 @@
 package updater
 
 import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"io"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
 	"sync"
+	"syscall"
 	"testing"
 )
 
@@ -268,6 +275,27 @@ func TestUpdaterQuietCheckSuccessKeepsShownFailure(t *testing.T) {
 				t.Fatalf("requested check success = state:%+v failure:%v, want nil failure", state, f)
 			}
 		})
+	}
+}
+
+func TestTransferFailureOmitsPrivateNetworkDetails(t *testing.T) {
+	for _, tc := range []struct {
+		err  error
+		want string
+	}{
+		{context.DeadlineExceeded, "request failed (timeout)"},
+		{&net.DNSError{Name: "private.test", Err: "private"}, "request failed (DNS lookup failed)"},
+		{&tls.CertificateVerificationError{Err: errors.New("private")}, "request failed (TLS verification failed)"},
+		{syscall.ECONNREFUSED, "request failed (connection refused)"},
+		{syscall.ENETUNREACH, "request failed (network unreachable)"},
+		{io.ErrUnexpectedEOF, "request failed (connection interrupted)"},
+		{errors.New("private"), "request failed"},
+	} {
+		err := &url.Error{Op: "Get", URL: "https://private.test/?key=private", Err: tc.err}
+		got := transferFailure(t.Context(), err, "request failed")
+		if got.Key != "updates_network_failed" || got.Detail != tc.want {
+			t.Errorf("diagnostic for %T = %+v, want %q", tc.err, got, tc.want)
+		}
 	}
 }
 

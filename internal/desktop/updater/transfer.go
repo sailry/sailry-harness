@@ -2,14 +2,17 @@ package updater
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 	"strconv"
+	"syscall"
 	"time"
 )
 
@@ -72,6 +75,25 @@ func transferFailure(ctx context.Context, err error, detail string) *Failure {
 	var refused *Failure
 	if errors.As(err, &refused) {
 		return refused
+	}
+	// Network errors may include a signed URL or proxy credentials. Keep
+	// only the cause category in the quiet check log and manual check UI.
+	var dns *net.DNSError
+	var network net.Error
+	var cert *tls.CertificateVerificationError
+	switch {
+	case errors.As(err, &dns):
+		detail += " (DNS lookup failed)"
+	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &network) && network.Timeout():
+		detail += " (timeout)"
+	case errors.As(err, &cert):
+		detail += " (TLS verification failed)"
+	case errors.Is(err, syscall.ECONNREFUSED):
+		detail += " (connection refused)"
+	case errors.Is(err, syscall.ENETUNREACH), errors.Is(err, syscall.EHOSTUNREACH), errors.Is(err, syscall.ENETDOWN):
+		detail += " (network unreachable)"
+	case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF), errors.Is(err, syscall.ECONNRESET), errors.Is(err, syscall.EPIPE):
+		detail += " (connection interrupted)"
 	}
 	return failure("updates_network_failed", detail)
 }
