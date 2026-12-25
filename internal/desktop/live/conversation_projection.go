@@ -1037,8 +1037,8 @@ func callAt(page protocol.ConversationPage, entry string, index uint64) *protoco
 }
 
 // Large tool histories are reprojected as the last draft streams. Reserve
-// space for visible calls and intervening text runs, not individual text
-// fragments, tool results or hidden calls. Other blocks can grow as usual.
+// space for visible calls, media, checkpoints and intervening text runs.
+// Individual text fragments, paired results and hidden calls share blocks.
 func reserveToolReplies(turns []conversation.Turn, entries []protocol.ConversationEntry, mask client.ToolEntryMask, owners map[protocol.TurnID]protocol.TurnID, positions map[protocol.TurnID]int) {
 	if len(entries) < 8 || len(entries) <= 2*len(turns) {
 		return
@@ -1067,8 +1067,15 @@ func reserveToolReplies(turns []conversation.Turn, entries []protocol.Conversati
 			continue
 		}
 		size := &sizes[pos]
+		if e.SearchSuggestions != nil {
+			size.blocks++
+			size.text = false
+		}
 		for _, part := range e.Parts {
 			switch part.Kind {
+			case "compaction", "image", "attachment":
+				size.blocks++
+				size.text = false
 			case "tool_call":
 				if source, ok := detail[protocol.ConversationPartToolCallPayload](part.Data); ok && source.Presentation != protocol.ToolPresentationHidden {
 					size.blocks++

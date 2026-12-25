@@ -114,3 +114,38 @@ func BenchmarkTranscriptSkippedTool(b *testing.B) {
 		}
 	}
 }
+
+// A single compaction marker used to displace the draft at the end of a
+// long tool turn, copying the entire block array on every streamed delta.
+func compactedToolHistory() client.ConversationState {
+	s := fragmentedSnapshot(protocol.NodeID{1}, protocol.SessionID{2}, 0, 0)
+	run := &s.Page.Runs[0]
+	run.Status, run.FinishedMs = protocol.ConversationStatusRunning, nil
+	for i := range 128 {
+		id := fmt.Sprintf("read_%d", i)
+		s.Page.Entries = append(s.Page.Entries,
+			protocol.ConversationEntry{Turn: run.Turn, ID: id, Sequence: uint64(len(s.Page.Entries) + 1), Author: "assistant", Parts: []protocol.ConversationPart{transcriptTool(id, "read_file")}},
+			protocol.ConversationEntry{Turn: run.Turn, ID: "result_" + id, Sequence: uint64(len(s.Page.Entries) + 2), Author: "tool", Parts: []protocol.ConversationPart{transcriptResult(id, "read_file")}})
+		if i == 63 {
+			s.Page.Entries = append(s.Page.Entries, protocol.ConversationEntry{Turn: run.Turn, ID: "summary", Sequence: uint64(len(s.Page.Entries) + 1), Author: "system", Parts: []protocol.ConversationPart{{Kind: "compaction", Data: "Summary"}}})
+		}
+	}
+	s.Drafts = []protocol.ConversationDraft{{Turn: run.Turn, ID: "draft", Author: "assistant", Parts: []protocol.ConversationPart{{Kind: "text", Data: "Next"}}}}
+	return client.ConversationState{Connected: true, Snapshot: s}
+}
+
+func TestCompactedToolHistoryCapacity(t *testing.T) {
+	turns, _, _, _, _ := projectTranscript(compactedToolHistory(), "en")
+	blocks := turns[0].Reply.Blocks
+	if len(blocks) != 130 || blocks[64].Kind != conversation.CompactionBlock || blocks[129].Text != "Next" || cap(blocks) != len(blocks) {
+		t.Fatalf("unexpected compacted reply length %d, capacity %d", len(blocks), cap(blocks))
+	}
+}
+
+func BenchmarkCompactedToolHistory(b *testing.B) {
+	state := compactedToolHistory()
+	b.ReportAllocs()
+	for b.Loop() {
+		projectTranscript(state, "en")
+	}
+}
