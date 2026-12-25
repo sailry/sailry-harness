@@ -3,7 +3,7 @@ package plugins
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"sync"
 
 	"github.com/Masterminds/semver/v3"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -17,7 +17,32 @@ func decodePackageData(input any, target any) error {
 	return json.Unmarshal(data, target)
 }
 
+type UpdateCheck func(current protocol.PluginInfo, worktreeRoot *string) (protocol.PluginUpdatesReport, error)
+
+// UpdateChecker shares one lazy catalog read, including failures, within a
+// single command. Later checks and installation always get a fresh read.
+func (manager *Manager) UpdateChecker(ctx context.Context, force bool) UpdateCheck {
+	load := sync.OnceValues(func() (map[string]protocol.PluginCatalogEntry, error) {
+		entries, err := manager.officialEntries(ctx, force)
+		byName := make(map[string]protocol.PluginCatalogEntry, len(entries))
+		for _, entry := range entries {
+			byName[entry.ID] = entry
+		}
+		return byName, err
+	})
+	return func(current protocol.PluginInfo, root *string) (protocol.PluginUpdatesReport, error) {
+		if err := ctx.Err(); err != nil {
+			return protocol.PluginUpdatesReport{}, err
+		}
+		return manager.checkUpdate(ctx, current, root, load)
+	}
+}
+
 func (manager *Manager) CheckUpdate(ctx context.Context, current protocol.PluginInfo, worktreeRoot *string, force bool) (protocol.PluginUpdatesReport, error) {
+	return manager.UpdateChecker(ctx, force)(current, worktreeRoot)
+}
+
+func (manager *Manager) checkUpdate(ctx context.Context, current protocol.PluginInfo, worktreeRoot *string, load func() (map[string]protocol.PluginCatalogEntry, error)) (protocol.PluginUpdatesReport, error) {
 	report := protocol.DefaultPluginUpdatesReport()
 	report.Current = current.Summary
 	report.Current.Compatibility = InfoCompatibility(current, RuntimeFromContext(ctx))
@@ -33,17 +58,19 @@ func (manager *Manager) CheckUpdate(ctx context.Context, current protocol.Plugin
 		source = current.Origin
 	}
 	if manager.isOfficialPackage(current) {
-		entry, err := manager.officialEntry(ctx, current.Summary.Name, force)
-		if err != nil {
-			var fault *protocol.Fault
-			if errors.As(err, &fault) && fault.Code == protocol.ErrorCodeNotFound {
-				return report, nil
-			}
+		if !ValidateName(current.Summary.Name) {
+			return report, packageFault("invalid official plugin name")
+		}
+		entries, err := load()
+		entry, found := entries[current.Summary.Name]
+		if !found {
 			return report, err
 		}
 		entry.CompatibleVersion = SelectCompatibleVersion(entry, current.Summary.Version, RuntimeFromContext(ctx))
 		if entry.CompatibleVersion != nil && IsNewer(current.Summary.Version, &entry.CompatibleVersion.Version) {
 			report.Available = &protocol.PluginUpdatesCandidate{Kind: "official", Data: entry}
+		} else if err != nil {
+			return report, err
 		}
 		return report, nil
 	}

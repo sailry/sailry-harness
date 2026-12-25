@@ -233,6 +233,16 @@ func (manager *Manager) readOfficialCatalog(ctx context.Context) (officialCatalo
 }
 
 func (manager *Manager) OfficialEntries(ctx context.Context, force bool) ([]protocol.PluginCatalogEntry, error) {
+	entries, err := manager.officialEntries(ctx, force)
+	if len(entries) != 0 {
+		return entries, nil
+	}
+	return entries, err
+}
+
+// Browsing can use the bundled catalog offline. Update checks also need
+// the read error: a missing online version does not prove it is current.
+func (manager *Manager) officialEntries(ctx context.Context, force bool) ([]protocol.PluginCatalogEntry, error) {
 	feed, err := manager.readOfficialCatalog(ctx)
 	bundled, bundledErr := bundledEntries(ctx, manager.bundled)
 	if bundledErr != nil {
@@ -240,7 +250,7 @@ func (manager *Manager) OfficialEntries(ctx context.Context, force bool) ([]prot
 	}
 	if err != nil {
 		if !force && ctx.Err() == nil && len(bundled) != 0 {
-			return bundled, nil
+			return bundled, err
 		}
 		return nil, err
 	}

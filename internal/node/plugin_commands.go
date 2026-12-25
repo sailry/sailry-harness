@@ -635,13 +635,14 @@ func (node *Node) readPluginCommand(ctx context.Context, caller protocol.NodeID,
 		if input.Upload != nil {
 			report, err = node.checkUploadedPluginUpdate(ctx, caller, *input)
 		} else {
-			report, err = node.checkPluginUpdate(ctx, input.Name, input.ExpectedRevision, input.Force)
+			report, err = node.checkPluginUpdate(ctx, input.Name, input.ExpectedRevision, node.plugins.manager.UpdateChecker(ctx, input.Force))
 		}
 		return protocol.Output{Kind: "plugin_update", Data: report}, err
 	case *protocol.CommandCheckPluginUpdatesPayload:
 		value := protocol.PluginUpdatesBatch{Reports: []protocol.PluginUpdatesReport{}, Failures: []protocol.PluginUpdatesFailure{}}
+		check := node.plugins.manager.UpdateChecker(ctx, input.Force)
 		for _, item := range input.Packages {
-			report, err := node.checkPluginUpdate(ctx, item.Name, item.ExpectedRevision, input.Force)
+			report, err := node.checkPluginUpdate(ctx, item.Name, item.ExpectedRevision, check)
 			if err == nil {
 				value.Reports = append(value.Reports, report)
 			} else {
@@ -723,7 +724,7 @@ func (node *Node) readPluginSecret(ctx context.Context, request protocol.Request
 	return protocol.Output{Kind: "plugin_secret", Data: secret}, err
 }
 
-func (node *Node) checkPluginUpdate(ctx context.Context, name string, expected uint64, force bool) (protocol.PluginUpdatesReport, error) {
+func (node *Node) checkPluginUpdate(ctx context.Context, name string, expected uint64, check plugins.UpdateCheck) (protocol.PluginUpdatesReport, error) {
 	info, err := node.pluginUpdateCurrent(ctx, name, expected)
 	if err != nil {
 		return protocol.PluginUpdatesReport{}, err
@@ -738,7 +739,7 @@ func (node *Node) checkPluginUpdate(ctx context.Context, name string, expected u
 			root = &value
 		}
 	}
-	return node.plugins.manager.CheckUpdate(ctx, *info, root, force)
+	return check(*info, root)
 }
 
 func (node *Node) pluginHTTP(ctx context.Context, request protocol.Request, input protocol.PluginHttpRequest) (protocol.Output, error) {

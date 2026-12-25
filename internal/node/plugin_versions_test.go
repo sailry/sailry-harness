@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -247,6 +248,56 @@ func TestPluginNodeInstallRetainsGitUpdateBranch(t *testing.T) {
 		installed, valid = dispatchPayload[protocol.PluginInfo](result.Output.Data)
 		if result.Fault != nil || !valid {
 			t.Fatalf("install branch update: %v", result.Fault)
+		}
+	}
+}
+
+func TestPluginUpdateBatchReadsCatalogOnce(t *testing.T) {
+	t.Parallel()
+	node := bundledFixtureNode(t)
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) <= 2 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"version": 1, "source_commit": strings.Repeat("a", 40), "packages": []any{}})
+	}))
+	t.Cleanup(server.Close)
+	node.plugins.manager.OfficialURL = server.URL
+	var items []protocol.PluginUpdatesRequest
+	for i, name := range []string{"update-one", "update-two", "update-three"} {
+		info := protocol.DefaultPluginInfo()
+		info.Summary.Name, info.Summary.Version, info.Summary.Digest = name, new("1.0.0"), strings.Repeat(string("abc"[i]), 64)
+		info.Origin = &protocol.PluginOrigin{Kind: "bundled"}
+		if err := node.profile.Store.Node.Write(t.Context(), func(db *sql.Conn) error {
+			installed, err := store.InstallPlugin(t.Context(), db, info, 0, true)
+			if err == nil {
+				items = append(items, protocol.PluginUpdatesRequest{Name: name, ExpectedRevision: installed.Summary.Revision})
+			}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, force := range []bool{true, false, false, true} {
+		request := protocol.NewRequest(node.ID(), protocol.Command{Kind: "check_plugin_updates", Data: protocol.CommandCheckPluginUpdatesPayload{Packages: items, Force: force}})
+		result := dispatchFixture(t, node, node.ID(), request)
+		batch, ok := dispatchPayload[protocol.PluginUpdatesBatch](result.Output.Data)
+		if !ok || calls.Load() != int32(i+1) {
+			t.Fatalf("batch %d: requests=%d fault=%v", i, calls.Load(), result.Fault)
+		}
+		if i < 2 {
+			if len(batch.Failures) != len(items) || len(batch.Reports) != 0 {
+				t.Fatalf("inconsistent failed snapshot: %+v", batch)
+			}
+			for _, item := range batch.Failures {
+				if item.Error.Code != protocol.ErrorCodeUnavailable {
+					t.Fatal(item.Error)
+				}
+			}
+		} else if len(batch.Failures) != 0 || len(batch.Reports) != len(items) {
+			t.Fatalf("failed to refresh the catalog: %+v", batch)
 		}
 	}
 }
