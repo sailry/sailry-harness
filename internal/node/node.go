@@ -27,6 +27,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/feed"
 	"github.com/sailry/sailry-harness/internal/node/agent/model"
 	agentobs "github.com/sailry/sailry-harness/internal/node/agent/observation"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/node/files"
 	"github.com/sailry/sailry-harness/internal/node/host"
 	"github.com/sailry/sailry-harness/internal/node/mcp"
@@ -339,7 +340,29 @@ func StartWithOptions(ctx context.Context, path string, options Options) (*Node,
 	seed := profile.Identity.SecretKey()
 	checkpoint := agentobs.NewResponsesCheckpoint(profile.Ownership.Path, seed)
 	clear(seed[:])
-	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{ResponsesCheckpoint: checkpoint, DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, LoadRoutedFollowUp: value.loadRoutedFollowUp, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, ModelContextForTurn: value.moduleModelContext, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, OnApprovalPending: value.notifyApprovalPending, ClaimTaskChanged: value.notifyClaimTaskChanged, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages(), PrepareIsolatedWorktree: value.prepareSubagentWorktree})
+	var externalBackends []contract.TurnBackend
+	seenBackends := make(map[string]bool)
+	appendBackend := func(b contract.TurnBackend) {
+		if b == nil {
+			return
+		}
+		if id := b.ID(); id != "" {
+			if seenBackends[id] {
+				return
+			}
+			seenBackends[id] = true
+		}
+		externalBackends = append(externalBackends, b)
+	}
+	for _, b := range value.modules.TurnBackends {
+		appendBackend(b)
+	}
+	for _, m := range value.modules.Modules {
+		if b, ok := m.(contract.TurnBackend); ok {
+			appendBackend(b)
+		}
+	}
+	value.agent = engine.New(profile.Store.Node, value.ID(), profile.Ownership.Path, value.feed, value.publish, engine.Options{ResponsesCheckpoint: checkpoint, DirectoryDiscussions: discussions, SystemPrompt: value.modules.SystemPrompt, Cooldowns: value.cooldowns, StopCommands: func(session protocol.SessionID) { value.processes.StopAll(session) }, StopTransient: func(session protocol.SessionID) { value.processes.StopTransient(session) }, Telemetry: value.telemetry, RequestObserver: recordModelRequest, Working: value.power.Hold, Python: value.plugins.python, Model: value.newModel, AuthorizeProvider: value.authorizeTurnProvider, LoadRoutedFollowUp: value.loadRoutedFollowUp, Attachment: value.capturedAttachment, AttachmentBytes: value.transfers.AttachmentBytes, ToolsForTurn: value.workspaceTools, ModelContextForTurn: value.moduleModelContext, HooksForTurn: value.turnHooks, TurnCompletion: value.turnCompletion, OnApprovalPending: value.notifyApprovalPending, ClaimTaskChanged: value.notifyClaimTaskChanged, PluginAvailability: value.checkPluginAvailability, PluginRuntime: value.pluginRuntime(), ToolPresentation: value.moduleToolPresentation, NativeSkills: value.modules.NativeSkillPackages(), PrepareIsolatedWorktree: value.prepareSubagentWorktree, ExternalBackends: externalBackends})
 	if err := value.agent.Recover(ctx); err != nil {
 		cancel()
 		value.closeAuth()
@@ -1413,7 +1436,7 @@ func (node *Node) executeCommand(ctx context.Context, job commandJob, prepared s
 			case protocol.QueuedTurn:
 				if job.request.Command.Kind == "guide_turn" {
 					if payload, ok := job.request.Command.Data.(*protocol.CommandGuideTurnPayload); ok {
-						node.agent.GuideCommitted(value, payload.Recipient)
+						node.agent.GuideCommittedWithText(value, payload.Recipient, payload.Message.Text)
 					}
 				}
 			case protocol.ConversationQueueUpdate:
