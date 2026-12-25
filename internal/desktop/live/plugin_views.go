@@ -15,6 +15,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/desktop/i18n"
 	"github.com/sailry/sailry-harness/internal/desktop/icons"
 	"github.com/sailry/sailry-harness/internal/desktop/kit"
+	"github.com/sailry/sailry-harness/internal/desktop/panel"
 	desktopplugins "github.com/sailry/sailry-harness/internal/desktop/plugins"
 	"github.com/sailry/sailry-harness/internal/desktop/settings"
 	"github.com/sailry/sailry-harness/internal/desktop/shell"
@@ -60,6 +61,7 @@ type pluginViewState struct {
 	registries                               map[pluginScopeKey]*pluginContributionOwner
 	drafts                                   map[string]*viewmodel.Conversation
 	navigation                               map[string]pluginNavigationEntry
+	panels                                   map[panel.Kind]pluginPanelEntry
 	settings                                 map[settings.Section]pluginSettingsEntry
 	schemas                                  map[settings.Section]*pluginSchemaSettings
 	failures                                 map[pluginMountKey]pluginViewFailure
@@ -487,6 +489,9 @@ func (r *Runtime) pluginViewCurrent(mounted *pluginMountedView) bool {
 	if mounted.key.role == "navigation" && !root.pluginNavigationRetained(mounted) {
 		return false
 	}
+	if mounted.key.role == "panel" && !root.pluginPanelRetained(mounted) {
+		return false
+	}
 	if mounted.disconnected {
 		return true
 	}
@@ -656,7 +661,7 @@ func (r *Runtime) mountPluginView(view *ui.Context, mounted *pluginMountedView, 
 		r.failPluginView(view, mounted, errors.New("plugin native services are unavailable"), "plugin_initialization_failed")
 		return
 	}
-	bindPluginPanes(native)
+	bindPluginPanes(native, func() bool { return root.openPluginPanel(mounted.scope.Package) })
 	native.InvokeAppAction = mounted.invokeAppAction
 	mounted.activityVisible = root.bindPluginActivity(mounted, native)
 	mounted.activityVisible(mounted.key.role == "navigation" && mounted.seen)
