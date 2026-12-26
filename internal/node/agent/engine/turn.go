@@ -386,6 +386,9 @@ func (r *Runtime) turn(x *execution) error {
 	if err := r.captureResources(x); err != nil {
 		return wrapTurnStage("resources", "", err)
 	}
+	if backend := r.matchExternalBackend(x.ctx, inv); backend != nil {
+		return r.runExternalTurn(x, backend)
+	}
 	if r.authorizeProvider != nil {
 		if err := r.authorizeProvider(x.ctx, inv); err != nil {
 			return wrapTurnStage("authorization", "", err)

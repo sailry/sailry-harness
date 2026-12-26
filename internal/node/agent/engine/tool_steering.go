@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
 
@@ -46,20 +47,35 @@ func (r *Runtime) QueueCommitted(update protocol.ConversationQueueUpdate, select
 // immediately interrupts active foreground tools, approvals, questions, and
 // in-flight model streaming to steer the running turn.
 func (r *Runtime) GuideCommitted(turn protocol.QueuedTurn, recipient protocol.TurnID) {
+	r.GuideCommittedWithText(turn, recipient, "")
+}
+
+// GuideCommittedWithText delivers direct composer guidance with optional text
+// so external backends supporting live steering can accept it without interrupting.
+func (r *Runtime) GuideCommittedWithText(turn protocol.QueuedTurn, recipient protocol.TurnID, text string) {
 	if recipient == (protocol.TurnID{}) {
 		return
 	}
 	r.mu.Lock()
 	var interruptTools, interruptStream context.CancelCauseFunc
+	var external contract.TurnBackend
+	var session protocol.SessionID
 	owner := r.active[recipient]
 	if owner != nil && (owner.inv.Session.ID != turn.Session || owner.ctx.Err() != nil) {
 		owner = nil
 	}
 	if owner != nil {
 		owner.directSteer = true
+		external = owner.externalBackend
+		session = owner.inv.Session.ID
 		interruptTools, interruptStream = owner.interruptTools, owner.interruptStream
 	}
 	r.mu.Unlock()
+	if external != nil && text != "" {
+		if err := external.Steer(r.ctx, session, recipient, text); err == nil {
+			return
+		}
+	}
 	if interruptTools != nil {
 		interruptTools(errQueuedSteer)
 	}

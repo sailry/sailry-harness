@@ -640,6 +640,7 @@ type Assembly struct {
 	// granting access, then restrict signing to the intended HTTPS routes.
 	// Returning nil keeps the original transport.
 	ProviderTransport func(name, digest, turnID string, base http.RoundTripper) http.RoundTripper
+	TurnBackends      []contract.TurnBackend
 	Modules           []Module
 }
 
