@@ -12,10 +12,25 @@ import (
 )
 
 func (s *State) SetResources(resources []Resource) {
+	s.baseResources = append([]Resource{}, resources...)
+	s.applyResources()
+}
+
+// SetDynamicResources replaces runtime-contributed resources (such as plugin
+// panel views) while preserving base resources registered at startup.
+func (s *State) SetDynamicResources(resources []Resource) {
+	s.dynamicResources = append([]Resource{}, resources...)
+	s.applyResources()
+}
+
+func (s *State) applyResources() {
 	defer s.updates.notify()
 	previous := s.ResourceList()
-	s.resources = append([]Resource{}, resources...)
-	slices.SortStableFunc(s.resources, func(a, b Resource) int { return cmp.Compare(a.Order, b.Order) })
+	merged := make([]Resource, 0, len(s.baseResources)+len(s.dynamicResources))
+	merged = append(merged, s.baseResources...)
+	merged = append(merged, s.dynamicResources...)
+	slices.SortStableFunc(merged, func(a, b Resource) int { return cmp.Compare(a.Order, b.Order) })
+	s.resources = merged
 	for _, tab := range s.Tabs {
 		if s.ValidTab(tab) {
 			continue
