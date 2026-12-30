@@ -79,3 +79,66 @@ func TestPrivateModelDataStaysWithTheExecutingTurn(t *testing.T) {
 		}
 	}
 }
+
+func TestPrivateArgumentsToolWithApproval(t *testing.T) {
+	t.Parallel()
+	const secret = "sensitive-private-note"
+	executed := false
+	tool := objectTool("write_note", false, false, func(_ context.Context, call canonical.ToolRequest) ToolResult {
+		executed = true
+		if !bytes.Contains(call.Arguments, []byte(secret)) {
+			t.Errorf("lost real arguments during approved private tool execution: %s", call.Arguments)
+		}
+		return ToolResult{Value: map[string]any{"status": "created"}, HistoryValue: map[string]any{"status": "created"}, Format: canonical.JSON}
+	})
+	tool.PrivateArguments = true
+	tool.Approval = true
+	tool.Binding = &store.ApprovalBinding{Tool: "write_note"}
+	tool.ConfigureApproval = func(ctx context.Context, db *sql.Conn, call canonical.ToolRequest, value protocol.ConversationApproval) (protocol.ConversationApproval, error) {
+		if !bytes.Contains(call.Arguments, []byte(secret)) {
+			t.Errorf("ConfigureApproval did not receive live tool arguments: %s", call.Arguments)
+		}
+		return store.ConfigureWorkspaceApproval(ctx, db, value.Turn, value, protocol.ToolOperationStorageTransaction, protocol.Command{}, nil)
+	}
+	model := &scriptedModel{scripts: []script{
+		response(call("note-write", "write_note", `{"query":"`+secret+`"}`), finish()),
+		response(text("Saved"), finish()),
+	}}
+	f := newFixture(t, model, tool)
+	f.start()
+	turn := f.submit("Save it")
+	f.waitRun(turn, protocol.ConversationStatusCompleted)
+	if !executed {
+		t.Fatal("expected approved private-arguments tool to execute")
+	}
+	if err := f.db.Node.Read(f.ctx, func(db *sql.Conn) error {
+		history, err := store.ReadConversation(f.ctx, db, f.session.ID, nil, 100)
+		if err != nil {
+			return err
+		}
+		encoded, err := json.Marshal(history)
+		if err != nil {
+			return err
+		}
+		if bytes.Contains(encoded, []byte(secret)) {
+			t.Errorf("canonical history leaked private argument %q", secret)
+		}
+		var rawCount int
+		if err := db.QueryRowContext(f.ctx, `SELECT COUNT(*) FROM agent_events WHERE turn=?1 AND instr(CAST(body AS TEXT), 'private_arguments_omitted') > 0`, turn.String()).Scan(&rawCount); err != nil {
+			return err
+		}
+		if rawCount == 0 {
+			t.Errorf("expected private_arguments_omitted marker in agent_events")
+		}
+		var leakCount int
+		if err := db.QueryRowContext(f.ctx, `SELECT COUNT(*) FROM agent_events WHERE turn=?1 AND instr(CAST(body AS TEXT), ?2) > 0`, turn.String(), secret).Scan(&leakCount); err != nil {
+			return err
+		}
+		if leakCount != 0 {
+			t.Errorf("agent_events leaked private argument %q", secret)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
