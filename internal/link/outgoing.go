@@ -109,7 +109,11 @@ func (link *Link) registered(peer protocol.NodeID, slot *outgoingSlot) error {
 func (link *Link) currentAddress(address EndpointAddress) EndpointAddress {
 	link.mu.RLock()
 	remembered := link.addresses[address.ID]
+	controller := link.handler == nil && link.selection != nil
 	link.mu.RUnlock()
+	if controller {
+		address = currentDialHints(address, remembered)
+	}
 	return mergeAddress(address, remembered)
 }
 
@@ -164,20 +168,12 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 	if execution && !link.Direction(address.ID).AllowsOutbound() {
 		return nil, false, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "peer is not an execution host"}
 	}
-	target := link.currentAddress(address)
-	dialAddress, err := libp2pDialAddress(target)
-	if err != nil {
-		return nil, false, err
-	}
+	// A live session belongs to the certified peer, not to a particular set
+	// of dial hints. Remotes created before a move still hold the old hints.
 	slot.mu.Lock()
-	cached, cachedAddress, cachedInfo := slot.connection, slot.address, slot.info
-	failed := slot.failedDial
+	cached, cachedInfo, failed := slot.connection, slot.info, slot.failedDial
 	slot.mu.Unlock()
-	if failed != nil && failed != previousFailure && addressIncludes(failed.address, target) && addressIncludes(target, failed.address) {
-		fault := failed.fault
-		return nil, false, &fault
-	}
-	if cached != nil && addressIncludes(cachedAddress, target) {
+	if cached != nil {
 		scoped, cancel := link.operation(slotContext, true)
 		info, err := cached.Info(scoped)
 		cancel()
@@ -189,6 +185,15 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 			}
 			return cached, cachedInfo.Zstd, nil
 		}
+	}
+	target := link.currentAddress(address)
+	if failed != nil && failed != previousFailure && addressIncludes(failed.address, target) && addressIncludes(target, failed.address) {
+		fault := failed.fault
+		return nil, false, &fault
+	}
+	dialAddress, err := link.pairedDialAddress(target)
+	if err != nil {
+		return nil, false, err
 	}
 	started := time.Now()
 	scoped, cancel := link.operation(slotContext, true)
@@ -213,7 +218,7 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 		slot.outage.failed(slotContext, "peer_reconnect", "identity", "unverified", started)
 		return nil, false, &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "peer identity could not be verified"}
 	}
-	info, listeners, err := link.inspectConnection(slotContext, connection)
+	info, routes, err := link.inspectHandshake(slotContext, address.ID, connection.OpenBi, certified.Route == "relay")
 	if err != nil {
 		slot.outage.failed(slotContext, "peer_reconnect", "inspect", linkFailureReason(err), started)
 		slot.recordDialFailure(slotContext, target, err)
@@ -234,14 +239,25 @@ func (link *Link) connection(ctx context.Context, address EndpointAddress, execu
 	}
 	current := link.currentAddress(address)
 	if !addressIncludes(target, current) || !addressIncludes(current, target) {
-		return nil, false, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "peer address changed"}
+		// An incoming inspection may have learned this same listener while
+		// the ordinary dial was still in flight.
+		if len(routes.direct.Addrs) == 0 || !addressIncludes(current, routes.direct) {
+			return nil, false, &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "peer address changed"}
+		}
 	}
 	if info.Name != nil {
 		if err := link.rememberPeerName(slotContext, address.ID, *info.Name); err != nil {
 			return nil, false, err
 		}
 	}
-	link.publishConnection(slot, target, connection, info, certified, listeners)
+	if len(routes.direct.Addrs) != 0 {
+		link.learnListenersLocked(slotContext, routes.direct)
+	}
+	link.learnRelayHintsLocked(slotContext, address.ID, routes.Reply)
+	if err := link.registered(address.ID, slot); err != nil {
+		return nil, false, err
+	}
+	link.publishConnection(slot, connection, info, certified, routes.Endpoint.LANListeners)
 	accepted = true
 	return connection, info.Zstd, nil
 }
@@ -295,7 +311,7 @@ func (link *Link) UpdatePeer(ctx context.Context, address EndpointAddress) error
 	if err != nil || certified.RemoteID != address.ID || certified.ALPN != wire.NodeALPN {
 		return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "peer identity could not be verified"}
 	}
-	info, listeners, err := link.inspectConnection(scoped, connection)
+	info, routes, err := link.inspectPeer(scoped, address.ID, connection.OpenBi)
 	if err != nil {
 		return err
 	}
@@ -328,13 +344,13 @@ func (link *Link) UpdatePeer(ctx context.Context, address EndpointAddress) error
 			return err
 		}
 	}
-	link.publishConnection(slot, address, connection, info, certified, listeners)
+	link.publishConnection(slot, connection, info, certified, routes.Endpoint.LANListeners)
 	link.notifyPeers()
 	accepted = true
 	return nil
 }
 
-func (link *Link) publishConnection(slot *outgoingSlot, address EndpointAddress, connection peertransport.Connection, info PeerInfo, certified peertransport.ConnectionInfo, listeners []string) {
+func (link *Link) publishConnection(slot *outgoingSlot, connection peertransport.Connection, info PeerInfo, certified peertransport.ConnectionInfo, listeners []string) {
 	ticks := link.ticks
 	if ticks == nil {
 		ticks = connectionTicks
@@ -343,7 +359,7 @@ func (link *Link) publishConnection(slot *outgoingSlot, address EndpointAddress,
 	slot.mu.Lock()
 	slot.outage, slot.failedDial = linkOutage{}, nil
 	previous, previousTelemetry := slot.connection, slot.telemetry
-	slot.connection, slot.address, slot.info, slot.telemetry = connection, cloneAddress(address), info, telemetry
+	slot.connection, slot.info, slot.telemetry = connection, info, telemetry
 	slot.mu.Unlock()
 	link.notifyConnChanged()
 	if previousTelemetry != nil {
@@ -361,33 +377,50 @@ func (link *Link) compatible(info PeerInfo) error {
 	return checkCompatibility(&local, &link.softwareVersion, info.Protocol, info.SoftwareVersion)
 }
 
-func (link *Link) inspectConnection(ctx context.Context, connection peertransport.Connection) (PeerInfo, []string, error) {
-	started := time.Now()
-	reply, err := link.inspection(ctx, connection.OpenBi)
-	if err != nil {
-		return PeerInfo{}, nil, err
+// The caller has already verified the Node identity and ALPN on this connection.
+func (link *Link) inspectPeer(ctx context.Context, peer protocol.NodeID, open func(context.Context) (contextStream, error)) (PeerInfo, inspectionResult, error) {
+	return link.inspectHandshake(ctx, peer, open, false)
+}
+
+func (link *Link) inspectHandshake(ctx context.Context, peer protocol.NodeID, open func(context.Context) (contextStream, error), freshRelay bool) (PeerInfo, inspectionResult, error) {
+	if freshRelay {
+		var cancel context.CancelFunc
+		ctx, cancel = link.timeoutContext(ctx, ioTimeout)
+		defer cancel()
 	}
-	if reply.Kind == wire.ReplyRejected {
-		return PeerInfo{}, nil, reply.Rejected
+	started := time.Now()
+	reply, err := link.inspection(ctx, open)
+	// A fresh circuit can lose its first Inspect stream. Only repeat this
+	// read-only handshake, on the same authenticated session and deadline.
+	// A peer rejection is a reply, not a transport error. Never replay a call.
+	if fault, ok := err.(*protocol.Fault); freshRelay && ok && fault.Code == protocol.ErrorCodeUnavailable &&
+		fault.Details == nil && fault.ReportRef == "" && ctx.Err() == nil && link.isTrusted(peer) {
+		reply, err = link.inspection(ctx, open)
+	}
+	if err != nil {
+		return PeerInfo{}, inspectionResult{}, err
+	}
+	if reply.Kind == wire.ReplyRejected && reply.Rejected != nil {
+		return PeerInfo{}, inspectionResult{}, reply.Rejected
 	}
 	if reply.Kind != wire.ReplyEndpoint || reply.Endpoint == nil {
-		return PeerInfo{}, nil, invalidLink("endpoint inspection expected")
+		return PeerInfo{}, inspectionResult{}, invalidLink("endpoint inspection expected")
 	}
 	endpoint := reply.Endpoint
 	if endpoint.HasNode != nil {
-		certified, err := connection.Info(ctx)
-		if err != nil {
-			return PeerInfo{}, nil, linkNetwork(err)
-		}
-		if err := link.classifyPeer(ctx, certified.RemoteID, *endpoint.HasNode); err != nil {
-			return PeerInfo{}, nil, err
+		if err := link.classifyPeer(ctx, peer, *endpoint.HasNode); err != nil {
+			return PeerInfo{}, inspectionResult{}, err
 		}
 	} else if endpoint.Protocol != nil && *endpoint.Protocol >= 2 {
-		return PeerInfo{}, nil, invalidLink("device type is required")
+		return PeerInfo{}, inspectionResult{}, invalidLink("device type is required")
 	}
-	return PeerInfo{
+	info := PeerInfo{
 		Execution: endpoint.Execution, Name: endpoint.Name, Platform: endpoint.Platform,
 		SoftwareVersion: endpoint.SoftwareVersion, Protocol: endpoint.Protocol, Zstd: endpoint.Zstd,
 		Latency: time.Since(started), HasNode: endpoint.HasNode,
-	}, endpoint.LANListeners, nil
+	}
+	if reply.direct.ID != peer || link.compatible(info) != nil {
+		reply.direct = EndpointAddress{}
+	}
+	return info, reply, nil
 }

@@ -244,6 +244,7 @@ type observation struct {
 	observer   *client.Observer
 	connection *connection
 	clients    []*client.Client
+	overview   *controller
 	notices    bool
 }
 
@@ -294,6 +295,11 @@ func (owner *observation) invoke(ctx context.Context, _ *Runtime, _ uint64, meth
 }
 
 func (owner *observation) close() error {
+	if controller := owner.overview; controller != nil {
+		controller.mu.Lock()
+		delete(controller.overviews, owner)
+		controller.mu.Unlock()
+	}
 	err := owner.observer.Close()
 	for _, shared := range owner.clients {
 		err = errors.Join(err, shared.Close())

@@ -199,11 +199,14 @@ func (link *Link) serveRequest(ctx context.Context, peer protocol.NodeID, stream
 			compression.Store(true)
 		}
 		endpoint := link.endpointReply()
-		if ep, ok := link.endpoint.(interface{ lanListeners() []string }); ok && relayInspectStream(stream) {
-			endpoint.LANListeners = ep.lanListeners()
-			if !link.isTrusted(peer) {
-				return link.reject(ctx, stream, protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "peer is no longer paired"})
-			}
+		if ep, ok := link.endpoint.(interface{ inspectListeners(contextStream) []string }); ok {
+			endpoint.LANListeners = ep.inspectListeners(stream)
+		}
+		if envelope.Target == nil && envelope.HasNode != nil && envelope.Protocol != nil && *envelope.Protocol == protocol.VERSION {
+			link.inspectRelayHints(ctx, peer, *envelope.HasNode, &endpoint)
+		}
+		if !link.isTrusted(peer) {
+			return link.reject(ctx, stream, protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "peer is no longer paired"})
 		}
 		if err := link.writeFrame(ctx, stream, wire.Reply{Kind: wire.ReplyEndpoint, Endpoint: &endpoint}); err != nil {
 			return err

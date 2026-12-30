@@ -30,7 +30,7 @@ const (
 	libp2pMaxHints         = 16
 	libp2pMaxHintBytes     = 512
 	libp2pDialTimeoutLocal = 2 * time.Second
-	libp2pDialTimeout      = 5 * time.Second
+	libp2pDialTimeout      = ioTimeout // Don't truncate the outer circuit dial before its second handshake.
 	libp2pRelayDialDelay   = 50 * time.Millisecond
 )
 

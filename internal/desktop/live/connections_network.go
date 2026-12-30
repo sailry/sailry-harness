@@ -149,6 +149,10 @@ func (r *Runtime) commitConnectionNetwork(editor *connectionNetworkEditor, inspe
 			if err == nil {
 				editor.saved = &actual
 				r.App.Settings.NetworkEditor = nil
+				if !connectionNetworkConfirmed(actual, editor.controller.Target()) {
+					kit.Toast(c, kit.Uncertain, i18n.T(c, "connection_connecting"))
+					return
+				}
 				kit.Toast(c, kit.Done, i18n.T(c, "host_network_saved"))
 				return
 			}
@@ -187,6 +191,19 @@ func connectionNetworkAddress(settings protocol.NetworkSettings, target protocol
 		return address, connectionFault(protocol.ErrorCodeWrongTarget, "network address belongs to another Node")
 	}
 	return address, nil
+}
+
+// A saved selection can already have lost its reservation by the time we
+// read it back. Don't turn that into a failed write or invite a second save.
+func connectionNetworkConfirmed(settings protocol.NetworkSettings, target protocol.NodeID) bool {
+	if settings.Effective == nil {
+		return false
+	}
+	if settings.Effective.Kind == "direct" {
+		return true
+	}
+	address, err := connectionNetworkAddress(settings, target)
+	return err == nil && link.AdvertisesRelay(address, *settings.Effective)
 }
 
 // errConnectionNetworkUnrecorded: the Node can never report what the request

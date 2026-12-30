@@ -111,7 +111,6 @@ type outgoingSlot struct {
 	cancel     context.CancelFunc
 	users      int
 	connection peertransport.Connection
-	address    EndpointAddress
 	info       PeerInfo
 	telemetry  *connectionTelemetry
 }
@@ -146,13 +145,10 @@ func (link *Link) Online(ctx context.Context) error {
 	return linkNetwork(link.endpoint.Online(scoped))
 }
 
-// NetworkChanged rebinds the endpoint, then verifies each cached outgoing
-// connection with one inspection. A libp2p inspection checks only the path
-// carrying its stream; other paths and their admitted streams remain usable.
+// NetworkChanged refreshes reservations and checks outgoing sessions in
+// parallel. A slow reservation must not consume the entire roaming budget.
+// Its result describes endpoint readiness, not the reachability of each peer.
 func (link *Link) NetworkChanged(ctx context.Context) error {
-	scoped, cancel := link.operation(ctx, true)
-	err := linkNetwork(link.endpoint.NetworkChange(scoped))
-	cancel()
 	link.mu.RLock()
 	slots := maps.Clone(link.outgoing)
 	link.mu.RUnlock()
@@ -164,43 +160,57 @@ func (link *Link) NetworkChanged(ctx context.Context) error {
 		if connection == nil {
 			continue
 		}
-		checks.Go(func() {
-			probe := livenessProbe{connection: connection}
-			reply, err := link.answers(ctx, probe.open)
-			if err == nil && reply.Endpoint != nil && len(reply.Endpoint.LANListeners) != 0 {
-				if conn, ok := connection.(interface{ wakeLAN([]string) }); ok {
-					conn.wakeLAN(reply.Endpoint.LANListeners)
-				}
-			}
-			if err != nil && ctx.Err() == nil {
-				expired := errors.Is(err, context.DeadlineExceeded)
-				if expired {
-					// Serialize physical path cleanup with replacement dials.
-					select {
-					case <-ctx.Done():
-						return
-					case <-slot.ctx.Done():
-						return
-					case <-slot.dial:
-					}
-					defer func() { slot.dial <- struct{}{} }()
-					if ctx.Err() != nil || slot.ctx.Err() != nil {
-						return
-					}
-				}
-				probe.err = err
-				link.drop(peer, &probe, "peer did not answer")
-			}
-		})
+		checks.Go(func() { link.checkPeer(ctx, peer, slot, connection) })
 	}
+	scoped, cancel := link.operation(ctx, true)
+	err := linkNetwork(link.endpoint.NetworkChange(scoped))
+	cancel()
 	checks.Wait()
+	if err == nil && ctx.Err() != nil {
+		return linkNetwork(ctx.Err())
+	}
 	return err
+}
+
+// Verify the individual physical paths outside the Link and slot locks. Only
+// the final retirement is serialized with redials and checked for replacement.
+func (link *Link) checkPeer(ctx context.Context, peer protocol.NodeID, slot *outgoingSlot, connection peertransport.Connection) {
+	started := time.Now()
+	probe := livenessProbe{connection: connection}
+	reply, err := link.answers(ctx, probe.open)
+	if ctx.Err() != nil || slot.ctx.Err() != nil {
+		return
+	}
+	if err == nil && reply.Endpoint != nil {
+		link.learnRelayHints(ctx, peer, reply)
+		if conn, ok := connection.(interface{ wakeLAN([]string) }); ok && len(reply.Endpoint.LANListeners) != 0 {
+			conn.wakeLAN(reply.Endpoint.LANListeners)
+		}
+	}
+	if c, ok := connection.(interface {
+		checkPaths(context.Context, contextStream, bool, time.Time) func()
+	}); ok && (err == nil || errors.Is(err, context.DeadlineExceeded)) {
+		probe.retire = c.checkPaths(ctx, probe.stream, err == nil, started)
+	}
+	if probe.retire != nil {
+		select {
+		case <-ctx.Done():
+			return
+		case <-slot.ctx.Done():
+			return
+		case <-slot.dial:
+		}
+		defer func() { slot.dial <- struct{}{} }()
+	}
+	if (err != nil || probe.retire != nil) && ctx.Err() == nil && slot.ctx.Err() == nil {
+		link.drop(peer, &probe, "peer did not answer")
+	}
 }
 
 type livenessProbe struct {
 	connection peertransport.Connection
 	stream     contextStream
-	err        error
+	retire     func()
 }
 
 func (probe *livenessProbe) open(ctx context.Context) (contextStream, error) {
@@ -220,25 +230,31 @@ func (link *Link) answers(ctx context.Context, open func(context.Context) (conte
 	if err != nil && errors.Is(bounded.Err(), context.DeadlineExceeded) {
 		return wire.Reply{}, context.DeadlineExceeded
 	}
-	return reply, err
+	return reply.Reply, err
 }
 
-func (link *Link) inspection(ctx context.Context, open func(context.Context) (contextStream, error)) (reply wire.Reply, err error) {
+type inspectionResult struct {
+	wire.Reply
+	direct EndpointAddress
+}
+
+func (link *Link) inspection(ctx context.Context, open func(context.Context) (contextStream, error)) (reply inspectionResult, err error) {
 	scoped, cancel := link.operation(ctx, true)
 	stream, err := open(scoped)
 	cancel()
 	if err != nil {
 		return reply, linkNetwork(err)
 	}
-	defer stream.Close()
+	defer func() { closeRequest(stream, err != nil) }()
 	if err := link.writeCall(ctx, stream, wire.Call{Kind: wire.CallInspect}, false); err != nil {
 		return reply, err
 	}
-	if err := stream.CloseWrite(); err != nil {
+	if err := finishRequest(ctx, stream); err != nil {
 		return reply, linkNetwork(err)
 	}
-	err = link.readFrame(ctx, stream, &reply, false)
-	if reply.Endpoint != nil && !relayInspectStream(stream) {
+	err = link.readFrame(ctx, stream, &reply.Reply, false)
+	if err == nil && reply.Kind == wire.ReplyEndpoint && reply.Endpoint != nil && !relayInspectStream(stream) {
+		reply.direct = link.directListeners(stream, reply.Endpoint.LANListeners)
 		reply.Endpoint.LANListeners = nil
 	}
 	return reply, err
@@ -257,7 +273,13 @@ func (link *Link) Inspect(ctx context.Context, address EndpointAddress) (PeerInf
 	if err != nil {
 		return PeerInfo{}, err
 	}
-	info, _, err := link.inspectConnection(ctx, connection)
+	info, routes, err := link.inspectPeer(ctx, address.ID, connection.OpenBi)
+	if err == nil {
+		link.learnRelayHints(ctx, address.ID, routes.Reply)
+	}
+	if err == nil && len(routes.direct.Addrs) != 0 {
+		link.learnListeners(ctx, routes.direct)
+	}
 	if err == nil && info.Name != nil {
 		err = link.RememberPeerName(ctx, address.ID, *info.Name)
 	}
@@ -294,10 +316,15 @@ func (link *Link) drop(peer protocol.NodeID, probe *livenessProbe, reason string
 	slot.mu.Lock()
 	connection, telemetry := slot.connection, slot.telemetry
 	if probe != nil {
-		conn, canRetain := connection.(interface {
-			retainAfterProbe(contextStream, error) bool
-		})
-		if connection != probe.connection || canRetain && conn.retainAfterProbe(probe.stream, probe.err) {
+		if connection != probe.connection {
+			slot.mu.Unlock()
+			link.mu.RUnlock()
+			return
+		}
+		if probe.retire != nil {
+			probe.retire()
+		}
+		if conn, ok := connection.(interface{ retainAfterProbe() bool }); ok && conn.retainAfterProbe() {
 			slot.mu.Unlock()
 			link.mu.RUnlock()
 			return
@@ -375,6 +402,17 @@ func (link *Link) remember(ctx context.Context, address EndpointAddress) error {
 	if !link.isTrusted(address.ID) {
 		return &protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "peer is not paired"}
 	}
+	return link.rememberLocked(ctx, address)
+}
+
+func (link *Link) learnListeners(ctx context.Context, address EndpointAddress) {
+	link.trustUpdate.Lock()
+	defer link.trustUpdate.Unlock()
+	link.learnListenersLocked(ctx, address)
+}
+
+// The caller holds trustUpdate and has checked the current pairing.
+func (link *Link) rememberLocked(ctx context.Context, address EndpointAddress) error {
 	if err := link.store.Remember(ctx, address); err != nil {
 		if faultValue(err).Code == protocol.ErrorCodeOutcomeUnknown {
 			return errors.Join(err, link.reconcilePeer(ctx, address.ID))

@@ -4,7 +4,6 @@ package link
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"slices"
 	"time"
@@ -30,6 +29,7 @@ const (
 	libp2pConnectTimeout  = 6 * time.Second
 	libp2pRTTProbePeriod  = 3 * time.Second
 	libp2pRTTProbeTimeout = 3 * time.Second
+	libp2pCompactRTTMS    = 150
 )
 
 func libp2pProtocol(alpn string) lpprotocol.ID { return lpprotocol.ID("/" + alpn) }
@@ -57,7 +57,12 @@ type libp2pConnection struct {
 	closed     *peertransport.CloseReason
 	opened     bool
 	streams    int
-	lanWake    chan []string // nil requests fresh listeners over the circuit
+	lanWake    chan []string // nil requests fresh listeners on the current route
+
+	// The LAN watcher owns both sides of a relay handoff: the desktop's
+	// next reservation notification, or the controller's next pull.
+	relayNotice chan struct{}
+	relayPull   chan struct{}
 }
 
 var _ peertransport.Connection = (*libp2pConnection)(nil)
@@ -100,12 +105,16 @@ func (endpoint *libp2pEndpoint) connect(ctx context.Context, address peertranspo
 	// Sailry owns reconnect pacing in client.observe; clear Swarm's quadratic
 	// dial backoff so transient failures never lock out retries for minutes.
 	endpoint.clearDialBackoff(info.ID)
+	timeout := libp2pConnectTimeout
 	for _, addr := range info.Addrs {
 		if relayID, ok := libp2pCircuitRelay(addr); ok {
+			// A cold circuit authenticates both the relay and the destination.
+			// Allow the full Link budget without extending direct-only dials.
+			timeout = ioTimeout
 			endpoint.clearDialBackoff(relayID)
 		}
 	}
-	dial, cancel := context.WithTimeout(ctx, libp2pConnectTimeout)
+	dial, cancel := context.WithTimeout(ctx, timeout)
 	stop := context.AfterFunc(endpoint.ctx, cancel)
 	defer func() { stop(); cancel() }()
 	// Add candidate addresses and dial via Swarm directly instead of
@@ -115,7 +124,7 @@ func (endpoint *libp2pEndpoint) connect(ctx context.Context, address peertranspo
 	dialCtx := network.WithAllowLimitedConn(dial, "Sailry Link relay fallback")
 	connectedness := endpoint.host.Network().Connectedness(info.ID)
 	if connectedness != network.Connected && connectedness != network.Limited {
-		if _, err := endpoint.host.Network().DialPeer(dialCtx, info.ID); err != nil {
+		if err := endpoint.dialPeer(dialCtx, info); err != nil {
 			return nil, fmt.Errorf("connect libp2p peer: %w", err)
 		}
 	}
@@ -243,7 +252,7 @@ func (endpoint *libp2pEndpoint) queueIncoming(raw network.Stream, id protocol.No
 		}
 		return false
 	}
-	conn.accepts <- newLibp2pStream(raw, conn.ctx, conn.releaseStream)
+	conn.accepts <- conn.newStreamLocked(raw)
 	if first {
 		endpoint.accepts = append(endpoint.accepts, conn)
 		close(endpoint.acceptReady)
@@ -336,7 +345,7 @@ func (conn *libp2pConnection) openBi(ctx context.Context) (peertransport.Stream,
 	var raw network.Stream
 	var err error
 	if pinned != nil {
-		raw, err = openPinnedPairingStream(opts, pinned)
+		raw, err = openPinnedProtocol(opts, pinned, libp2pProtocol(libp2pPairALPN))
 	} else {
 		// For unpinned sessions Swarm prefers direct paths, with circuit fallback.
 		raw, err = endpoint.host.NewStream(opts, conn.peer, libp2pProtocol(conn.alpn))
@@ -368,17 +377,26 @@ func (conn *libp2pConnection) openBi(ctx context.Context) (peertransport.Stream,
 		conn.refreshPathLocked()
 	}
 	owned = true
-	return newLibp2pStream(raw, conn.ctx, conn.releaseStream), nil
+	return conn.newStreamLocked(raw), nil
 }
 
-// Host.NewStream selects a connection by peer, so negotiate the Pair protocol
-// on the already admitted physical connection instead of reselecting a path.
-func openPinnedPairingStream(ctx context.Context, path network.Conn) (network.Stream, error) {
+// A stream stays on its physical path even when a better route wins for new
+// streams. Sample that path and any fresh, matching RTT once, without probing.
+func (conn *libp2pConnection) newStreamLocked(raw network.Stream) *libp2pStream {
+	stream := newLibp2pStream(raw, conn.ctx, conn.releaseStream)
+	route := libp2pRouteOf(raw.Conn())
+	stream.compact = route == "relay" || route == "p2p" && conn.route == route && conn.rttRoute == route &&
+		conn.rttMS != nil && *conn.rttMS >= libp2pCompactRTTMS && time.Since(conn.rttAt) <= 2*libp2pRTTProbePeriod
+	return stream
+}
+
+// Host.NewStream reselects a connection by peer. Pairing and transport
+// liveness checks must negotiate on the exact path being validated.
+func openPinnedProtocol(ctx context.Context, path network.Conn, pid lpprotocol.ID) (network.Stream, error) {
 	raw, err := path.NewStream(ctx)
 	if err != nil {
 		return nil, err
 	}
-	pid := libp2pProtocol(libp2pPairALPN)
 	if err := raw.SetProtocol(pid); err != nil {
 		_ = raw.ResetWithError(network.StreamResourceLimitExceeded)
 		return nil, err
@@ -456,9 +474,8 @@ func (conn *libp2pConnection) refreshPathLocked() {
 		conn.rttMS = nil
 		conn.rttRoute = ""
 		conn.rttAt = time.Time{}
-		if route == "relay" {
-			conn.wakeLANLocked(nil)
-		}
+		// Re-inspect the path that actually won (including DCUtR upgrades).
+		conn.wakeLANLocked(nil)
 		close(conn.changed)
 		conn.changed = make(chan struct{})
 	}
@@ -508,17 +525,15 @@ func (conn *libp2pConnection) Info(ctx context.Context) (peertransport.Connectio
 		reason := *conn.closed
 		info.Closed = &reason
 	}
-	shouldProbe := conn.closed == nil && conn.alpn == libp2pNodeALPN && !conn.rttProbing &&
+	shouldProbe := conn.closed == nil && conn.ctx.Err() == nil && conn.alpn == libp2pNodeALPN && !conn.rttProbing &&
 		(conn.route == "p2p" || conn.route == "relay") &&
 		(conn.rttMS == nil || conn.rttRoute != conn.route || time.Since(conn.rttAt) >= libp2pRTTProbePeriod)
 	probeRoute := conn.route
 	if shouldProbe {
 		conn.rttProbing = true
+		conn.endpoint.peerWork.Go(func() { conn.probeRTT(probeRoute) })
 	}
 	conn.endpoint.mu.Unlock()
-	if shouldProbe {
-		go conn.probeRTT(probeRoute)
-	}
 	return info, nil
 }
 
@@ -531,8 +546,25 @@ func (conn *libp2pConnection) probeRTT(expectedRoute string) {
 		conn.rttProbing = false
 		conn.endpoint.mu.Unlock()
 	}()
+	started := time.Now()
 	probeCtx, cancel := context.WithTimeout(conn.ctx, libp2pRTTProbeTimeout)
 	defer cancel()
+	defer func() {
+		// A NAT mapping can disappear without a path notification. Use the
+		// existing telemetry timeout as a trigger, not as proof of failure.
+		// Only a published, outgoing session owns this recovery decision.
+		if probeCtx.Err() != context.DeadlineExceeded {
+			return
+		}
+		conn.endpoint.mu.Lock()
+		active := !conn.incoming && conn.lanWake != nil && conn.closed == nil && conn.route == expectedRoute
+		conn.endpoint.mu.Unlock()
+		if active {
+			if retire := conn.checkPaths(conn.ctx, nil, false, started); retire != nil {
+				retire()
+			}
+		}
+	}()
 	probeCtx = network.WithNoDial(probeCtx, "rtt-probe")
 	if expectedRoute == "relay" {
 		probeCtx = network.WithAllowLimitedConn(probeCtx, "ping")
@@ -591,10 +623,7 @@ func (conn *libp2pConnection) Close(code uint64, reason string) error {
 
 // The logical connection owns streams across all physical paths. Cancel it
 // only when the transport has no remaining route, not on one failed inspection.
-func (conn *libp2pConnection) retainAfterProbe(probe contextStream, err error) bool {
-	if errors.Is(err, context.DeadlineExceeded) {
-		discardIdleProbePath(probe)
-	}
+func (conn *libp2pConnection) retainAfterProbe() bool {
 	conn.endpoint.mu.Lock()
 	defer conn.endpoint.mu.Unlock()
 	conn.refreshPathLocked()

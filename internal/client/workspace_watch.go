@@ -118,7 +118,7 @@ func (c *Client) observeWorkspace(w *workspaceWatch) {
 		if err == nil {
 			for w.ctx.Err() == nil {
 				var update protocol.Update
-				update, err = subscription.Next(w.ctx)
+				update, err = c.nextUpdate(w.ctx, subscription, nil)
 				if err != nil {
 					break
 				}

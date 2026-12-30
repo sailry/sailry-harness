@@ -63,6 +63,14 @@ type topicSubscription struct {
 	routeCancel context.CancelFunc
 }
 
+func (client *Client) nextTopic(ctx context.Context, stream link.Subscription, kind string) (protocol.Update, error) {
+	// Login streams belong to an individual interaction, not to the network.
+	if kind == "connector_login" || kind == "provider_login" {
+		return stream.Next(ctx)
+	}
+	return client.nextUpdate(ctx, stream, nil)
+}
+
 func (stream *topicSubscription) Next(ctx context.Context) (protocol.Update, error) {
 	stream.next.Lock()
 	defer stream.next.Unlock()
@@ -78,7 +86,7 @@ func (stream *topicSubscription) Next(ctx context.Context) (protocol.Update, err
 		stream.mu.Unlock()
 		if current != nil {
 			wake = stream.client.retried()
-			update, err := current.Next(operation)
+			update, err := stream.client.nextTopic(operation, current, stream.topic.Kind)
 			if err != nil {
 				if closed := stream.ctx.Err(); closed != nil {
 					return protocol.Update{}, closed

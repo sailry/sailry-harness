@@ -13,6 +13,7 @@ import (
 
 const compressedFlag uint32 = 1 << 31
 const minimumCompressedBytes = 1024
+const minimumCompactBytes = 512
 const directDecodeLimit = 64 << 10
 const frameEncoderConcurrency = 8
 const frameEncoderWindow = 1 << 20
@@ -51,11 +52,11 @@ var frameDecoder = sync.OnceValues(func() (*zstd.Decoder, error) {
 	)
 })
 
-func encode(data []byte, enabled bool) (uint32, []byte, error) {
+func encode(data []byte, enabled bool, minimum int) (uint32, []byte, error) {
 	if !validLength(len(data)) {
 		return 0, nil, invalid()
 	}
-	if enabled && len(data) >= minimumCompressedBytes {
+	if enabled && len(data) >= minimum {
 		encoder, err := frameEncoder()
 		if err != nil {
 			return 0, nil, invalid()

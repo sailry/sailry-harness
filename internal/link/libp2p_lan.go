@@ -4,7 +4,6 @@ package link
 
 import (
 	"context"
-	"github.com/sailry/sailry-harness/internal/link/peertransport"
 	"log/slog"
 	"net/netip"
 	"slices"
@@ -12,9 +11,12 @@ import (
 
 	"github.com/libp2p/go-libp2p/core/event"
 	"github.com/libp2p/go-libp2p/core/network"
+	"github.com/libp2p/go-libp2p/core/peer"
 	ma "github.com/multiformats/go-multiaddr"
 	manet "github.com/multiformats/go-multiaddr/net"
 
+	"github.com/sailry/sailry-harness/internal/link/peertransport"
+	"github.com/sailry/sailry-harness/internal/protocol"
 	"github.com/sailry/sailry-harness/internal/protocol/wire"
 )
 
@@ -51,7 +53,10 @@ func lanListenerIP(addr ma.Multiaddr) netip.Addr {
 }
 
 func (ep *libp2pEndpoint) lanListeners() []string {
-	prefixes := ep.lanPrefixes()
+	return ep.listenersOn(ep.lanPrefixes())
+}
+
+func (ep *libp2pEndpoint) listenersOn(prefixes []netip.Prefix) []string {
 	var local []ma.Multiaddr
 	for _, p := range prefixes {
 		addr, err := manet.FromIP(p.Addr().AsSlice())
@@ -166,17 +171,72 @@ func (link *Link) watchLAN(parent context.Context, conn *libp2pConnection, initi
 	}
 	wake := make(chan []string, 1)
 	conn.lanWake = wake
+	// A confirmed reservation can change while a controller is still using
+	// a healthy direct session. Signal over that session, without redialing.
+	var reservations <-chan struct{}
+	var advertised []string
+	if conn.incoming && link.handler != nil {
+		reservations = ep.reservationsReady
+		conn.relayNotice = make(chan struct{})
+		advertised = ep.relayHintsLocked()
+	}
+	// A reverse inspection learns the caller's actual listening ports even
+	// when this device has no outgoing slot. It grants no execution access.
+	if conn.incoming && conn.route == "p2p" {
+		// If we are already inspecting outwards that handshake will learn it.
+		outgoing := false
+		for other := range ep.connections {
+			if !other.incoming && other.peer == conn.peer && other.alpn == libp2pNodeALPN {
+				outgoing = true
+				break
+			}
+		}
+		if !outgoing && slices.ContainsFunc(ep.host.Network().ConnsToPeer(conn.peer), func(path network.Conn) bool {
+			return lanListenerIP(path.RemoteMultiaddr()).IsValid()
+		}) {
+			conn.wakeLANLocked(nil)
+		}
+	}
 	ep.peerWork.Go(func() {
 		ctx, cancel := context.WithCancel(parent)
 		stop := context.AfterFunc(conn.ctx, cancel)
 		defer func() { stop(); cancel() }()
+		var syncing chan struct{}
+		complete := func() {
+			if syncing != nil {
+				close(syncing)
+				syncing = nil
+			}
+		}
+		defer complete()
 		listeners := initial
-		for ctx.Err() == nil {
+		for ; ctx.Err() == nil; complete() {
 			if len(listeners) == 0 {
 				select {
 				case <-ctx.Done():
 					return
+				case <-reservations:
+					ep.mu.Lock()
+					reservations = ep.reservationsReady
+					syncing, conn.relayNotice = conn.relayNotice, make(chan struct{})
+					next := ep.relayHintsLocked()
+					ep.mu.Unlock()
+					if slices.Equal(advertised, next) {
+						continue
+					}
+					advertised = next
+					if len(next) == 0 || !link.ownShell(ctx, conn.id) || !link.directController(ctx, conn.id) {
+						continue
+					}
 				case listeners = <-wake:
+					if link.handler == nil {
+						ep.mu.Lock()
+						syncing, conn.relayPull = conn.relayPull, nil
+						ep.mu.Unlock()
+						if syncing != nil {
+							listeners = nil // A queued LAN upgrade must not swallow a pull.
+						}
+					}
 				}
 			}
 			if !link.isTrusted(conn.id) {
@@ -186,18 +246,21 @@ func (link *Link) watchLAN(parent context.Context, conn *libp2pConnection, initi
 			if err != nil || info.Closed != nil {
 				return
 			}
-			if info.Route == "relay" {
-				if len(listeners) == 0 {
-					bounded, expire := context.WithTimeout(ctx, livenessTimeout)
-					reply, err := link.inspection(bounded, conn.openBi)
-					expire()
-					if err == nil && reply.Kind == wire.ReplyEndpoint && reply.Endpoint != nil {
-						listeners = reply.Endpoint.LANListeners
+			if len(listeners) == 0 || info.Route == "p2p" {
+				bounded, expire := context.WithTimeout(ctx, livenessTimeout)
+				peer, result, err := link.inspectPeer(bounded, conn.id, conn.openBi)
+				if err == nil && link.compatible(peer) == nil {
+					link.learnRelayHints(bounded, conn.id, result.Reply)
+					if len(result.direct.Addrs) != 0 {
+						link.learnListeners(bounded, result.direct)
 					}
+					listeners = result.Endpoint.LANListeners
 				}
-				if len(listeners) != 0 && link.isTrusted(conn.id) {
-					conn.dialLAN(ctx, listeners)
-				}
+				expire()
+			}
+			complete() // The optional direct upgrade is not part of a handoff.
+			if info.Route == "relay" && len(listeners) != 0 && link.isTrusted(conn.id) {
+				conn.dialLAN(ctx, listeners)
 			}
 			listeners = nil
 		}
@@ -213,25 +276,34 @@ func (conn *libp2pConnection) dialLAN(ctx context.Context, listeners []string) {
 	if info, err := conn.Info(ctx); err != nil || info.Route != "relay" || info.Closed != nil {
 		return
 	}
+	ep.dialLAN(ctx, conn.peer, conn.id, allowed)
+}
+
+func (ep *libp2pEndpoint) dialLAN(ctx context.Context, target peer.ID, expected protocol.NodeID, allowed []ma.Multiaddr) bool {
 	bounded, cancel := context.WithTimeout(ctx, libp2pLANDialTimeout)
 	defer cancel()
-	release, ok := ep.gater.limitLANDial(conn.peer, allowed)
+	release, ok := ep.gater.limitLANDial(target, allowed)
 	if !ok {
-		return
+		return false
 	}
 	defer release()
-	ep.clearDialBackoff(conn.peer)
+	ep.clearDialBackoff(target)
 	dial := network.WithForceDirectDial(bounded, "Sailry LAN upgrade")
-	ep.host.Peerstore().AddAddrs(conn.peer, allowed, libp2pLANDialTimeout)
-	path, err := ep.host.Network().DialPeer(dial, conn.peer)
+	ep.host.Peerstore().AddAddrs(target, allowed, libp2pLANDialTimeout)
+	path, err := ep.host.Network().DialPeer(dial, target)
 	// Route telemetry comes from live Swarm paths, never from a successful
 	// dial return (which can reuse a concurrent connection).
-	if err == nil && libp2pRouteOf(path) == "p2p" && !path.Stat().Limited && slices.ContainsFunc(allowed, path.RemoteMultiaddr().Equal) {
-		id, ok := libp2pNodeID(path)
-		if ok && id == conn.id {
-			slog.Debug("libp2p LAN direct path available")
-		}
+	if err != nil || libp2pRouteOf(path) != "p2p" || path.Stat().Limited {
+		return false
 	}
+	id, ok := libp2pNodeID(path)
+	if !ok || id != expected || !slices.ContainsFunc(allowed, func(addr ma.Multiaddr) bool {
+		return addr.Equal(path.RemoteMultiaddr()) || path.Stat().Direction == network.DirInbound && lanListenerIP(addr) == lanListenerIP(path.RemoteMultiaddr())
+	}) {
+		return false
+	}
+	slog.Debug("libp2p LAN direct path available")
+	return true
 }
 
 func (conn *libp2pConnection) wakeLAN(listeners []string) {

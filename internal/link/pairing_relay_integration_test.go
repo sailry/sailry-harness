@@ -8,12 +8,67 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/protocol"
 )
+
+// Mobile controllers do not reserve a relay of their own. With no LAN
+// route they have to reach the host through the DNS circuit in the ticket.
+func TestPairPINThroughDNSRelay(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
+	// A cold circuit includes both the relay hop and a second authenticated
+	// handshake. Simulate a slow hop beyond the old 5s/6s dial deadlines.
+	relay, counter := startLibp2pTestRelayWithHooks(t, 19, &libp2pRelayCounter{beforeConnect: func() {
+		select {
+		case <-ctx.Done():
+		case <-time.After(6200 * time.Millisecond):
+		}
+	}})
+	// A numeric DNS literal stays on loopback but exercises Swarm's public
+	// circuit budget. It classifies the name "localhost" as a 2s LAN dial.
+	relay = strings.Replace(relay, "/ip4/127.0.0.1/", "/dns4/127.0.0.1/", 1)
+	hostID := libp2pTestIdentity(15)
+	phone := openLibp2pTestController(t, ctx, NetworkScope{Internet: true, Bind: "127.0.0.1:0"}, filepath.Join(t.TempDir(), "phone"))
+	handler := &libp2pTestHandler{node: hostID.ID(), controller: phone.nodeID}
+	host := bindLibp2pTestNode(t, ctx, NetworkScope{Bind: "127.0.0.1:0", Relays: []string{relay}}, hostID, handler)
+	if err := host.Online(ctx); err != nil {
+		t.Fatal(err)
+	}
+	service := newPairingExchangeFixture(t, relay+"/p2p-circuit")
+	sharing, err := host.Share(ctx, service.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer sharing.Close()
+	for {
+		state, err := sharing.Next(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if state.Kind == "preparing" {
+			continue
+		}
+		if state.Kind != "ready" {
+			t.Fatalf("Host sharing entered %s: %v", state.Kind, state.Fault)
+		}
+		address, err := phone.PairPIN(ctx, service.URL, state.Code, &PairingClaim{})
+		if err != nil {
+			t.Fatalf("pair over DNS circuit without a local reservation: %v", err)
+		}
+		if address.ID != hostID.ID() || counter.connects.Load() == 0 {
+			t.Fatal("pairing did not reach the invited host through its relay")
+		}
+		assertLibp2pTestReceipt(t, ctx, phone.Remote(address), hostID.ID())
+		assertLibp2pTestPhysicalPath(t, phone, hostID.ID(), "relay")
+		return
+	}
+}
 
 func TestPairPINConnectsAcrossDifferentRelays(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)

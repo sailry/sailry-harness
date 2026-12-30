@@ -32,7 +32,7 @@ func (remote *Remote) writeCall(ctx context.Context, stream contextStream, call 
 	envelope.Target = remote.target
 	scoped, cancel := remote.link.operation(ctx, true)
 	defer cancel()
-	return wire.Write(scopedWriter{scoped, stream}, envelope, compressed)
+	return writeLinkFrame(scoped, stream, envelope, compressed)
 }
 
 func (remote *Remote) Open(ctx context.Context, resource protocol.StreamID) (Stream, error) {
@@ -49,7 +49,7 @@ func (remote *Remote) Open(ctx context.Context, resource protocol.StreamID) (Str
 	accepted := false
 	defer func() {
 		if !accepted {
-			_ = stream.Close()
+			closeRequest(stream, true)
 		}
 	}()
 	if err := remote.writeCall(ctx, stream, wire.Call{Kind: wire.CallOpenStream, Stream: &resource}, compressed); err != nil {
@@ -95,7 +95,7 @@ func (remote *Remote) dispatchCall(ctx context.Context, request protocol.Request
 	observing := false
 	defer func() {
 		if !observing {
-			_ = stream.Close()
+			closeRequest(stream, true)
 		}
 	}()
 	// The observer takes its task slot before anything is sent, so a Link at
@@ -145,7 +145,7 @@ func (remote *Remote) dispatchCall(ctx context.Context, request protocol.Request
 		}
 		return Admission{}, uncertainReceipt()
 	}
-	if err := stream.CloseWrite(); err != nil {
+	if err := finishRequest(ctx, stream); err != nil {
 		return Admission{}, uncertainReceipt()
 	}
 	var reply wire.Reply
@@ -176,13 +176,13 @@ func (remote *Remote) Subscribe(ctx context.Context, topic protocol.Topic) (Subs
 	accepted := false
 	defer func() {
 		if !accepted {
-			_ = stream.Close()
+			closeRequest(stream, true)
 		}
 	}()
 	if err := remote.writeCall(ctx, stream, wire.Call{Kind: wire.CallSubscribe, Topic: &topic}, compressed); err != nil {
 		return nil, err
 	}
-	if err := stream.CloseWrite(); err != nil {
+	if err := finishRequest(ctx, stream); err != nil {
 		return nil, linkNetwork(err)
 	}
 	subscription := &remoteSubscription{link: remote.link, stream: stream, reader: wire.NewReader(compressed)}

@@ -170,6 +170,32 @@ func TestLibp2pStreamPairingFinish(t *testing.T) {
 	})
 }
 
+type delayedCloseStream struct{ *libp2pPipeStream }
+
+func (s *delayedCloseStream) Close() error {
+	time.Sleep(ioTimeout) // Simulate a lazy negotiation waiting for its remote.
+	return s.libp2pPipeStream.Close()
+}
+
+func TestLibp2pStreamFailedRequestBoundsFINAndClose(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		left, _ := libp2pPipePair(t)
+		released := 0
+		stream := newLibp2pStream(&delayedCloseStream{left}, nil, func() { released++ })
+		start := time.Now()
+		ctx, cancel := context.WithTimeout(t.Context(), livenessTimeout)
+		defer cancel()
+		if err := finishRequest(ctx, stream); !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("blocked FIN: %v", err)
+		}
+		closeRequest(stream, true)
+		_ = stream.Close()
+		if elapsed := time.Since(start); elapsed != livenessTimeout || released != 1 {
+			t.Fatalf("cleanup took %v with %d releases", elapsed, released)
+		}
+	})
+}
+
 func TestLibp2pStreamCancelledOperationsLeaveStreamUsable(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		left, right := libp2pPipePair(t)

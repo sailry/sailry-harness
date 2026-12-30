@@ -197,21 +197,31 @@ const (
 )
 
 const MaxLANListeners = 8
+const MaxRelayHints = 2
 
 type lanListeners []string
+type relayHints []string
 
 // This optional hint must not turn a large array into an unbounded allocation
 // or prevent an otherwise valid inspection from completing.
 func (listeners *lanListeners) DecodeJSON(decoder *protocol.Decoder) error {
+	return decodeHints(decoder, (*[]string)(listeners), MaxLANListeners)
+}
+
+func (relays *relayHints) DecodeJSON(decoder *protocol.Decoder) error {
+	return decodeHints(decoder, (*[]string)(relays), MaxRelayHints)
+}
+
+func decodeHints(decoder *protocol.Decoder, hints *[]string, limit int) error {
 	var raw json.RawMessage
 	if err := decoder.Value(&raw); err != nil {
 		return err
 	}
-	*listeners = nil
+	*hints = nil
 	if len(raw) <= 4096 {
 		var values []string
-		if json.Unmarshal(raw, &values) == nil && len(values) <= MaxLANListeners {
-			*listeners = values
+		if json.Unmarshal(raw, &values) == nil && len(values) <= limit {
+			*hints = values
 		}
 	}
 	return nil
@@ -226,6 +236,7 @@ type Endpoint struct {
 	Platform        string       `json:"platform"`
 	HasNode         *bool        `json:"has_node,omitempty"`
 	LANListeners    lanListeners `json:"lan_listeners,omitempty"`
+	RelayHints      relayHints   `json:"relay_hints,omitempty"`
 }
 
 func (endpoint *Endpoint) UnmarshalJSON(data []byte) error {

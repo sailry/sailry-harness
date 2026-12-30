@@ -3,6 +3,7 @@
 package link
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -46,6 +47,84 @@ type reconnectConnection struct{ fixtureConnection }
 func (*reconnectConnection) WaitPath(ctx context.Context) error {
 	<-ctx.Done()
 	return ctx.Err()
+}
+
+type reconnectStreams struct {
+	reconnectConnection
+	streams []*fixtureContextStream
+	opens   int
+}
+
+func (c *reconnectStreams) OpenBi(context.Context) (contextStream, error) {
+	c.opens++
+	if c.opens > len(c.streams) {
+		return nil, peertransport.ErrClosed
+	}
+	return c.streams[c.opens-1], nil
+}
+
+func TestRelayReconnectInspection(t *testing.T) {
+	for _, scenario := range []string{"reset", "twice", "rejected", "canceled", "direct", "lost-receipt"} {
+		t.Run(scenario, func(t *testing.T) {
+			link := newFixtureLink(t)
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			address := EndpointAddress{ID: protocol.NodeID{2}, Addrs: []json.RawMessage{json.RawMessage(`{"Libp2p":"/ip4/127.0.0.1/tcp/4001"}`)}}
+			if err := link.SetTrust(ctx, address.ID, true); err != nil {
+				t.Fatal(err)
+			}
+			defer link.Disconnect(address.ID)
+			version, hasNode := uint16(protocol.VERSION), true
+			endpoint := wire.Reply{Kind: wire.ReplyEndpoint, Endpoint: &wire.Endpoint{Protocol: &version, SoftwareVersion: &link.softwareVersion, HasNode: &hasNode, Execution: true}}
+			request := protocol.NewRequest(address.ID, protocol.Command{Kind: "snapshot"})
+			conn := &reconnectStreams{}
+			conn.info = peertransport.ConnectionInfo{RemoteID: address.ID, ALPN: wire.NodeALPN, Route: "relay"}
+			ep := &reconnectEndpoint{}
+			ep.connection = conn
+			link.endpoint = ep
+			// Lose the first inspection reply on a freshly authenticated circuit.
+			conn.streams = []*fixtureContextStream{newFixtureStream(nil), newFixtureStream(fixtureFrames(t, endpoint))}
+			want := 1
+			switch scenario {
+			case "reset":
+				want = 3
+				conn.streams = append(conn.streams, newFixtureStream(fixtureFrames(t,
+					wire.Reply{Kind: wire.ReplyReceipt, Receipt: &protocol.Receipt{ID: request.ID}},
+					wire.Reply{Kind: wire.ReplyCompleted, Completed: &wire.Response{Output: &protocol.Output{Kind: "notifications_updated"}}})))
+			case "twice":
+				want = 2
+				conn.streams[1] = newFixtureStream(nil)
+			case "rejected":
+				conn.streams[0] = newFixtureStream(fixtureFrames(t, wire.Reply{Kind: wire.ReplyRejected, Rejected: &protocol.Fault{Code: protocol.ErrorCodeUnavailable, Message: "offline"}}))
+			case "canceled":
+				conn.streams[0].afterRead = func(int) { cancel() }
+			case "direct":
+				conn.info.Route = "p2p"
+			case "lost-receipt":
+				want = 2
+				conn.streams[0], conn.streams[1] = conn.streams[1], conn.streams[0]
+			}
+			admission, err := link.Remote(address).Dispatch(ctx, request)
+			if ep.attempts != 1 || conn.opens != want || (err == nil) != (scenario == "reset") {
+				t.Fatalf("dials = %d, streams = %d (want %d), dispatch = %v", ep.attempts, conn.opens, want, err)
+			}
+			for i, stream := range conn.streams[:want] {
+				kind := wire.CallInspect
+				if (scenario == "reset" || scenario == "lost-receipt") && i == want-1 {
+					kind = wire.CallCommand
+				}
+				var call wire.Envelope
+				if err := wire.Read(bytes.NewReader(stream.written()), &call, false); err != nil || call.Call.Kind != kind {
+					t.Fatalf("stream %d = %s, want %s: %v", i, call.Call.Kind, kind, err)
+				}
+			}
+			if err == nil {
+				if response := <-admission.Completion; response.Fault != nil || response.Output.Kind != "notifications_updated" {
+					t.Fatalf("completion = %#v", response)
+				}
+			}
+		})
+	}
 }
 
 func TestPeerReconnectReportsAgainAfterRecovery(t *testing.T) {

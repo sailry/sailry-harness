@@ -11,6 +11,24 @@ import (
 
 type contextStream = peertransport.Stream
 
+// The logical FIN belongs to the request, including its cancellation budget.
+func finishRequest(ctx context.Context, stream contextStream) error {
+	if s, ok := stream.(interface{ closeWriteContext(context.Context) error }); ok {
+		scoped, cancel := context.WithTimeout(ctx, ioTimeout)
+		defer cancel()
+		return s.closeWriteContext(scoped)
+	}
+	return stream.CloseWrite()
+}
+
+func closeRequest(stream contextStream, failed bool) {
+	if s, ok := stream.(interface{ close(bool) error }); ok && failed {
+		_ = s.close(true)
+		return
+	}
+	_ = stream.Close()
+}
+
 type scopedReader struct {
 	ctx    context.Context
 	stream contextStream
@@ -41,10 +59,19 @@ func (writer scopedWriter) Write(bytes []byte) (int, error) {
 	return writer.stream.WriteContext(writer.ctx, bytes)
 }
 
+// A transport hint changes only the compression threshold, never negotiation.
+func writeLinkFrame(ctx context.Context, stream contextStream, value any, compressed bool) error {
+	writer := scopedWriter{ctx, stream}
+	if hint, ok := stream.(interface{ preferCompactFrames() bool }); ok && hint.preferCompactFrames() {
+		return wire.WriteCompact(writer, value, compressed)
+	}
+	return wire.Write(writer, value, compressed)
+}
+
 func (link *Link) writeCall(ctx context.Context, stream contextStream, call wire.Call, compressed bool) error {
 	scoped, cancel := link.operation(ctx, true)
 	defer cancel()
-	return wire.Write(scopedWriter{scoped, stream}, link.envelope(call), compressed)
+	return writeLinkFrame(scoped, stream, link.envelope(call), compressed)
 }
 
 func (link *Link) readFrame(ctx context.Context, stream contextStream, value any, compressed bool) error {
@@ -66,7 +93,7 @@ func (link *Link) writeReply(ctx context.Context, stream contextStream, reply wi
 	return wire.WriteReply(reply, func(frame wire.Reply) error {
 		scoped, cancel := link.operation(ctx, true)
 		defer cancel()
-		return wire.Write(scopedWriter{scoped, stream}, frame, compressed)
+		return writeLinkFrame(scoped, stream, frame, compressed)
 	})
 }
 

@@ -134,7 +134,7 @@ func TestFailedLivenessCheckKeepsReplacementConnection(t *testing.T) {
 	checked := &libp2pConnection{}
 	replacement := &libp2pConnection{}
 	path := &livenessPath{}
-	probe := &livenessProbe{connection: checked, stream: &libp2pStream{raw: &livenessStream{path: path}}, err: context.DeadlineExceeded}
+	probe := &livenessProbe{connection: checked, retire: func() { _ = path.Close() }}
 	telemetry := &connectionTelemetry{changed: make(chan struct{}), done: make(chan struct{}), cancel: func() {}}
 	slot := &outgoingSlot{ctx: ctx, cancel: cancel, dial: make(chan struct{}, 1), connection: replacement, telemetry: telemetry}
 	link.outgoing[peer] = slot

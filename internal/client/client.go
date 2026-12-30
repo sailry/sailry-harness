@@ -50,6 +50,7 @@ type Client struct {
 	dispatched              func(kind string)
 	retryMu                 sync.Mutex
 	retry                   chan struct{}
+	network                 networkRecovery
 
 	lifecycle             sync.Mutex
 	closing               context.Context

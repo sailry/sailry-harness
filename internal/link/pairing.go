@@ -242,6 +242,21 @@ func (link *Link) InviteFor(ctx context.Context, scope InvitationScope) (*Invita
 	return link.invite(ctx, scope, pairingBootstrap)
 }
 
+func (link *Link) invitationAddress(ctx context.Context) (EndpointAddress, error) {
+	if endpoint, ok := link.endpoint.(interface {
+		invitationAddress(context.Context) (EndpointAddress, error)
+	}); ok {
+		scoped, cancel := link.operation(ctx, true)
+		defer cancel()
+		address, err := endpoint.invitationAddress(scoped)
+		return address, linkNetwork(err)
+	}
+	if err := link.Online(ctx); err != nil {
+		return EndpointAddress{}, err
+	}
+	return link.Address(ctx)
+}
+
 func (link *Link) invite(ctx context.Context, scope InvitationScope, role PairingRole) (*Invitation, error) {
 	if !RemoteAvailable {
 		return nil, remoteUnavailable()
@@ -259,10 +274,7 @@ func (link *Link) invite(ctx context.Context, scope InvitationScope, role Pairin
 	if link.ctx.Err() != nil {
 		return nil, linkNetwork(link.ctx.Err())
 	}
-	if err := link.Online(ctx); err != nil {
-		return nil, err
-	}
-	address, err := link.Address(ctx)
+	address, err := link.invitationAddress(ctx)
 	if err != nil {
 		return nil, err
 	}

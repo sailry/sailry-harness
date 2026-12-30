@@ -33,6 +33,7 @@ type libp2pStream struct {
 	raw     network.Stream
 	owner   context.Context
 	release func()
+	compact bool
 
 	reading chan struct{}
 	data    chan []byte
@@ -54,6 +55,8 @@ type libp2pStream struct {
 }
 
 var _ contextStream = (*libp2pStream)(nil)
+
+func (stream *libp2pStream) preferCompactFrames() bool { return stream.compact }
 
 func newLibp2pStream(raw network.Stream, owner context.Context, release func()) *libp2pStream {
 	stream := &libp2pStream{
@@ -207,13 +210,17 @@ func (stream *libp2pStream) WriteContext(ctx context.Context, data []byte) (int,
 }
 
 func (stream *libp2pStream) CloseWrite() error {
+	return stream.closeWriteContext(context.Background())
+}
+
+func (stream *libp2pStream) closeWriteContext(ctx context.Context) error {
 	if channelClosed(stream.closed) {
 		return io.ErrClosedPipe
 	}
 	if stream.finished.Load() {
 		return nil
 	}
-	_, err := stream.withWriter(context.Background(), func() (int, error) {
+	_, err := stream.withWriter(ctx, func() (int, error) {
 		if stream.finished.Load() {
 			return 0, nil
 		}
@@ -363,6 +370,10 @@ func (stream *libp2pStream) writeRecord(size uint32, data []byte) (int, error) {
 }
 
 func (stream *libp2pStream) Close() error {
+	return stream.close(false)
+}
+
+func (stream *libp2pStream) close(abort bool) error {
 	stream.closeOnce.Do(func() {
 		close(stream.closed)
 		_ = stream.raw.SetWriteDeadline(time.Now())
@@ -371,8 +382,9 @@ func (stream *libp2pStream) Close() error {
 			// A path can also carry pairing and the other Link direction.
 			// Report revocation on this stream without closing the shared path.
 			stream.closeErr = stream.raw.ResetWithError(libp2pRevokedCode)
-		} else if stream.writeErr != nil {
-			// A partial record cannot be resumed as a new record.
+		} else if abort || stream.writeErr != nil {
+			// A failed exchange has nothing left to flush. Close on a lazy
+			// libp2p stream may wait for a handshake on a vanished path.
 			stream.closeErr = stream.raw.Reset()
 		} else {
 			// Flush complete records even if the application never sent FIN.

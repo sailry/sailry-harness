@@ -311,7 +311,7 @@ func TestFramePlain(t *testing.T) {
 func TestFrameSmallNotCompressed(t *testing.T) {
 	for _, size := range []int{1, minimumCompressedBytes - 1} {
 		data := bytes.Repeat([]byte{'x'}, size)
-		prefix, payload, err := encode(data, true)
+		prefix, payload, err := encode(data, true, minimumCompressedBytes)
 		if err != nil || prefix != uint32(size) || !bytes.Equal(payload, data) {
 			t.Fatalf("small frame = %d, %d bytes, %v", prefix, len(payload), err)
 		}
@@ -324,9 +324,14 @@ func TestFrameSmallNotCompressed(t *testing.T) {
 		state ^= state << 5
 		data[index] = byte(state)
 	}
-	prefix, payload, err := encode(data, true)
-	if err != nil || prefix != uint32(len(data)) || !bytes.Equal(payload, data) {
-		t.Fatalf("nonbeneficial compression = %d, %d bytes, %v", prefix, len(payload), err)
+	for _, sample := range []struct {
+		data    []byte
+		minimum int
+	}{{data, minimumCompressedBytes}, {data[:minimumCompactBytes], minimumCompactBytes}} {
+		prefix, payload, err := encode(sample.data, true, sample.minimum)
+		if err != nil || prefix != uint32(len(sample.data)) || !bytes.Equal(payload, sample.data) {
+			t.Fatalf("nonbeneficial compression = %d, %d bytes, %v", prefix, len(payload), err)
+		}
 	}
 }
 
@@ -374,7 +379,7 @@ func TestFrameCompressionNotNegotiated(t *testing.T) {
 	if reader.payload != nil || reader.payloadRead != 0 || stream.Len() == 0 {
 		t.Fatal("read or allocated an unnegotiated compressed payload")
 	}
-	prefix, payload, err := encode(bytes.Repeat([]byte{'x'}, 4096), false)
+	prefix, payload, err := encode(bytes.Repeat([]byte{'x'}, 4096), false, minimumCompressedBytes)
 	if err != nil || prefix&compressedFlag != 0 || len(payload) != 4096 {
 		t.Fatalf("unnegotiated write = %d, %d bytes, %v", prefix, len(payload), err)
 	}

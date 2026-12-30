@@ -40,10 +40,15 @@ func RelayInputAddress(string) string                           { return "" }
 func ResolveNetworkSelection(context.Context, protocol.NetworkSelection, []protocol.NetworkPreset) (protocol.NetworkSelection, error) {
 	return protocol.NetworkSelection{}, remoteUnavailable()
 }
+func (*Link) pairedDialAddress(EndpointAddress) (EndpointAddress, error) {
+	return EndpointAddress{}, remoteUnavailable()
+}
 func libp2pDialAddress(EndpointAddress) (EndpointAddress, error) {
 	return EndpointAddress{}, remoteUnavailable()
 }
 func relayInspectStream(contextStream) bool                                          { return false }
+func (*Link) directListeners(contextStream, []string) EndpointAddress                { return EndpointAddress{} }
+func (*Link) learnListenersLocked(context.Context, EndpointAddress)                  {}
 func (*Link) watchConnectionLAN(context.Context, peertransport.Connection, []string) {}
 
 type PairingClaim struct{}

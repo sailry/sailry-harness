@@ -67,7 +67,7 @@ func (client *Client) watchTopicView(ctx context.Context, topic protocol.Topic) 
 			progressed := false
 			for err == nil {
 				var update protocol.Update
-				if update, err = stream.Next(scoped); err != nil {
+				if update, err = client.nextTopic(scoped, stream, topic.Kind); err != nil {
 					break
 				}
 				observer.mu.Lock()
@@ -98,9 +98,11 @@ func (client *Client) watchTopicView(ctx context.Context, topic protocol.Topic) 
 			if errors.Is(err, io.EOF) {
 				return progressed, io.EOF
 			}
-			if scoped.Err() == nil {
+			// Publish permanent faults only through end below. Notifying here
+			// too lets a reader consume the final view before it is marked final.
+			if scoped.Err() == nil && (err == nil || transient(err)) {
 				observer.mu.Lock()
-				state.Connected, state.Recovering, state.Error = false, err == nil || transient(err), observerFault(err)
+				state.Connected, state.Recovering, state.Error = false, true, observerFault(err)
 				observer.mu.Unlock()
 				observer.notify()
 			}

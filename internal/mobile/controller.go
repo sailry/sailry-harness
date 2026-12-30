@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"maps"
 	"net/url"
-	"slices"
 	"sync"
+	"time"
 
 	"github.com/sailry/sailry-harness/internal/client"
 	"github.com/sailry/sailry-harness/internal/link"
@@ -22,6 +22,13 @@ type controller struct {
 	directories map[protocol.NodeID][]string
 	topology    uint64
 	changing    uint64
+	network     *networkCheck
+	overviews   map[*observation]struct{}
+}
+
+type networkCheck struct {
+	done chan struct{}
+	err  error
 }
 
 type input struct {
@@ -153,14 +160,7 @@ func (owner *controller) invoke(ctx context.Context, runtime *Runtime, handle ui
 		}
 		return nil, err
 	case "network_changed":
-		err := owner.endpoint.NetworkChanged(ctx)
-		owner.mu.Lock()
-		clients := slices.Collect(maps.Values(owner.clients))
-		owner.mu.Unlock()
-		for _, client := range clients {
-			client.Retry()
-		}
-		return nil, err
+		return nil, owner.networkChanged(ctx, owner.endpoint.NetworkChanged)
 	case "connect":
 		route, err := decodePeerRoute(values.Address)
 		if err != nil {
@@ -209,9 +209,63 @@ func (owner *controller) invoke(ctx context.Context, runtime *Runtime, handle ui
 			}
 			return nil, err
 		}
-		return runtime.add(handle, "overview_updates", &observation{observer: observer, clients: clients}, lifetime, cancel)
+		// An overview owns distinct clients, even for routes already in use.
+		// Register it separately so it never replaces a connection's client.
+		view := &observation{observer: observer, clients: clients, overview: owner}
+		owner.mu.Lock()
+		if owner.overviews == nil {
+			owner.overviews = make(map[*observation]struct{})
+		}
+		owner.overviews[view] = struct{}{}
+		owner.mu.Unlock()
+		return runtime.add(handle, "overview_updates", view, lifetime, cancel)
 	}
 	return nil, invalid("unknown controller operation")
+}
+
+// Overlapping foreground and interface notifications share one bounded Link
+// check. Each route then recovers under its own lifetime, not the bridge call.
+func (owner *controller) networkChanged(ctx context.Context, check func(context.Context) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	owner.mu.Lock()
+	if running := owner.network; running != nil {
+		owner.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-running.done:
+			return running.err
+		}
+	}
+	clients := maps.Clone(owner.clients)
+	overviews := maps.Clone(owner.overviews)
+	running := &networkCheck{done: make(chan struct{})}
+	owner.network = running
+	owner.mu.Unlock()
+
+	bounded, cancel := context.WithTimeout(ctx, 8*time.Second)
+	running.err = check(bounded)
+	cancel()
+	owner.mu.Lock()
+	for route, shared := range clients {
+		// Don't interrupt a replacement registered while Link was probing.
+		if owner.clients[route] == shared {
+			shared.NetworkChanged()
+		}
+	}
+	for view := range overviews {
+		if _, live := owner.overviews[view]; live {
+			for _, shared := range view.clients {
+				shared.NetworkChanged()
+			}
+		}
+	}
+	owner.network = nil
+	close(running.done)
+	owner.mu.Unlock()
+	return running.err
 }
 
 // Metadata preserves the actual resource identity and the authenticated entry.

@@ -29,18 +29,33 @@ import (
 )
 
 type libp2pRelayCounter struct {
-	connections atomic.Int64
-	connects    atomic.Int64
+	connections   atomic.Int64
+	connects      atomic.Int64
+	beforeConnect func()
+	beforeReserve func()
 }
 
-func (*libp2pRelayCounter) AllowReserve(peer.ID, ma.Multiaddr) bool { return true }
+func (counter *libp2pRelayCounter) AllowReserve(peer.ID, ma.Multiaddr) bool {
+	if counter.beforeReserve != nil {
+		counter.beforeReserve()
+	}
+	return true
+}
 
 func (counter *libp2pRelayCounter) AllowConnect(peer.ID, ma.Multiaddr, peer.ID) bool {
 	counter.connects.Add(1)
+	if counter.beforeConnect != nil {
+		counter.beforeConnect()
+	}
 	return true
 }
 
 func startLibp2pTestRelay(t *testing.T, seed byte) (string, *libp2pRelayCounter) {
+	t.Helper()
+	return startLibp2pTestRelayWithHooks(t, seed, &libp2pRelayCounter{})
+}
+
+func startLibp2pTestRelayWithHooks(t *testing.T, seed byte, counter *libp2pRelayCounter) (string, *libp2pRelayCounter) {
 	t.Helper()
 	identity := libp2pTestIdentity(seed)
 	secret := ed25519.NewKeyFromSeed(identity.seed[:])
@@ -57,7 +72,6 @@ func startLibp2pTestRelay(t *testing.T, seed byte) (string, *libp2pRelayCounter)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = host.Close() })
-	counter := &libp2pRelayCounter{}
 	host.Network().Notify(&network.NotifyBundle{
 		ConnectedF: func(network.Network, network.Conn) { counter.connections.Add(1) },
 	})
@@ -73,6 +87,77 @@ func startLibp2pTestRelay(t *testing.T, seed byte) (string, *libp2pRelayCounter)
 		t.Fatalf("relay did not bind only loopback TCP: %v", host.Addrs())
 	}
 	return fmt.Sprintf("%s/p2p/%s", host.Addrs()[0], host.ID()), counter
+}
+
+func TestRelayNetworkChangeDuringReservation(t *testing.T) {
+	for _, candidate := range []bool{false, true} {
+		t.Run(fmt.Sprintf("candidate=%t", candidate), func(t *testing.T) {
+			testMovedReservation(t, candidate)
+		})
+	}
+}
+
+func testMovedReservation(t *testing.T, candidate bool) {
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+	pending := make(chan chan struct{})
+	relay, _ := startLibp2pTestRelayWithHooks(t, 32, &libp2pRelayCounter{beforeReserve: func() {
+		respond := make(chan struct{})
+		select {
+		case pending <- respond:
+		case <-ctx.Done():
+			return
+		}
+		select {
+		case <-respond:
+		case <-ctx.Done():
+		}
+	}})
+	scope := NetworkScope{Bind: "127.0.0.1:0", Internet: true}
+	if !candidate {
+		scope.Relays = []string{relay}
+	}
+	host := bindLibp2pTestNode(t, ctx, scope, libp2pTestIdentity(33), nil)
+	ep := host.endpoint.(*libp2pEndpoint)
+	selected := make(chan error, 1)
+	if candidate {
+		go func() { selected <- ep.SetRelays(ctx, []string{relay}) }()
+	}
+	var old chan struct{}
+	select {
+	case old = <-pending:
+	case <-ctx.Done():
+		t.Fatal("missing initial reservation")
+	}
+	// The caller stops waiting before the old route's success arrives.
+	probe, stop := context.WithTimeout(ctx, 50*time.Millisecond)
+	defer stop()
+	// Direct remains available while a new relay is only a candidate.
+	if err := ep.NetworkChange(probe); (err == nil) != candidate {
+		t.Fatalf("unexpected readiness during reservation: %v", err)
+	}
+	close(old)
+	select {
+	case current := <-pending:
+		addr, err := ep.Address(ctx)
+		if err != nil || len(libp2pAddressHints(t, addr, "relay")) != 0 {
+			t.Fatal("old reservation was published after a network change")
+		}
+		close(current)
+	case err := <-selected:
+		t.Fatalf("published a candidate from the old network: %v", err)
+	case <-ctx.Done():
+		t.Fatal("missing reservation on new route")
+	}
+	if candidate {
+		if err := <-selected; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := host.Online(ctx); err != nil {
+		t.Fatal(err)
+	}
+	waitLibp2pTestAddress(t, ctx, host, "relay")
 }
 
 type libp2pTestHandler struct {

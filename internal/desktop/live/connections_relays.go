@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -138,13 +139,23 @@ func (r *Runtime) connectionPickerActive(picker *connectionPicker) bool {
 func (r *Runtime) connectionPickerFrame(c *ui.Context, picker *connectionPicker) {
 	model := r.App.Settings.Model
 	index, address := picker.draft(model)
-	if selected, err := picker.draftSelection(index, address); picker.custom(index) && err == nil {
-		r.startConnectionRelayLookup(picker, selected, connectionRelayDebounce, false)
+	selected, err := picker.draftSelection(index, address)
+	if picker.custom(index) && err == nil {
+		lookup := r.startConnectionRelayLookup(picker, selected, connectionRelayDebounce, false)
+		if lookup.ready && lookup.err == nil {
+			selected = lookup.result
+		}
 	} else {
 		picker.cancelLookup()
 	}
+	// An installer configures a different machine. Only local editing and
+	// sharing can use this desktop's registration, never a draft or a ping.
+	var statusKey string
+	if picker.editor != nil || model.Sharing() {
+		statusKey = connectionRelayStatusKey(r.network.localRelayStatus(), selected)
+	}
 	choices := make([]settings.RelayChoice, 0, len(picker.choices))
-	for _, choice := range picker.choices {
+	for i, choice := range picker.choices {
 		value := settings.RelayChoice{Label: choice.label.Label, Pending: choice.pending, Millis: choice.millis, Custom: choice.id == "custom"}
 		if choice.label.Label == "" {
 			value.LabelKey = "pairing_relay_selected"
@@ -156,6 +167,12 @@ func (r *Runtime) connectionPickerFrame(c *ui.Context, picker *connectionPicker)
 		} else if translated := choice.label.Locales[i18n.Match(c.Locale())]; translated != "" {
 			value.Label = translated
 		}
+		if i == index && statusKey != "" {
+			if value.LabelKey != "" {
+				value.Label, value.LabelKey = i18n.T(c, value.LabelKey), ""
+			}
+			value.Label += "  (" + i18n.T(c, statusKey) + ")"
+		}
 		choices = append(choices, value)
 	}
 	if picker.editor != nil {
@@ -163,6 +180,25 @@ func (r *Runtime) connectionPickerFrame(c *ui.Context, picker *connectionPicker)
 	} else {
 		model.ConnectionRelays = choices
 	}
+}
+
+func connectionRelayStatusKey(status link.RelayStatus, selected protocol.NetworkSelection) string {
+	if selected.Kind != "custom" || len(status.Relays) == 0 {
+		return ""
+	}
+	payload, ok := detail[protocol.NetworkSelectionCustomPayload](selected.Data)
+	if !ok || len(payload.Relays) != len(status.Relays) {
+		return ""
+	}
+	for _, relay := range status.Relays {
+		if !slices.Contains(payload.Relays, relay) {
+			return ""
+		}
+	}
+	if status.Registered == 0 {
+		return "connection_connecting"
+	}
+	return "pairing_relay_ready"
 }
 
 func (picker *connectionPicker) cancelLookup() {

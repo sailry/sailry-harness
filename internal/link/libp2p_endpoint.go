@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/netip"
 	"slices"
 	"sync"
 
@@ -30,13 +31,14 @@ import (
 )
 
 type libp2pEndpoint struct {
-	host          host.Host
-	id            protocol.NodeID
-	ctx           context.Context
-	cancel        context.CancelFunc
-	gater         libp2pRelayGater
-	lanInterfaces func() ([]net.Addr, error)
-	notify        network.NotifyBundle
+	host           host.Host
+	id             protocol.NodeID
+	ctx            context.Context
+	cancel         context.CancelFunc
+	gater          libp2pRelayGater
+	lanInterfaces  func() ([]net.Addr, error)
+	relayHintScope func(netip.Addr) bool // nil uses the public Internet policy
+	notify         network.NotifyBundle
 
 	mu                sync.Mutex
 	connections       map[*libp2pConnection]struct{}
@@ -165,6 +167,25 @@ func (endpoint *libp2pEndpoint) Address(ctx context.Context) (peertransport.Addr
 	}
 	relays := liveLibp2pRelays(endpoint.activeRelays)
 	endpoint.mu.Unlock()
+	return encodeLibp2pAddress(endpoint.id, relays, endpoint.directAddresses()), nil
+}
+
+// Collect local hints first, then take one confirmed relay snapshot. A
+// disconnect between Online and Address must not yield a LAN-only invitation
+// when the desktop requires a relay.
+func (endpoint *libp2pEndpoint) invitationAddress(ctx context.Context) (peertransport.Address, error) {
+	if err := ctx.Err(); err != nil {
+		return peertransport.Address{}, err
+	}
+	direct := endpoint.directAddresses()
+	relays, err := endpoint.readyRelays(ctx)
+	if err != nil {
+		return peertransport.Address{}, err
+	}
+	return encodeLibp2pAddress(endpoint.id, relays, direct), nil
+}
+
+func (endpoint *libp2pEndpoint) directAddresses() []ma.Multiaddr {
 	// Resolve wildcard listeners against current interfaces via lanInterfaces
 	// (anet on Android, avoiding blocked netlink_route_socket bind calls),
 	// rather than waiting for the host's periodic address update.
@@ -174,7 +195,7 @@ func (endpoint *libp2pEndpoint) Address(ctx context.Context) (peertransport.Addr
 	}
 	direct := append(local, endpoint.host.Addrs()...)
 	slices.SortFunc(direct, ma.Multiaddr.Compare)
-	return encodeLibp2pAddress(endpoint.id, relays, direct), nil
+	return direct
 }
 
 func (endpoint *libp2pEndpoint) interfaceMultiaddrs() []ma.Multiaddr {
@@ -209,10 +230,15 @@ func (endpoint *libp2pEndpoint) Online(ctx context.Context) error {
 }
 
 func (endpoint *libp2pEndpoint) NetworkChange(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	endpoint.mu.Lock()
 	// Link.NetworkChanged already inspects each outgoing session for liveness.
 	endpoint.wakeLANLocked(true)
-	for _, relay := range endpoint.activeRelays {
+	// A candidate can be reserving on the old interface while SetRelays
+	// waits for it. Its stale reply must not publish a new selection.
+	for relay := range endpoint.reservations {
 		relay.refresh()
 	}
 	endpoint.mu.Unlock()

@@ -7,12 +7,7 @@ func (link *Link) WatchPeers(ctx context.Context, callback func()) error {
 		return invalidLink("peer observer callback is required")
 	}
 	for {
-		link.mu.Lock()
-		if link.peerChanged == nil {
-			link.peerChanged = make(chan struct{})
-		}
-		changed := link.peerChanged
-		link.mu.Unlock()
+		changed := link.peersChanged()
 		callback()
 		select {
 		case <-ctx.Done():
@@ -22,6 +17,15 @@ func (link *Link) WatchPeers(ctx context.Context, callback func()) error {
 		case <-changed:
 		}
 	}
+}
+
+func (link *Link) peersChanged() <-chan struct{} {
+	link.mu.Lock()
+	defer link.mu.Unlock()
+	if link.peerChanged == nil {
+		link.peerChanged = make(chan struct{})
+	}
+	return link.peerChanged
 }
 
 func (link *Link) notifyPeers() {

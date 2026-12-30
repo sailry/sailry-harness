@@ -503,8 +503,15 @@ func (c *Client) consumeConversation(w *conversationWatch, sub link.Subscription
 	joined := make(chan struct{})
 	go func() {
 		defer close(joined)
+		// Each new conversation subscription starts with a snapshot. Bound
+		// only that first frame: a quiet established session is normal.
+		initial, stop := context.WithTimeout(ctx, initialObservationTimeout)
+		update, err := c.nextUpdate(initial, sub, nil)
+		if initial.Err() != nil && ctx.Err() == nil && interruptedRead(err) {
+			err = fault(protocol.ErrorCodeUnavailable, "conversation snapshot timed out")
+		}
+		stop()
 		for {
-			update, err := sub.Next(ctx)
 			select {
 			case stream <- conversationIncoming{update, err}:
 			case <-ctx.Done():
@@ -513,6 +520,7 @@ func (c *Client) consumeConversation(w *conversationWatch, sub link.Subscription
 			if err != nil {
 				return
 			}
+			update, err = c.nextUpdate(ctx, sub, nil)
 		}
 	}()
 	var restoreDone chan struct{}

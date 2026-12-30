@@ -4,7 +4,9 @@ package link
 
 import (
 	"context"
+	"errors"
 	"slices"
+	"time"
 
 	ma "github.com/multiformats/go-multiaddr"
 	"github.com/sailry/sailry-harness/internal/link/peertransport"
@@ -42,19 +44,12 @@ func (link *Link) pairSelected(ctx context.Context, encoded string, relays []str
 	if err != nil {
 		return EndpointAddress{}, err
 	}
-	scoped, cancel := link.operation(ctx, true)
-	var connection peertransport.Connection
-	if endpoint, ok := link.endpoint.(*libp2pEndpoint); ok && relays != nil {
-		connection, err = endpoint.connect(scoped, dialAddress, wire.PairALPN, selected)
-	} else {
-		connection, err = link.endpoint.Connect(scoped, dialAddress, wire.PairALPN)
-	}
-	cancel()
+	connection, err := link.dialPairing(ctx, dialAddress, selected)
 	if err != nil {
 		return EndpointAddress{}, linkNetwork(err)
 	}
 	defer connection.Close(0, "pairing finished")
-	scoped, cancel = link.operation(ctx, true)
+	scoped, cancel := link.operation(ctx, true)
 	info, err := connection.Info(scoped)
 	cancel()
 	if err != nil || info.RemoteID != ticket.Address.ID || info.ALPN != wire.PairALPN {
@@ -117,6 +112,42 @@ func (link *Link) pairSelected(ctx context.Context, encoded string, relays []str
 		link.paired(ticket.Address.ID)
 	}
 	return ticket.Address, nil
+}
+
+// A route can disappear between PIN redemption and the first dial. Retry
+// just the transport once inside the original dial budget, never redemption,
+// identity/path validation or a stream that may already have sent a claim.
+func (link *Link) dialPairing(ctx context.Context, address EndpointAddress, selected []libp2pRelaySpec) (peertransport.Connection, error) {
+	dial, cancel := link.operation(ctx, true)
+	defer cancel()
+	started := time.Now()
+	for attempt := 0; ; attempt++ {
+		if err := dial.Err(); err != nil {
+			return nil, err
+		}
+		var conn peertransport.Connection
+		var err error
+		if endpoint, ok := link.endpoint.(*libp2pEndpoint); ok && selected != nil {
+			conn, err = endpoint.connect(dial, address, wire.PairALPN, selected)
+		} else {
+			conn, err = link.endpoint.Connect(dial, address, wire.PairALPN)
+		}
+		if err == nil {
+			return conn, nil
+		}
+		var fault *protocol.Fault
+		if errors.As(err, &fault) || errors.Is(err, context.Canceled) {
+			return nil, err
+		}
+		if attempt != 0 || dial.Err() != nil || !pairingNetworkRetryable(err) {
+			var outage linkOutage
+			outage.failed(ctx, "pairing", "dial", linkFailureReason(err), started)
+			return nil, err
+		}
+		waiting, release := link.timeoutContext(dial, pairingRetryDelay)
+		<-waiting.Done()
+		release()
+	}
 }
 
 func pairingAddressOnNetwork(address EndpointAddress, selected []libp2pRelaySpec) (EndpointAddress, error) {

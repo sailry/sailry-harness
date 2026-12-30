@@ -265,6 +265,8 @@ func TestPairingPINRedemptionRecovery(t *testing.T) {
 		{name: "lost_response", failure: io.EOF, retry: true},
 		{name: "connection_reset", failure: &net.OpError{Op: "read", Net: "tcp", Err: syscall.ECONNRESET}, retry: true},
 		{name: "connection_refused", failure: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ECONNREFUSED}, retry: true},
+		{name: "network_changed", failure: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.ENETUNREACH}, retry: true},
+		{name: "route_changed", failure: &net.OpError{Op: "dial", Net: "tcp", Err: syscall.EHOSTUNREACH}, retry: true},
 		{name: "timeout", failure: &net.OpError{Op: "read", Net: "tcp", Err: context.DeadlineExceeded}, retry: true},
 		{name: "temporary_dns", failure: &net.DNSError{IsTemporary: true}, retry: true},
 		{name: "interrupted_body", status: 200, body: `{"ticket":"opaque`, readFailure: io.ErrUnexpectedEOF, retry: true},

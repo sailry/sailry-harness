@@ -27,12 +27,22 @@ func NewReader(compressed bool) *Reader {
 }
 
 func Write(stream io.Writer, value any, compressed bool) error {
+	return write(stream, value, compressed, minimumCompressedBytes)
+}
+
+// WriteCompact trades some CPU for fewer bytes on constrained paths. It uses
+// the same negotiated format and bounded encoder, even for sub-KiB frames.
+func WriteCompact(stream io.Writer, value any, compressed bool) error {
+	return write(stream, value, compressed, minimumCompactBytes)
+}
+
+func write(stream io.Writer, value any, compressed bool, minimum int) error {
 	data, err := json.Marshal(value)
 	if err != nil {
 		return invalid()
 	}
 	defer clear(data)
-	prefix, payload, err := encode(data, compressed)
+	prefix, payload, err := encode(data, compressed, minimum)
 	if err != nil {
 		return err
 	}

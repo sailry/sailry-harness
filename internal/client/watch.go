@@ -140,6 +140,7 @@ func (client *Client) interruptible(ctx context.Context) (context.Context, conte
 
 func (client *Client) Close() error {
 	client.abort()
+	client.stopNetworkChecks()
 	client.closePluginStatusObservers()
 	client.lifecycle.Lock()
 	if client.closed {
@@ -215,6 +216,18 @@ func (client *Client) openObservation(ctx context.Context) (*observation, error)
 	// so stacked transport timeouts cannot stall startup for 30+ seconds.
 	attemptCtx, cancel := context.WithTimeout(ctx, initialObservationTimeout)
 	defer cancel()
+	subscription, resuming, err := client.subscribeNode(attemptCtx)
+	var watch *observation
+	if err == nil {
+		watch, err = client.initializeObservation(attemptCtx, subscription, resuming)
+	}
+	if attemptCtx.Err() != nil && ctx.Err() == nil && interruptedRead(err) {
+		return nil, fault(protocol.ErrorCodeUnavailable, "observation handshake timed out")
+	}
+	return watch, err
+}
+
+func (client *Client) subscribeNode(attemptCtx context.Context) (link.Subscription, bool, error) {
 	client.mu.RLock()
 	cursor, user, canResume := client.project.ResumeState()
 	skipResume := client.noResume
@@ -241,13 +254,7 @@ func (client *Client) openObservation(ctx context.Context) (*observation, error)
 	} else {
 		subscription, err = client.transport.Subscribe(attemptCtx, protocol.Topic{Kind: "node"})
 	}
-	if err != nil {
-		if attemptCtx.Err() != nil && ctx.Err() == nil {
-			return nil, fault(protocol.ErrorCodeUnavailable, "observation handshake timed out")
-		}
-		return nil, err
-	}
-	return client.initializeObservation(attemptCtx, subscription, resuming)
+	return subscription, resuming, err
 }
 
 func (client *Client) initializeObservation(ctx context.Context, subscription link.Subscription, resuming bool) (*observation, error) {
@@ -256,11 +263,23 @@ func (client *Client) initializeObservation(ctx context.Context, subscription li
 	update, err := subscription.Next(initialCtx)
 	if err != nil {
 		subscription.Close()
-		if initialCtx.Err() != nil && ctx.Err() == nil {
+		if initialCtx.Err() != nil && ctx.Err() == nil && interruptedRead(err) {
 			err = fault(protocol.ErrorCodeUnavailable, "initial snapshot timed out")
 		}
 		return nil, err
 	}
+	watch, err := client.acceptObservation(initialCtx, subscription, resuming, update)
+	if initialCtx.Err() != nil && ctx.Err() == nil && interruptedRead(err) {
+		err = fault(protocol.ErrorCodeUnavailable, "initial snapshot timed out")
+	}
+	return watch, err
+}
+
+func (client *Client) acceptObservation(ctx context.Context, subscription link.Subscription, resuming bool, update protocol.Update) (*observation, error) {
+	var err error
+	client.retryMu.Lock()
+	client.network.nodePending = false
+	client.retryMu.Unlock()
 	client.mu.Lock()
 	if client.project.generation == ^uint64(0) {
 		client.mu.Unlock()
@@ -270,19 +289,19 @@ func (client *Client) initializeObservation(ctx context.Context, subscription li
 	generation := client.project.generation + 1
 	// A resume can return a full snapshot after a restore. Its cursor may
 	// precede the cache, so only incremental replies retain the old cursor.
+	unchanged := false
 	if resuming && update.Kind == "events" {
 		err = client.project.ReconnectResume(generation)
+		// A foreground handoff at the same cursor must not serialize the
+		// full projection to the UI or invalidate its in-memory edits.
+		batch, decodeErr := payload[protocol.UpdateEventsPayload](update.Data)
+		unchanged = client.connected && client.err == nil && decodeErr == nil && len(batch.Events) == 0
 	} else {
 		err = client.project.Reconnect(generation)
 	}
 	client.mu.Unlock()
-	if err != nil {
-		subscription.Close()
-		return nil, err
-	}
-	_, err = client.apply(initialCtx, generation, update)
-	if err != nil && initialCtx.Err() != nil && ctx.Err() == nil {
-		err = fault(protocol.ErrorCodeUnavailable, "initial snapshot timed out")
+	if err == nil && !unchanged {
+		_, err = client.apply(ctx, generation, update)
 	}
 	if err != nil {
 		subscription.Close()
@@ -305,8 +324,15 @@ func (client *Client) apply(ctx context.Context, generation uint64, update proto
 		return applied, err
 	}
 	if applied == Recover {
-		output, err := client.read(ctx, protocol.Command{Kind: "snapshot"})
+		// No Next is outstanding during gap repair. A lost read here must
+		// also return control to the single reconnect owner.
+		repair, cancel := context.WithTimeout(ctx, initialObservationTimeout)
+		defer cancel()
+		output, err := client.read(repair, protocol.Command{Kind: "snapshot"})
 		if err != nil {
+			if repair.Err() != nil && ctx.Err() == nil && interruptedRead(err) {
+				err = fault(protocol.ErrorCodeUnavailable, "snapshot recovery timed out")
+			}
 			return applied, err
 		}
 		if output.Kind != "snapshot" {
@@ -380,7 +406,17 @@ func (client *Client) observe(watch *observation) {
 		} else {
 			wake = client.retried()
 			var update protocol.Update
-			if update, err = subscription.Next(watch.context); err == nil {
+			var replacement *observation
+			update, replacement, err = client.nextObservation(watch.context, subscription)
+			if replacement != nil {
+				_ = subscription.Close()
+				replacement.cancel()
+				subscription, generation = replacement.subscription, replacement.generation
+				delay = 250 * time.Millisecond
+				client.changed()
+				continue
+			}
+			if err == nil {
 				var applied Apply
 				if applied, err = client.apply(watch.context, generation, update); err == nil {
 					if applied != Ignored {
@@ -414,11 +450,15 @@ func (client *Client) observe(watch *observation) {
 }
 
 // Retry ends every current reconnect wait of this Client, so each lost
-// observation redials now with its backoff reset. Controllers call it after
-// Link has verified its connections on a network change or foreground return.
+// observation redials now with its backoff reset. It does not interrupt an
+// active subscription; NetworkChanged additionally checks those reads.
 func (client *Client) Retry() {
 	client.retryMu.Lock()
 	defer client.retryMu.Unlock()
+	client.retryLocked()
+}
+
+func (client *Client) retryLocked() {
 	if client.retry != nil {
 		close(client.retry)
 	}

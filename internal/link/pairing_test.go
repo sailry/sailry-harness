@@ -7,7 +7,9 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/sailry/sailry-harness/internal/link/peertransport"
@@ -218,6 +220,84 @@ func TestPairingReplacesLegacyHintsWithoutChangingSelection(t *testing.T) {
 	relays, err := NetworkRelayURLs(ctx, *service.NetworkSelection())
 	if err != nil || len(relays) != 1 || relays[0] != fixtureRelayTCP {
 		t.Fatalf("raw pairing changed the claimant's selection: %v, %v", relays, err)
+	}
+}
+
+type interruptedPairEndpoint struct {
+	fixturePairEndpoint
+	attempts   int
+	failure    error
+	persistent bool
+}
+
+func (ep *interruptedPairEndpoint) Connect(ctx context.Context, address EndpointAddress, alpn string) (peertransport.Connection, error) {
+	ep.attempts++
+	if (ep.attempts == 1 || ep.persistent) && ep.failure != nil {
+		return nil, ep.failure
+	}
+	return ep.fixturePairEndpoint.Connect(ctx, address, alpn)
+}
+
+func TestPairingTransientDialBeforeClaim(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		failure  error
+		attempts int
+		want     protocol.ErrorCode
+	}{
+		{"recover", syscall.ECONNRESET, 2, ""},
+		{"offline", syscall.ENETUNREACH, 2, protocol.ErrorCodeUnavailable},
+		{"deadline", syscall.EHOSTUNREACH, 1, protocol.ErrorCodeUnavailable},
+		{"cancel", context.Canceled, 1, protocol.ErrorCodeUnavailable},
+		{"forbidden", pairingRejected(), 1, protocol.ErrorCodePermissionDenied},
+		{"path_mismatch", &protocol.Fault{Code: protocol.ErrorCodeUnavailable}, 1, protocol.ErrorCodeUnavailable},
+		{"identity", nil, 1, protocol.ErrorCodePermissionDenied},
+		{"lost_reply", nil, 1, protocol.ErrorCodeOutcomeUnknown},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				link := newFixtureLink(t)
+				link.timeout = context.WithTimeout
+				remote := EndpointAddress{ID: protocol.NodeID{2}, Addrs: []json.RawMessage{json.RawMessage(`{"Libp2p":"` + fixtureRelayTCP + `/p2p-circuit"}`)}}
+				ticket, err := json.Marshal(pairingTicket{Role: PairingRemote, Version: 1, Address: remote, Token: pairingToken{1}, ExpiresAtMS: 1})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var reply bytes.Buffer
+				hasNode := true
+				if tc.name != "lost_reply" {
+					if err := wire.Write(&reply, pairingResult{HasNode: &hasNode}, false); err != nil {
+						t.Fatal(err)
+					}
+				}
+				stream := newFixtureStream(reply.Bytes())
+				stream.stopOnce.Do(func() { close(stream.stopped) })
+				conn := &fixtureConnection{info: peertransport.ConnectionInfo{RemoteID: remote.ID, ALPN: wire.PairALPN}, stream: stream}
+				if tc.name == "identity" {
+					conn.info.RemoteID = protocol.NodeID{9}
+				}
+				ep := &interruptedPairEndpoint{failure: tc.failure, persistent: tc.name == "offline"}
+				ep.connection = conn
+				link.endpoint = ep
+				ctx := t.Context()
+				if tc.name == "deadline" {
+					var cancel context.CancelFunc
+					ctx, cancel = context.WithTimeout(ctx, pairingRetryDelay/2)
+					defer cancel()
+				}
+				paired, err := link.PairRemoteTicket(ctx, string(ticket))
+				if ep.attempts != tc.attempts {
+					t.Fatalf("dials=%d, want %d; pairing error=%v", ep.attempts, tc.attempts, err)
+				}
+				if tc.want != "" {
+					if err == nil || faultValue(err).Code != tc.want {
+						t.Fatalf("got %v, want %s", err, tc.want)
+					}
+				} else if err != nil || paired.ID != remote.ID || !addressIncludes(ep.dialed, remote) || !stream.finished {
+					t.Fatalf("did not complete the original pairing: %v", err)
+				}
+			})
+		})
 	}
 }
 

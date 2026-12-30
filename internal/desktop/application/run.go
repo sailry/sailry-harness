@@ -147,6 +147,11 @@ func runInterface(ctx context.Context, cancel context.CancelFunc, config Options
 		// A schedule that became due during sleep fires at the wake.
 		defer mygo.Power.OnResume(backend.Node.CheckSchedules)()
 	}
+	if backend.Network != nil {
+		// Route notifications are hints, not proof that a relay is reachable.
+		defer mygo.Network.OnChanged(func(mygo.NetworkStatus) { backend.Network.NetworkChanged() })()
+		defer mygo.Power.OnResume(backend.Network.NetworkChanged)()
+	}
 	var notifier *live.Notifier
 	if backend.Client != nil && !options.Demo {
 		notifier = live.NewNotifier(backend.Client, backend.Preferences)

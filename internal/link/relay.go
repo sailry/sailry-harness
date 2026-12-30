@@ -12,7 +12,7 @@ func (link *Link) identity() protocol.NodeID {
 	return link.nodeID
 }
 
-func (link *Link) relay(ctx context.Context, peer protocol.NodeID, incoming contextStream, envelope wire.Envelope, compressed bool) error {
+func (link *Link) relay(ctx context.Context, peer protocol.NodeID, incoming contextStream, envelope wire.Envelope, compressed bool) (err error) {
 	target := *envelope.Target
 	if !link.ownShell(ctx, peer) || !link.directHost(ctx, target) {
 		return link.reject(ctx, incoming, protocol.Fault{Code: protocol.ErrorCodePermissionDenied, Message: "resource route is unavailable"})
@@ -54,20 +54,18 @@ func (link *Link) relay(ctx context.Context, peer protocol.NodeID, incoming cont
 	if err != nil {
 		return link.reject(ctx, incoming, faultValue(linkNetwork(err)))
 	}
-	defer outgoing.Close()
+	defer func() { closeRequest(outgoing, err != nil) }()
 	forward := link.envelope(envelope.Call)
 	forward.RawData = envelope.RawData
 	// The target is now reached directly. A second relay hop is never encoded.
 	writing, finishWrite := link.operation(scoped, true)
-	err = wire.Write(scopedWriter{writing, outgoing}, forward, targetCompressed)
+	err = writeLinkFrame(writing, outgoing, forward, targetCompressed)
+	if err == nil && envelope.Call.Kind != wire.CallOpenStream {
+		err = linkNetwork(finishRequest(writing, outgoing))
+	}
 	finishWrite()
 	if err != nil {
 		return err
-	}
-	if envelope.Call.Kind != wire.CallOpenStream {
-		if err := outgoing.CloseWrite(); err != nil {
-			return linkNetwork(err)
-		}
 	}
 	if envelope.Call.Kind == wire.CallOpenStream {
 		frame, err := link.readRelayFrame(scoped, outgoing, wire.NewReader(targetCompressed))
@@ -197,5 +195,5 @@ func (link *Link) readRelayFrame(ctx context.Context, stream contextStream, read
 func (link *Link) writeRelayFrame(ctx context.Context, stream contextStream, frame json.RawMessage, compressed bool) error {
 	scoped, cancel := link.operation(ctx, true)
 	defer cancel()
-	return wire.Write(scopedWriter{scoped, stream}, frame, compressed)
+	return writeLinkFrame(scoped, stream, frame, compressed)
 }

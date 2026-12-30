@@ -39,6 +39,8 @@ type Network struct {
 	callbacks    map[uint64]func()
 	callback     uint64
 	workers      sync.WaitGroup
+	routeChanges chan struct{}
+	relayStatus  link.RelayStatus
 	closed       bool
 }
 
@@ -46,6 +48,25 @@ func NewNetwork(ctx context.Context, local *client.Client, endpoint *link.Link) 
 	ctx, cancel := context.WithCancel(ctx)
 	network := &Network{local: local, endpoint: endpoint, ctx: ctx, cancel: cancel, peers: map[protocol.NodeID]*networkPeer{}, callbacks: map[uint64]func(){}}
 	if endpoint != nil {
+		network.routeChanges = make(chan struct{}, 1)
+		network.workers.Go(func() {
+			endpoint.WatchRelayStatus(ctx, func(status link.RelayStatus) {
+				network.mu.Lock()
+				network.relayStatus = status
+				network.mu.Unlock()
+				network.changed()
+			})
+		})
+		network.workers.Go(func() {
+			for ctx.Err() == nil {
+				select {
+				case <-ctx.Done():
+					return
+				case <-network.routeChanges:
+					_ = endpoint.NetworkChanged(ctx)
+				}
+			}
+		})
 		network.workers.Add(2)
 		go func() {
 			defer network.workers.Done()
@@ -66,6 +87,24 @@ func NewNetwork(ctx context.Context, local *client.Client, endpoint *link.Link) 
 		}()
 	}
 	return network
+}
+
+// NetworkChanged runs on the UI thread. Keep at most one follow-up check
+// while the previous route's connections and reservations are being verified.
+func (network *Network) NetworkChanged() {
+	select {
+	case network.routeChanges <- struct{}{}:
+	default:
+	}
+}
+
+func (network *Network) localRelayStatus() link.RelayStatus {
+	if network == nil {
+		return link.RelayStatus{}
+	}
+	network.mu.Lock()
+	defer network.mu.Unlock()
+	return network.relayStatus
 }
 
 func (network *Network) onChange(callback func()) func() {

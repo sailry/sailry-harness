@@ -106,7 +106,7 @@ func (c *Client) observeCommands(w *commandsWatch) {
 		subscription, err := c.transport.Subscribe(w.ctx, protocol.Topic{Kind: "commands", Data: w.session})
 		if err == nil {
 			for w.ctx.Err() == nil {
-				update, e := subscription.Next(w.ctx)
+				update, e := c.nextUpdate(w.ctx, subscription, nil)
 				err = e
 				if err != nil {
 					break

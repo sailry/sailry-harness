@@ -150,6 +150,20 @@ func customRelayAddrs(data any) []string {
 	return nil
 }
 
+// pairedDialAddress adds the current private relays to this dial only. They
+// are not peer advertisements and must not enter the stored peer address.
+func (link *Link) pairedDialAddress(address EndpointAddress) (EndpointAddress, error) {
+	selection := link.NetworkSelection()
+	if selection == nil || selection.Kind != "custom" {
+		return libp2pDialAddress(address)
+	}
+	candidate, err := CandidateAddress(address, *selection)
+	if err != nil {
+		return EndpointAddress{}, err
+	}
+	return libp2pDialAddress(candidate)
+}
+
 func libp2pDialAddress(address EndpointAddress) (EndpointAddress, error) {
 	result := EndpointAddress{ID: address.ID}
 	var direct []json.RawMessage

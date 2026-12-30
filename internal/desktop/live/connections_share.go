@@ -170,9 +170,6 @@ func (r *Runtime) shareOnNetwork(ctx context.Context, selected protocol.NetworkS
 			if current() {
 				state.shareChange, state.shareChangeKey = nil, ""
 				r.App.Settings.Share = settings.ShareState{Kind: "preparing"}
-				if selected.Kind == "custom" {
-					kit.Toast(c, kit.Done, i18n.T(c, "pairing_relay_ready"))
-				}
 			}
 		})
 		session, err := endpoint.ShareForRole(ctx, origin, role)

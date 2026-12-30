@@ -196,6 +196,12 @@ func TestLibp2pLANUpgradePreservesRelayStream(t *testing.T) {
 				if _, err := address.ValueForProtocol(protocol); err != nil {
 					t.Fatalf("wrong direct transport: %s", address)
 				}
+				check, stop := context.WithTimeout(ctx, 3*time.Second)
+				defer stop()
+				updated := awaitLANAddress(t, check, controller, encodeLibp2pAddress(nodeID.ID(), nil, []ma.Multiaddr{address}))
+				if !addressIncludes(updated, stored[0]) {
+					t.Fatal("LAN upgrade discarded the working relay")
+				}
 			}
 			finishLANTestStream(t, ctx, newStream, "new", "new")
 			if old.raw.Conn().IsClosed() || libp2pRouteOf(old.raw.Conn()) != "relay" {
