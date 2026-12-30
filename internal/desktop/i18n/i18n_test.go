@@ -242,6 +242,26 @@ func TestInterfaceCopyKeepsSubstitutions(t *testing.T) {
 	}
 }
 
+func TestCatalogWithTransform(t *testing.T) {
+	base := New()
+	orig := base.In("en", "projects")
+	transformed := base.WithTransform(func(lang, key, value string) string {
+		if lang == "en" && key == "projects" {
+			return "Cases"
+		}
+		return value
+	})
+	if got := transformed.In("en", "projects"); got != "Cases" {
+		t.Fatalf("transformed projects = %q, want Cases", got)
+	}
+	if got := base.In("en", "projects"); got != orig {
+		t.Fatalf("base catalog mutated: got %q, want %q", got, orig)
+	}
+	if same := base.WithTransform(nil); same != base {
+		t.Fatalf("nil transform should return original catalog")
+	}
+}
+
 func BenchmarkFrameLocale(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
