@@ -11,6 +11,7 @@ import (
 	"sync"
 
 	"github.com/sailry/sailry-harness/internal/kernel"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/node/moduleapi"
 	"github.com/sailry/sailry-harness/internal/node/store"
 	"github.com/sailry/sailry-harness/internal/protocol"
@@ -344,6 +345,9 @@ func (n *Node) moduleRoutes() []kernel.Route {
 		}
 		if _, ok := m.(moduleapi.DecisionProvider); ok {
 			add("provider", "DecisionProvider")
+		}
+		if _, ok := m.(contract.TurnBackend); ok {
+			add("provider", "TurnBackend")
 		}
 		if service, ok := (nodeModuleHost{node: n}).ModuleService(m.ID()); ok {
 			if h, ok := service.(moduleapi.TopicHandler); ok {

@@ -26,6 +26,7 @@ import (
 	"github.com/sailry/sailry-harness/internal/node/agent/observation"
 	"github.com/sailry/sailry-harness/internal/node/agent/operations"
 	"github.com/sailry/sailry-harness/internal/node/agent/output"
+	"github.com/sailry/sailry-harness/internal/node/contract"
 	"github.com/sailry/sailry-harness/internal/node/logging"
 	"github.com/sailry/sailry-harness/internal/node/plugins"
 	"github.com/sailry/sailry-harness/internal/node/python"
@@ -81,6 +82,8 @@ type Options struct {
 	// PrepareIsolatedWorktree provisions and registers an isolated Git worktree
 	// for a subagent spawned with isolate=true.
 	PrepareIsolatedWorktree func(ctx context.Context, project protocol.ProjectID, sourceWorktree protocol.WorktreeID, label string) (IsolatedWorktree, error)
+	// ExternalBackends optionally take over matching turns before the built-in loop.
+	ExternalBackends []contract.TurnBackend
 }
 
 // IsolatedWorktree describes a freshly provisioned worktree and branch owned by
@@ -111,6 +114,7 @@ type Runtime struct {
 	stopTransient           func(protocol.SessionID)
 	maxModelSteps           uint32
 	prepareIsolatedWorktree func(context.Context, protocol.ProjectID, protocol.WorktreeID, string) (IsolatedWorktree, error)
+	externalBackends        []contract.TurnBackend
 	nativeSkills            []operations.NativeSkillPackage
 	db                      *store.Handle
 	node                    protocol.NodeID
@@ -211,6 +215,7 @@ type execution struct {
 	directSteer           bool                    // guarded by Runtime.publication
 	interruptTools        context.CancelCauseFunc // guarded by Runtime.publication
 	interruptStream       context.CancelCauseFunc // guarded by Runtime.publication
+	externalBackend       contract.TurnBackend    // guarded by Runtime.mu
 	streamReads           *streamedReads
 	operations            uint64
 	operationsDone        chan struct{}
@@ -272,6 +277,7 @@ func New(db *store.Handle, node protocol.NodeID, profile string, frames *feed.Hu
 	r.claimTaskChanged = options.ClaimTaskChanged
 	r.loadRoutedFollowUp = options.LoadRoutedFollowUp
 	r.prepareIsolatedWorktree = options.PrepareIsolatedWorktree
+	r.externalBackends = append([]contract.TurnBackend(nil), options.ExternalBackends...)
 	weakRuntime := weak.Make(r)
 	r.stopMemory = memory.Default().Register("engine.agent_states", func(level memory.Level) {
 		if owner := weakRuntime.Value(); owner != nil {
